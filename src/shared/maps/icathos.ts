@@ -85,7 +85,8 @@ export const ICATHOS: MapConfig = {
     'Floating islands of ancient ruins in deep space. Workers arrive through the ruin arch on the Command isle, where the obelisk beacon stands and the boards are, and cross the walkways to their desks on the West and East isles. (Blockout: grey placeholder shapes until the models arrive.)',
   style: 'icathos',
   hall: { width: W, length: L, height: H },
-  spawn: { x: 0, z: -22.5, rotY: 0 },
+  // Far enough in from the arch that the camera behind you is clear of it.
+  spawn: { x: 0, z: -20, rotY: 0 },
   door: { x: 0, z: -24.8 },
   throne: null,
   herald: { x: 3.6, z: -23, rotY: -0.5, name: 'Keeper of the Arch', says: 'Speak to me to summon a new worker', ask: 'What should they work on?', button: 'Summon them' },

@@ -88,7 +88,8 @@ export function desk(m: IcathosMats): Part[] {
       mat: m.rock,
       shadow: true,
     },
-    { geo: box(0.5, 0.2, 0.02, 0, 1.5, -0.3), mat: m.glow, shadow: false },
+    // Clear above the open laptop's lid.
+    { geo: box(0.42, 0.12, 0.02, 0, 1.85, -0.34), mat: m.glow, shadow: false },
   ];
 }
 

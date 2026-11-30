@@ -101,13 +101,44 @@ function placeAt(x: number, y: number, z: number, rotY = 0, scale: THREE.Vector3
   return new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY), new THREE.Vector3(scale.x, scale.y, scale.z));
 }
 
-/** The "+" over a free seat, in one draw call. */
+/**
+ * Where the "+" over a free seat goes: an empty group the office shows and hides (DeskView.vacancy).
+ * Every "+" is drawn by one instanced mesh, from where those groups are and whether they're shown (see Markers).
+ */
 function vacancyMarker(y: number): THREE.Group {
   const g = new THREE.Group();
-  const plus = mergeGeometries([box(0.28, 0.08, 0.08), box(0.08, 0.28, 0.08)])!;
-  g.add(mesh(plus, toon('#7cf29a', { emissive: '#1f7a3a' }), 0, 0, 0, false));
   g.position.y = y;
   return g;
+}
+
+/** Every free seat's "+", in one draw call: each frame, one copy at each vacancy group that's showing. */
+class Markers {
+  readonly mesh: THREE.InstancedMesh;
+
+  constructor(
+    group: THREE.Group,
+    private seats: () => Iterable<DeskView>,
+    count: number,
+  ) {
+    const plus = mergeGeometries([box(0.28, 0.08, 0.08), box(0.08, 0.28, 0.08)])!;
+    this.mesh = new THREE.InstancedMesh(plus, toon('#7cf29a', { emissive: '#1f7a3a' }), Math.max(1, count));
+    this.mesh.name = 'icathos:vacancy';
+    this.mesh.count = 0;
+    // They move about (bob, come and go): never culled as a whole, which costs one draw call at most.
+    this.mesh.frustumCulled = false;
+    group.add(this.mesh);
+  }
+
+  update() {
+    let n = 0;
+    for (const d of this.seats()) {
+      if (d.def.station || !d.group.visible || !d.vacancy.visible) continue;
+      d.vacancy.updateWorldMatrix(true, false);
+      this.mesh.setMatrixAt(n++, d.vacancy.matrixWorld);
+    }
+    this.mesh.count = n;
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
 }
 
 /** Clicks land on it, but it's never drawn (no draw call): what you aim at to use a desk. */
@@ -411,6 +442,7 @@ export function buildIcathos(plan: MapPlan): World {
   const meeting = council(kit);
   const boardMeshes = boards(kit);
   const keeper = herald(kit);
+  const markers = new Markers(group, () => kit.desks.values(), kit.desks.size);
 
   // The obelisk's crystal, floating over it.
   let gem: THREE.Mesh | null = null;
@@ -506,9 +538,8 @@ export function buildIcathos(plan: MapPlan): World {
       }
       return [];
     },
-    setLook(p: FloorPalette) {
-      // The walkways' rails and the board frames take the floor's trim, so each project's isles are its own.
-      kit.mats.trim.color.set(p.trim);
+    // The blockout stays grey on every floor; the floor's colors come with the art pass (I3).
+    setLook(_p: FloorPalette) {
       christen();
     },
     setProjectName(n) {
@@ -527,6 +558,7 @@ export function buildIcathos(plan: MapPlan): World {
         d.vacancy.position.y = d.vacancyY + (still ? 0 : Math.sin(t * 2 + d.def.x) * 0.06);
         d.vacancy.rotation.y = still ? 0 : t * 1.2;
       }
+      markers.update();
       gong?.update(dt);
       keeper?.person.update(dt, t, false, false);
     },
