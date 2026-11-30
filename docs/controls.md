@@ -48,10 +48,10 @@ On a phone, use the 2D view at `/lite` instead: a terminal there has a row of ke
 | Enter, P, R, X, B, O, L | What E, P, R, X, B, O and L do at a desk, done to the selected one from wherever you're looking |
 | Space / Home | Centre on what's selected, or on you |
 | [ / ] | Lower or raise the cutaway: everything higher than this over your floor (2.6 m to start; the ceiling, the roof, the floors above) is left out, so you see into the room. Raised past 12 m, nothing is cut |
-| Z | Lite mode, remembered in this browser: no outlines, shadows held still, one pixel per screen pixel and no easing, for slower computers |
+| Z | Lite mode, remembered in this browser: shadows held still, one pixel per screen pixel and no easing, for slower computers |
 | C / Esc | Back to walking about |
 
-Your character stays put while you look about; N, T, H, Tab, voice and the emotes work as usual. With *reduce motion* asked for by your system, the view doesn't ease or pulse.
+Your character stays put while you look about; N, T, H, Tab, voice and the emotes work as usual. With *reduce motion* asked for by your system, the view doesn't ease or pulse. The view is drawn without the toon outlines, which would otherwise show the ceiling it cuts away.
 
 ## In a terminal
 

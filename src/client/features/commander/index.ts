@@ -6,8 +6,9 @@
  * desk keys act on what's selected from anywhere on the floor (Enter for E). C or Esc goes back.
  *
  * Everything above a cut a little over head height is left out (the ceiling, the roof, the floors
- * above), so you see into the room on any map. Lite mode (Z) draws it more cheaply: no outlines,
- * shadows held still, one pixel per pixel and no easing. With reduced motion asked for, nothing eases
+ * above), so you see into the room on any map; it's drawn without the toon outline (see the view
+ * effect below). Lite mode (Z) draws it more cheaply still: shadows held still, one pixel per pixel
+ * and no easing. With reduced motion asked for, nothing eases
  * or pulses either. Walking about is just as it was: this is a view you switch to, not a new office.
  */
 import * as THREE from 'three';
@@ -87,11 +88,11 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
   let selection: Selection | null = null;
   /** The pan keys held down. */
   const held = new Set<string>();
-  /** Where the mouse is over the canvas (pixels from its top left), or null off it. */
+  /** Where the mouse is over the canvas (pixels from its top left), or null off it, over a panel, or not moved since the view came up. */
   let mouse: { x: number; y: number } | null = null;
   let drag: { x: number; y: number; moved: number; id: number } | null = null;
   /** What lite mode changed, to put back. */
-  let saved: { outline: boolean; shadows: boolean; pixelRatio: number } | null = null;
+  let saved: { shadows: boolean; pixelRatio: number } | null = null;
 
   const snapping = () => lite || ctx.reduceMotion.matches;
   const aspect = () => ctx.camera.aspect || canvas.clientWidth / Math.max(1, canvas.clientHeight);
@@ -99,15 +100,13 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
   /** Lite mode's cheaper drawing, on while the view is and lite is; off otherwise. */
   function applyLite() {
     const want = on && lite;
-    const { effect, renderer } = parts.stage;
+    const { renderer } = parts.stage;
     if (want && !saved) {
-      saved = { outline: effect.enabled, shadows: renderer.shadowMap.autoUpdate, pixelRatio: renderer.getPixelRatio() };
-      effect.enabled = false;
+      saved = { shadows: renderer.shadowMap.autoUpdate, pixelRatio: renderer.getPixelRatio() };
       // Held still rather than switched off, so no material has to be rebuilt either way.
       renderer.shadowMap.autoUpdate = false;
       renderer.setPixelRatio(1);
     } else if (!want && saved) {
-      effect.enabled = saved.outline;
       renderer.shadowMap.autoUpdate = saved.shadows;
       renderer.setPixelRatio(saved.pixelRatio);
       saved = null;
@@ -129,6 +128,8 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
     player.clearKeys();
     on = true;
     selection = null;
+    // Where the mouse was before counts for nothing: it pans at the edge once it's moved.
+    mouse = null;
     lookAtYou(true);
     applyLite();
     document.body.classList.add('commander-active');
@@ -279,9 +280,16 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
     drag = { x: e.clientX, y: e.clientY, moved: 0, id: e.pointerId };
     canvas.setPointerCapture?.(e.pointerId);
   });
+  // Where the mouse is, for panning at the edge: only while it's over the scene itself, not a panel
+  // over it (the canvas hears nothing once the mouse is over one, so it's followed on the window).
+  window.addEventListener('pointermove', (e) => {
+    if (!on || e.pointerType !== 'mouse') return;
+    const r = canvas.getBoundingClientRect();
+    mouse = e.target === canvas ? { x: e.clientX - r.left, y: e.clientY - r.top } : null;
+  });
+  document.addEventListener('pointerout', (e) => !e.relatedTarget && (mouse = null));
   canvas.addEventListener('pointermove', (e) => {
     const r = canvas.getBoundingClientRect();
-    mouse = { x: e.clientX - r.left, y: e.clientY - r.top };
     if (!on || !drag || e.pointerId !== drag.id) return;
     const dx = e.clientX - drag.x;
     const dy = e.clientY - drag.y;
@@ -303,7 +311,6 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
     selectAt(e.clientX - r.left, e.clientY - r.top);
   });
   canvas.addEventListener('pointercancel', () => (drag = null));
-  canvas.addEventListener('pointerleave', () => (mouse = null));
   canvas.addEventListener('contextmenu', (e) => on && e.preventDefault());
   canvas.addEventListener(
     'wheel',
@@ -387,14 +394,19 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
   });
 
   // Drawn through the commander's camera, cut away above the cut, and with no haze: it's all in view.
+  // And with no toon outline: three's OutlineEffect draws its outlines with clipping off, so the
+  // ceiling's and the roof's would still be drawn over the room (and it halves the draw calls).
   let fogWas: { near: number; far: number } | null = null;
   let clipWas: THREE.Plane[] = [];
+  let outlineWas = true;
   ctx.view.add({
     camera: () => (on ? camera : null),
     filter: {
       begin() {
         if (!on) return false;
-        const { renderer } = parts.stage;
+        const { renderer, effect } = parts.stage;
+        outlineWas = effect.enabled;
+        effect.enabled = false;
         clipWas = renderer.clippingPlanes;
         renderer.clippingPlanes = clipping;
         const fog = ctx.scene.fog;
@@ -406,6 +418,7 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
         return true;
       },
       end() {
+        parts.stage.effect.enabled = outlineWas;
         parts.stage.renderer.clippingPlanes = clipWas;
         const fog = ctx.scene.fog;
         if (fogWas && fog instanceof THREE.Fog) Object.assign(fog, fogWas);
