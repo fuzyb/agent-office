@@ -1,0 +1,192 @@
+{
+  "login": 200,
+  "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 (0x00002488) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "office": {
+    "plan": "office",
+    "walking": {
+      "fps": 19.2,
+      "drawCalls": 2412,
+      "triangles": 306627
+    },
+    "commanderOn": true,
+    "stillWhenIdle": true,
+    "edgePans": true,
+    "panelDoesNotPan": true,
+    "probe": {
+      "you": [
+        8.33,
+        0,
+        -11.75
+      ],
+      "bounds": {
+        "minX": -18,
+        "maxX": 18,
+        "minZ": -13,
+        "maxZ": 13
+      },
+      "target": {
+        "x": 8.326966435100447,
+        "y": 0,
+        "z": -11.752287084473
+      },
+      "desks": 37,
+      "kinds": [
+        "ladder",
+        "pole",
+        "seat",
+        "smoke",
+        "golf",
+        "car",
+        "desk",
+        "station",
+        "issues",
+        "queue",
+        "pulls",
+        "services",
+        "tv",
+        "jukebox",
+        "cabinet",
+        "bookshelf",
+        "coffee",
+        "expand",
+        "telescope",
+        "meeting",
+        "elevator",
+        "gong",
+        "whiteboard"
+      ]
+    },
+    "commander": {
+      "fps": 61.2,
+      "drawCalls": 2004,
+      "triangles": 237996
+    },
+    "selected": {
+      "kind": "desk",
+      "deskId": "desk-1"
+    },
+    "lite": {
+      "fps": 60.3,
+      "drawCalls": 1535,
+      "triangles": 157039
+    },
+    "backToWalking": "first"
+  },
+  "castle": {
+    "plan": "castle",
+    "walking": {
+      "fps": 25,
+      "drawCalls": 1532,
+      "triangles": 123466
+    },
+    "commanderOn": true,
+    "stillWhenIdle": true,
+    "probe": {
+      "you": [
+        8.33,
+        0,
+        -11.75
+      ],
+      "bounds": {
+        "minX": -13,
+        "maxX": 13,
+        "minZ": -30,
+        "maxZ": 30
+      },
+      "target": {
+        "x": 8.326966435100447,
+        "y": 0,
+        "z": -11.752287084473
+      },
+      "desks": 37,
+      "kinds": [
+        "seat",
+        "gong",
+        "coffee",
+        "desk",
+        "station",
+        "meeting",
+        "issues",
+        "queue",
+        "pulls",
+        "services",
+        "herald"
+      ]
+    },
+    "commander": {
+      "fps": 37.1,
+      "drawCalls": 1685,
+      "triangles": 138347
+    },
+    "selected": {
+      "kind": "desk",
+      "deskId": "desk-1"
+    },
+    "lite": {
+      "fps": 62,
+      "drawCalls": 1286,
+      "triangles": 94699
+    },
+    "backToWalking": "first"
+  },
+  "station": {
+    "plan": "station",
+    "walking": {
+      "fps": 58.8,
+      "drawCalls": 578,
+      "triangles": 92122
+    },
+    "commanderOn": true,
+    "stillWhenIdle": true,
+    "probe": {
+      "you": [
+        8.33,
+        0,
+        -11.75
+      ],
+      "bounds": {
+        "minX": -15,
+        "maxX": 15,
+        "minZ": -29,
+        "maxZ": 29
+      },
+      "target": {
+        "x": 8.326966435100447,
+        "y": 0,
+        "z": -11.752287084473
+      },
+      "desks": 37,
+      "kinds": [
+        "seat",
+        "gong",
+        "coffee",
+        "desk",
+        "station",
+        "meeting",
+        "issues",
+        "queue",
+        "pulls",
+        "services",
+        "herald"
+      ]
+    },
+    "commander": {
+      "fps": 81.3,
+      "drawCalls": 662,
+      "triangles": 98296
+    },
+    "selected": {
+      "kind": "desk",
+      "deskId": "desk-5"
+    },
+    "lite": {
+      "fps": 103.4,
+      "drawCalls": 506,
+      "triangles": 79068
+    },
+    "backToWalking": "first"
+  },
+  "errors": [],
+  "serverStopped": true,
+  "serverLog": "\n  🏢  agent-office is open\n\n  🛗 no floors yet — ride the elevator in the office to add a project (new ones are cloned into F:\\Ai-Projects\\HQ\\scratch\\icathos-builder\\office-copy-projects)\n\n  http://localhost:4719\n  (only this computer can open it: --host 0.0.0.0 lets your network in)\n\n  password: (from --password / AGENT_OFFICE_PASSWORD)\n  default agent: C:\\Users\\skyga\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe\\claude.EXE\n  choose a provider (including Pi and Cursor) when hiring or queueing a task\n\n"
+}
