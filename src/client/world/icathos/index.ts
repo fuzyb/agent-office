@@ -14,7 +14,7 @@ import type { Collider, DeskView, Interactable } from '../types';
 import { mergeByMaterial, mesh, textPlane, toon } from '../toon';
 import type { World } from '../world';
 import { lit } from '../station/kit';
-import { ASSETS, CRYSTAL_Y, DESK_TOP, STOOL_TOP, crystal, icathosMats, type AssetKind, type IcathosMats, type Part } from './assets';
+import { ASSETS, CRYSTAL_Y, DESK_TOP, MODELS, STOOL_TOP, crystal, icathosMats, modelParts, type AssetKind, type IcathosMats, type Part } from './assets';
 import { holdStill, icathosLite } from './motion';
 
 /*
@@ -60,30 +60,66 @@ const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
 
 /** Every copy of one kind of asset, drawn as one instanced mesh per part: `at` is each copy's place. */
 class Instances {
-  readonly meshes: THREE.InstancedMesh[];
+  meshes: THREE.InstancedMesh[] = [];
   private shown: THREE.Matrix4[];
+  private hiddenCopies = new Set<number>();
   private static hidden = new THREE.Matrix4().makeScale(0, 0, 0);
 
-  constructor(kit: Kit, parts: Part[], at: THREE.Matrix4[], name: string) {
+  constructor(
+    private kit: Kit,
+    parts: Part[],
+    at: THREE.Matrix4[],
+    private name: string,
+  ) {
     this.shown = at;
+    this.draw(parts);
+  }
+
+  /** One instanced mesh per part, every copy where it goes (the hidden ones put away). */
+  private draw(parts: Part[]) {
+    const { kit, shown } = this;
     this.meshes = parts.map((p) => {
-      const m = new THREE.InstancedMesh(p.geo, p.mat, Math.max(1, at.length));
-      m.name = `icathos:${name}`;
+      const m = new THREE.InstancedMesh(p.geo, p.mat, Math.max(1, shown.length));
+      m.name = `icathos:${this.name}`;
       m.castShadow = p.shadow && kit.shadows;
       m.receiveShadow = kit.shadows;
-      at.forEach((mx, i) => m.setMatrixAt(i, mx));
-      m.count = at.length;
+      shown.forEach((mx, i) => m.setMatrixAt(i, this.hiddenCopies.has(i) ? Instances.hidden : mx));
       m.computeBoundingSphere();
+      m.count = this.drawnCount();
       kit.group.add(m);
       return m;
     });
   }
 
+  /** Draws its copies with `parts` instead (its model, once it has loaded): the old parts are freed. */
+  replace(parts: Part[]) {
+    for (const m of this.meshes) {
+      m.removeFromParent();
+      m.geometry.dispose();
+      m.dispose();
+    }
+    this.draw(parts);
+  }
+
+  /**
+   * How many copies to draw: up to the last one shown. The ones put away at the end (the overflow seats'
+   * desks, after the regular ones) aren't drawn at all; one put away in the middle is drawn at no size.
+   */
+  private drawnCount(): number {
+    let n = this.shown.length;
+    while (n > 0 && this.hiddenCopies.has(n - 1)) n--;
+    return n;
+  }
+
   /** Shows copy `i`, or hides it (an overflow seat's desk, put away). */
   show(i: number, on: boolean) {
+    if (on) this.hiddenCopies.delete(i);
+    else this.hiddenCopies.add(i);
+    const count = this.drawnCount();
     for (const m of this.meshes) {
       m.setMatrixAt(i, on ? this.shown[i] : Instances.hidden);
       m.instanceMatrix.needsUpdate = true;
+      m.count = count;
     }
   }
 }
@@ -388,9 +424,13 @@ export function buildIcathos(plan: MapPlan): World {
     const s = p.scale ?? 1;
     const r = p.rotY ?? 0;
     switch (kind) {
-      case 'island':
-        at.island.push(placeAt(p.x, 0, p.z, r, { x: (p.width ?? 10) / 2, y: 1, z: (p.length ?? 10) / 2 }));
+      case 'island': {
+        // Its width and length are across the hall (x and z): turned a quarter, its own x runs along z.
+        const quarter = Math.abs(Math.round(r / (Math.PI / 2))) % 2 === 1;
+        const [w, l] = [p.width ?? 10, p.length ?? 10];
+        at.island.push(placeAt(p.x, 0, p.z, r, { x: (quarter ? l : w) / 2, y: 1, z: (quarter ? w : l) / 2 }));
         break;
+      }
       case 'bridge':
         at.bridge.push(placeAt(p.x, 0, p.z, r, { x: p.width ?? 3, y: 1, z: p.length ?? 6 }));
         break;
@@ -428,6 +468,26 @@ export function buildIcathos(plan: MapPlan): World {
   for (const d of seats) at.desk.push(placeAt(d.x, 0, d.z, d.rotY));
   const drawn = {} as Record<AssetKind, Instances>;
   for (const k of Object.keys(ASSETS) as AssetKind[]) drawn[k] = new Instances(kit, ASSETS[k](kit.mats), at[k], k);
+  // The models take the code-built shapes' places as they load (only now, on this map); until then,
+  // or if one doesn't load, the shapes stand in. Their textures are everyone's: they're kept.
+  let gone = false;
+  const sharedTextures = new Set<THREE.Texture>();
+  for (const k of Object.keys(MODELS) as AssetKind[]) {
+    if (!at[k].length) continue;
+    void modelParts(k, kit.mats).then((got) => {
+      if (!got) return;
+      for (const t of got.textures) sharedTextures.add(t);
+      if (gone) {
+        for (const p of got.parts) {
+          p.geo.dispose();
+          if (MODELS[k] && p.mat !== kit.mats.rock) p.mat.dispose();
+        }
+        return;
+      }
+      for (const p of got.parts) if (p.mat instanceof THREE.MeshStandardMaterial) kit.owned.push(p.mat);
+      drawn[k].replace(got.parts);
+    });
+  }
   const overflow = new Map<string, { it: Interactable; index: number }>();
   for (const def of plan.desks) kit.desks.set(def.id, seat(kit, def, false).view);
   plan.overflow.forEach((def, i) => {
@@ -580,13 +640,14 @@ export function buildIcathos(plan: MapPlan): World {
       }
     },
     dispose() {
+      gone = true;
       const freed = new Set<THREE.Material>(kit.owned);
       group.traverse((o) => {
         const m = o as THREE.Mesh;
         m.geometry?.dispose();
         for (const mat of Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) {
           const map = (mat as THREE.MeshBasicMaterial).map;
-          if (!map || freed.has(mat)) continue;
+          if (!map || freed.has(mat) || sharedTextures.has(map)) continue;
           map.dispose();
           freed.add(mat);
         }

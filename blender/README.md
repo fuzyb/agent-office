@@ -10,6 +10,7 @@ changing its script and running it again.
 | `scripts/aokit.py` | The kit every script uses: shapes, one smooth skin, painted patches, rigs and clips, export, review renders |
 | `scripts/build_<name>.py` | One model (or a small set), exported as `src/client/models/<name>.glb` |
 | `scripts/build_dog.py`, `scripts/dog_breeds.py` | The office dog in every breed (the presets are in `dog_breeds.py`), each exported as `src/client/models/dog-<breed>.glb` with the same bones, sockets, materials and clips |
+| `scripts/prep_icathos_glb.mjs` | Not Blender: a Node script that fits a generated Icathos model (Higgsfield) to its budget, size and pivot. See `src/client/models/icathos/README.md` for what was run on which model |
 
 A helper only one model needs lives in that model's script. One that several need can join the kit, as a new
 function: the kit's existing functions are what every script already counts on, so change them only with

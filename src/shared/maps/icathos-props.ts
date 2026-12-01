@@ -28,19 +28,20 @@ export const ICATHOS_PROP_KINDS = {
 export type IcathosPropKind = keyof typeof ICATHOS_PROP_KINDS;
 
 /**
- * The size of each piece, in meters (before `scale`), matched to the models coming for it (see the
- * build plan's asset table): what the placeholders are built to and what the models are fitted to.
+ * The size of each piece, in meters (before `scale`): what the models in src/client/models/icathos/ were
+ * fitted to (see its README), and what the placeholders shown until they load are built to.
  */
 export const ICATHOS_SIZE = {
-  /** How far the rock under an island hangs down. */
+  /** How far the rock under an island hangs down (the placeholder's; the model's own rock is its own). */
   islandDepth: 9,
-  /** The arch: across its outside, its opening, how high, and how deep its pillars are. */
-  arch: { width: 5.6, opening: 3.4, height: 5.4, depth: 1.2 },
-  /** The obelisk: its stepped base, how high its shaft rises from it, and the crystal floating over it. */
+  /** The arch (arch.glb): across its base, the opening between its pillars, how high, and how deep. */
+  arch: { width: 5.6, opening: 2.68, height: 4.5, depth: 1.8 },
+  /** The obelisk (built in code): its stepped base, how high its shaft rises from it, and the crystal floating over it. */
   obelisk: { base: 3, shaft: 6, crystal: 0.55 },
-  pylon: { radius: 0.5, height: 4.2 },
-  /** A desk at each seat: across, and deep (half the table's width, so two back to back make the table). */
-  desk: { width: 1.6, depth: 0.7 },
+  /** The pylon (pylon.glb, a crystal shard): its half-width at the base, and how tall. */
+  pylon: { radius: 0.6, height: 4.2 },
+  /** A desk at each seat (desk.glb): its top across, how deep its top is, and its plinth's size. */
+  desk: { width: 1.6, depth: 0.7, plinth: 1.95 },
 } as const;
 
 /** What a prop takes on the ground: a box, a circle, or several boxes (an arch's pillars). */
