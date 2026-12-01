@@ -10,7 +10,7 @@ Back to the [README](../README.md).
 | E | Interact: hire a worker, open its terminal, read a board, take an issue's note off the board, prompt a board agent, call a meeting in the meeting room, draw on the whiteboard, read the docs at the bookshelf, watch the TV, sit down (or get up), ride the elevator, climb the ladder (or get off it), slide down a fire pole, grab a coffee, take a smoke break, tee off at the golf tee, pet the dog, pick up the basketball (then hold E and let go to shoot), order a drink at the rooftop bar, blow the DJ's air horn, step up to the dart board or the axe lane on the roof (then hold Space and let go to throw), get into one of the cars in the garage (behind the wheel, or beside whoever's driving) or out of it, knock through the north wall past the gong for 2 more desks (at the **🚧 Room to grow** sign). In the [castle](maps.md#the-castle): sit on the throne, where E is for whoever's first in line (or the Hand of the King, with nobody waiting), and speak to the Hand to send out a new worker. On the [space station](maps.md#the-space-station) it's the captain's chair and the First Officer |
 | K | On the castle's throne (or in the station's captain's chair): speak to the Hand of the King (the First Officer), to send out a new worker |
 | P | Prompt: give a task to a new worker, or to the one at this desk |
-| C | Changes: the files the worker at this desk changed and their diff; commit, discard or open a PR |
+| C | Changes: the files the worker at this desk changed and their diff; commit, discard or open a PR. Anywhere else, the [commander view](#commander-view) |
 | B | Open a shared shell at an empty desk |
 | R | Resume a sleeping worker (or restart a shell) |
 | X | Send a worker home (frees the desk; a worker with its own worktree asks what to do with it). In the [castle](maps.md#the-castle), the Kingsguard takes it down to the dungeon; on the [space station](maps.md#the-space-station), Security puts it out of the airlock |
@@ -34,6 +34,24 @@ Back to the [README](../README.md).
 You can also click a nearby desk to interact with it, or click a worker in the Workers panel (**🤖 Workers**, top right) to open its terminal.
 
 On a phone, use the 2D view at `/lite` instead: a terminal there has a row of keys under it (**1** **2** **3**, the arrows, Enter, Tab, Esc, Ctrl+C) and a box to send a prompt. See [Features](features.md).
+
+## Commander view
+
+**C** (anywhere but at a desk with a worker, where C is its changes) switches whichever map is up (the office, the castle, the space station or one of your own) to an angled top-down view, the way a strategy game looks at its map: an orthographic camera at the classic 2:1 isometric angle. **C** or **Esc** puts you back where you were, walking about as before.
+
+| Key | In the commander view |
+| --- | --- |
+| W A S D / arrows, drag, the mouse at the screen's edge | Pan |
+| Wheel | Zoom (toward the mouse) |
+| Q / E | Turn the view a quarter, one way or the other |
+| Click | Select a worker or a desk (a lavender ring marks it); the hint bar says what its keys do |
+| Enter, P, R, X, B, O, L | What E, P, R, X, B, O and L do at a desk, done to the selected one from wherever you're looking |
+| Space / Home | Centre on what's selected, or on you |
+| [ / ] | Lower or raise the cutaway: everything higher than this over your floor (2.6 m to start; the ceiling, the roof, the floors above) is left out, so you see into the room. Raised past 12 m, nothing is cut |
+| Z | Lite mode, remembered in this browser: shadows held still, one pixel per screen pixel and no easing, for slower computers |
+| C / Esc | Back to walking about |
+
+Your character stays put while you look about; N, T, H, Tab, voice and the emotes work as usual. With *reduce motion* asked for by your system, the view doesn't ease or pulse. The view is drawn without the toon outlines, which would otherwise show the ceiling it cuts away.
 
 ## In a terminal
 

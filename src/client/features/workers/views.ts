@@ -23,6 +23,7 @@ import { store } from '../../state';
 import { $ } from '../../ui/dom';
 import { openExpand } from '../../ui/floorplan';
 import { openIdentityDialog } from '../../ui/identity';
+import { openTerminalFor } from '../../ui/terminal';
 import { renderWorkers } from '../../ui/workers-panel';
 import { renderLimits } from '../../ui/limits';
 import { modelBadge, providerLabel } from '../../ui/provider';
@@ -302,6 +303,9 @@ export function installWorkerViews(ctx: Ctx, core: CoreState, parts: WorkerViews
     // How worn out each looks, as they work on (every second or so is plenty).
     const aging = !!plan().agents.ageMinutes && now - agedAt > 1000;
     if (aging) agedAt = now;
+    // On a map that says so, only the screens near you (and the one whose terminal you have open) are drawn.
+    const near = parts.worlds.world().terminals?.near;
+    const open = near === undefined ? null : openTerminalFor();
     for (const [id, v] of workerViews) {
       const desk = plan().byId.get(v.deskId)!;
       if (aging) {
@@ -313,7 +317,10 @@ export function installWorkerViews(ctx: Ctx, core: CoreState, parts: WorkerViews
       v.model.held = d < (v.model.held ? HOLD_LEAVE : HOLD_NEAR);
       v.model.update(dt, t);
       // A board agent's kiosk has no laptop to paint (see buildKiosk).
-      if (!desk.station) v.laptop.update(dt, store.screens.get(id), Math.hypot(desk.x - camPos.x, desk.z - camPos.z));
+      if (!desk.station) {
+        const distance = Math.hypot(desk.x - camPos.x, desk.z - camPos.z);
+        v.laptop.update(dt, store.screens.get(id), distance, near === undefined || distance < near || open === id);
+      }
     }
     for (const a of parts.worlds.idleAgents()) if (a.view.vacancy.visible) a.model.update(dt, t);
     departures.update(dt, t);

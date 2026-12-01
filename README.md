@@ -369,7 +369,7 @@ deploy/coolify.sh ssh 'node /opt/agent-office/bin/agent-office.js accounts invit
 | Mouse drag / wheel | Orbit / zoom the camera |
 | E | Interact: hire a worker, open its terminal, read a board, sit down, ride the elevator |
 | P | Give a task to a new worker, or to the one at this desk |
-| C | See a worker's changes: diff, commit, open a PR |
+| C | See a worker's changes: diff, commit, open a PR. Anywhere else, the [commander view](docs/controls.md#commander-view): an angled top-down view of the floor |
 | N | Go to the next worker that's waiting on you |
 | X | Send a worker home |
 | L | Hang a sign over a desk ("Operations", "Code cleanup") |

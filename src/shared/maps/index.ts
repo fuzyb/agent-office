@@ -2,6 +2,8 @@ import { BEANBAGS, BOARDS, DESKS, ELEVATOR, ELEVATOR_CAR, EXIT_DOOR, FLOOR, MEET
 import type { Circle, Rect } from '../nav.js';
 import { planAirlock, wallOpenings } from './airlock.js';
 import { CASTLE } from './castle.js';
+import { ICATHOS } from './icathos.js';
+import { ICATHOS_PROP_KINDS, icathosFootprint, icathosTop, type Footprint } from './icathos-props.js';
 import { MapError, isObj, num, str } from './check.js';
 import { overlaps, planDungeon, planSendHome } from './dungeon.js';
 import { PROP_KINDS, boxFootprint, propFootprint, propTop } from './props.js';
@@ -16,12 +18,13 @@ export { DUNGEON_SLAB, SEND_HOME_STEPS, dungeonClear, levelRoute, prisonSeat, wa
 /** The office: built in code (world/office/), and what the building is until someone picks another map. */
 export const OFFICE_MAP = 'office';
 /** The maps that come with the office, besides the office itself. */
-export const BUILTIN_MAPS: readonly MapConfig[] = [CASTLE, STATION];
+export const BUILTIN_MAPS: readonly MapConfig[] = [CASTLE, STATION, ICATHOS];
 
-/** The props each style of map can put up (see ./props.ts and ./station-props.ts): their kinds, the floor each takes and how high it reaches. */
-const STYLE_PROPS: Record<MapStyle, { kinds: Readonly<Record<string, string>>; footprint: typeof propFootprint; top(p: PropConfig): number }> = {
+/** The props each style of map can put up (see ./props.ts, ./station-props.ts and ./icathos-props.ts): their kinds, the floor each takes and how high it reaches. */
+const STYLE_PROPS: Record<MapStyle, { kinds: Readonly<Record<string, string>>; footprint(p: PropConfig): Footprint | null; top(p: PropConfig): number }> = {
   castle: { kinds: PROP_KINDS, footprint: propFootprint, top: propTop },
   station: { kinds: STATION_PROP_KINDS, footprint: stationFootprint, top: stationTop },
+  icathos: { kinds: ICATHOS_PROP_KINDS, footprint: icathosFootprint, top: icathosTop },
 };
 
 const STATION_KINDS: readonly StationKind[] = ['issues', 'pulls', 'queue'];
@@ -323,7 +326,8 @@ export function planMap(input: unknown): MapPlan {
     opt(p.y, `${what}.y`, 0, 100);
     opt(p.rotY, `${what}.rotY`, -1e4, 1e4);
     opt(p.scale, `${what}.scale`, 0.2, 5);
-    opt(p.width, `${what}.width`, 0.3, 20);
+    // As wide as a hall can be: an island (or the sky round it) can take up most of one.
+    opt(p.width, `${what}.width`, 0.3, 120);
     opt(p.height, `${what}.height`, 0.3, 20);
     opt(p.length, `${what}.length`, 0.3, 120);
     if (p.light !== undefined && typeof p.light !== 'boolean') throw new MapError(`${what}.light should be true or false`);
@@ -333,6 +337,7 @@ export function planMap(input: unknown): MapPlan {
     const f = kinds.footprint(p);
     if (f?.rect) rects.push(f.rect);
     if (f?.circle) circles.push(f.circle);
+    if (f?.rects) rects.push(...f.rects);
   });
   if (props.filter((p) => p.kind === 'gong').length > 1) throw new MapError('it has more than one gong');
 
