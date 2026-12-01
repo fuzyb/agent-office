@@ -50,6 +50,11 @@ export interface MountOptions {
    * the panels show the same `origin.label` under their top bar.
    */
   fixtureTag?: boolean;
+  /**
+   * The feed to show (called once per mount; the scene disposes of it). Defaults to the fixture feed. The app
+   * chooses live or fixture (feed/choose.ts).
+   */
+  createFeed?: () => FeedSource;
 }
 
 declare global {
@@ -100,7 +105,7 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
   };
 
   // The feed: the contract's ClientStore over its fixture backend, labelled on screen with the feed's own origin.
-  const feed = createFeedSource();
+  const feed = (opts.createFeed ?? createFeedSource)();
   const overlay = createOverlay((id) => select(id, 'label'));
   world.appendChild(overlay.element);
   const tag = document.createElement('div');
@@ -121,7 +126,7 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
     sync.hidden = live;
     sync.textContent = status === 'resyncing' ? 'Resyncing with the feed: the map is not live' : 'Connecting to the feed: the map is not live';
   };
-  showStatus(feed.store.status);
+  showStatus(feed.status);
 
   const stopFeed = feed.subscribe((snapshot, status, kind) => {
     showStatus(status);
@@ -130,8 +135,12 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
     units.sync(snapshot, clock.now(), kind === 'snapshot');
     overlay.sync(snapshot);
     // the data's origin, from the feed itself: a fixture is always labelled as one
-    tag.hidden = !showTag || snapshot.origin.kind !== 'fixture';
-    tag.textContent = snapshot.origin.label;
+    // live data is always labelled live here (the panels label only fixture data); fixture data where asked
+    const live = snapshot.origin.kind === 'live';
+    tag.hidden = !(live || (showTag && snapshot.origin.kind === 'fixture'));
+    tag.textContent = live ? `● ${snapshot.origin.label}` : snapshot.origin.label;
+    tag.classList.toggle('ic-sample-tag--live', live);
+    tag.dataset.origin = snapshot.origin.kind;
     // a selected unit that has left (or is walking out) is no longer selected
     if (selection.current && !units.canSelect(selection.current)) selection.set(null, 'left');
   });
@@ -201,7 +210,7 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
           }),
           stations: stage.citadel.stations.map((s) => ({ id: s.id, state: s.state })),
           selected: selection.current,
-          status: feed.store.status,
+          status: feed.status,
         };
       },
       unitPoint(id) {
@@ -245,6 +254,7 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
       cancelAnimationFrame(raf);
       afterFrame.clear();
       stopFeed();
+      feed.dispose();
       stopMotionClass();
       motion.dispose();
       stopUnitSelection();

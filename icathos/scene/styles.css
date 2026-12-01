@@ -122,6 +122,13 @@ body {
   pointer-events: none;
 }
 
+/* Live data from the office: said as plainly as fixture data is. */
+.ic-sample-tag--live {
+  color: #7fe0b5;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
 /* Not live (connecting or resyncing): the map is dimmed and greyed, and says so. */
 .ic-scene--not-live .ic-canvas,
 .ic-scene--not-live .ic-overlay {

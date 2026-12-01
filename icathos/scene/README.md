@@ -20,6 +20,9 @@ obelisk and conduits, and its palette. A fixed orthographic camera reproduces th
 | `world/citadel.ts` | The island, rock, ruins, arch, wall and obelisk: the Art desk's kit (`icathos/assets`) placed at the mockup's positions, under the kit's calibrated light. |
 | `world/stations.ts` | A workstation from the kit with its conduit from the obelisk and a bead of light while working; the feed's state or idle (no paused look). |
 | `feed/source.ts` | The map's feed: the contract's `ClientStore` (`icathos/api`) over its fixture backend (`icathos/server/fixtures.ts`), snapshot-only recovery, and a fixture timeline that drives the backend's own drivers and commands. |
+| `feed/live.ts` | The live feed: Agent Office's read-only observer (`GET /api/observer`, same origin) through the Backend desk's `LiveAdapter` into one `ClientStore`; resumes after a drop, takes a fresh snapshot after a gap, and is never shown live while the link is down. |
+| `feed/choose.ts` | Live when an office answers and is signed in at this origin, else the fixture (labelled); `?feed=` decides outright. |
+| `feed/sse.ts` | A small Server-Sent Events parser (pure, tested). |
 | `seats.ts` | Which desk each worker stands at: **scene-local placement**, not assigned by the runtime (the contract has no desk for a worker). Pure. |
 | `paths.ts`, `walk.ts` | A* routes round the ruins; where each unit is over time: walking in from the gate, across, or out (pure). |
 | `world/units.ts` | The hooded units, drawn by the kit's unit crowd, kept in step with the feed; each station shows its unit's state once the unit is there. |
@@ -74,6 +77,25 @@ The panels show the feed's `origin.label` under their top bar, so the scene's ow
 
 Nothing reaches the old panels afterwards, and the container can be mounted again
 (`tests/scene/app-page.test.ts`).
+
+## Live data
+
+`main.ts` asks `feed/choose.ts` once at start:
+- **An office answers at this origin and is signed in** (`GET /api/whoami` gives a JSON 200): **live**, from the office's read-only observer through the Backend desk's `LiveAdapter` (`ingest()` on every frame, `observerResume()` on reconnect).
+- **Otherwise:** the fixture (dev and preview), labelled as sample data by the panels.
+- **`?feed=fixture` / `?feed=live`:** decide outright. The screenshot and recording tools ask for the fixture.
+
+**The live feed's rules:**
+- **Never live while the link is down:** connecting until the office first answers, resyncing while it reconnects.
+- **A gap or a new observer epoch:** a fresh snapshot, without resuming.
+- **Malformed frames:** dropped.
+- **Facts the office doesn't give stay unknown:** messages, task progress and unread limits. The office's states that aren't Stage 2's (starting, idle, exited, offline) show no state, as before.
+
+**On screen:** the map labels live data "● Agent Office (live, read-only)", in the place the fixture's label takes, so exactly one origin label shows either way.
+
+**Where the observer comes from:**
+- **In a browser:** set `ICATHOS_OFFICE=http://127.0.0.1:<office port>` for `vite` / `vite preview`, and sign in to that office on the same host. The renderer's Vite config passes only `/api/observer` and `/api/whoami` through.
+- **In the Electron shell:** not wired yet. The shell's `icathos://app` origin has no office session, and how the shell signs in is the owner's decision. Until then, the shell shows the labelled fixture.
 
 ## Mounting under an overlay, and selection
 
