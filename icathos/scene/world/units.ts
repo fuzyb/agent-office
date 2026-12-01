@@ -1,29 +1,45 @@
-// The units on the map, kept in step with the feed: one hooded figure per worker, walking to its desk when it
-// joins and out by the gate when it leaves. Desks are SCENE-LOCAL placement (seats.ts), not assigned by the
-// runtime: the feed has no desk for a worker, and nothing here implies it chose one. Its ring and visor
-// show its state from the feed; its station lights up with that state once it is there, and goes dark when it
-// leaves. Feed data is read-only here: nothing is ever written back to a worker or a snapshot.
+// The units on the map, kept in step with the feed: one hooded figure per worker, drawn by the Art desk's unit
+// crowd (icathos/assets/units.ts, #28: provider cloak, role mark, visor and status ring), walking to its desk when
+// it joins and out by the gate when it leaves. Desks are SCENE-LOCAL placement (seats.ts), not assigned by the
+// runtime: the feed has no desk for a worker, and nothing here implies it chose one. The ring and visor show the
+// worker's state from the feed (working, needs you, done; any other state a dim visor and no ring, as the kit
+// draws it); its station lights up with that state once it is there, and goes dark when it leaves. Feed data is
+// read-only here: nothing is ever written back to a worker or a snapshot.
 import * as THREE from 'three';
 import type { ReadonlySnapshot } from '../../api/events.js';
 import type { Worker as ApiWorker } from '../../api/model.js';
 import type { DeepReadonly } from '../../api/own.js';
-
-type Worker = DeepReadonly<ApiWorker>;
-import { STATE_COLOR, shownState } from '../palette.js';
+import { ROLES, UNIT, createUnitCrowd, type Role } from '../../assets/units.js';
+import { shownState } from '../palette.js';
 import { assignSeats, seatOrder } from '../seats.js';
 import { arrive, leave, placement, standPoint, walkTo, type Placement, type Walk } from '../walk.js';
 import type { StationVisual } from './stations.js';
-import { createUnitMesh, type UnitMesh } from './unit-mesh.js';
+
+type Worker = DeepReadonly<ApiWorker>;
+
+/** How many units the map draws at once (the crowd's capacity). */
+export const MAX_UNITS = 24;
+
+/**
+ * The kit's role mark for a worker's role (free text in the contract). The kit has four marks; a role it has no
+ * mark for (for example "developer") wears the builder's, which is the nearest.
+ */
+export function roleMark(role: string): Role {
+  const r = role.trim().toLowerCase();
+  return (ROLES as readonly string[]).includes(r) ? (r as Role) : 'builder';
+}
 
 interface Tracked {
   unit: Worker;
   /** Its desk (s1..s6), or null when every desk is taken. */
   station: string | null;
-  mesh: UnitMesh;
+  /** Its slot in the crowd. */
+  slot: number;
+  /** An invisible target for clicks (the crowd is instanced). */
+  hitbox: THREE.Mesh;
   walk: Walk | null;
   rest: [number, number];
   last: Placement;
-  gone: boolean;
 }
 
 export interface UnitsLayer {
@@ -37,10 +53,9 @@ export interface UnitsLayer {
   canSelect(id: string): boolean;
   /** The unit under a normalised device point, if any. */
   pick(raycaster: THREE.Raycaster): string | null;
-  /** The desk a unit has (s1..s6), or null. */
   /** The desk the scene placed a unit at (scene-local placement, never from the runtime), or null. */
   sceneDesk(id: string): string | null;
-  /** World position of a unit's head (for its label and speech bubble). */
+  /** World position of a unit's feet (for its label and speech bubble). */
   anchor(id: string): THREE.Vector3 | null;
   ids(): string[];
 }
@@ -48,7 +63,13 @@ export interface UnitsLayer {
 export function createUnitsLayer(stations: StationVisual[]): UnitsLayer {
   const group = new THREE.Group();
   group.name = 'units';
+  const crowd = createUnitCrowd(MAX_UNITS);
+  group.add(crowd);
+  const hitGeometry = new THREE.CylinderGeometry(0.4, 0.4, UNIT.height + 0.3, 8);
+  hitGeometry.translate(0, (UNIT.height + 0.3) / 2, 0);
+  const hitMaterial = new THREE.MeshBasicMaterial({ visible: false });
   const tracked = new Map<string, Tracked>();
+  const freeSlots = Array.from({ length: MAX_UNITS }, (_, n) => n);
   let selected: string | null = null;
   let seats = new Map<string, string | null>();
   const SEAT_ORDER = seatOrder();
@@ -56,13 +77,26 @@ export function createUnitsLayer(stations: StationVisual[]): UnitsLayer {
   const refreshStations = () => {
     // a station shows the state of the unit standing at it; otherwise it is idle
     const lit = new Map<string, Worker>();
-    for (const t of tracked.values()) if (!t.gone && t.last.arrived && !t.walk?.leaving && t.station) lit.set(t.station, t.unit);
+    for (const t of tracked.values()) if (t.last.arrived && !t.walk?.leaving && t.station) lit.set(t.station, t.unit);
     for (const s of stations) {
       const u = lit.get(s.id);
       // only Stage 2's three states light a station; any other (paused: Stage 3) leaves it idle
       const next = u ? shownState(u.state) : null;
       if (s.state !== next) s.setState(next);
     }
+  };
+
+  const draw = (t: Tracked) => {
+    t.hitbox.position.set(t.last.at[0], 0, t.last.at[1]);
+    crowd.set(t.slot, {
+      provider: t.unit.provider,
+      role: roleMark(t.unit.role),
+      state: t.unit.state, // the kit shows a ring only for working, needs you and done
+      selected: selected === t.unit.id,
+      x: t.last.at[0],
+      z: t.last.at[1],
+      facing: Math.atan2(t.last.dir[0], t.last.dir[1]),
+    });
   };
 
   const layer: UnitsLayer = {
@@ -77,14 +111,16 @@ export function createUnitsLayer(stations: StationVisual[]): UnitsLayer {
         const station = seats.get(u.id) ?? null;
         let t = tracked.get(u.id);
         if (!t) {
-          const mesh = createUnitMesh(u.provider, u.role);
-          mesh.root.name = `unit-${u.id}`;
-          mesh.hitbox.userData.unitId = u.id;
-          group.add(mesh.root);
+          const slot = freeSlots.shift();
+          if (slot === undefined) continue; // more workers than the map draws; the rest are not shown
+          const hitbox = new THREE.Mesh(hitGeometry, hitMaterial);
+          hitbox.name = `unit-${u.id}`;
+          hitbox.userData.unitId = u.id;
+          group.add(hitbox);
           const rest = standPoint(station);
           // on a snapshot, units are already at their desks; later arrivals walk in from the gate
           const walk = opening ? null : arrive(station, now);
-          t = { unit: u, station, mesh, walk, rest, last: placement(walk, rest, now, false), gone: false };
+          t = { unit: u, station, slot, hitbox, walk, rest, last: placement(walk, rest, now, false) };
           tracked.set(u.id, t);
         } else if (station !== t.station) {
           t.station = station;
@@ -92,8 +128,7 @@ export function createUnitsLayer(stations: StationVisual[]): UnitsLayer {
           t.walk = walkTo(t.last.at, t.rest, now);
         }
         t.unit = u;
-        const shown = shownState(u.state);
-        t.mesh.setStateColor(shown ? STATE_COLOR[shown] : null);
+        draw(t);
       }
       for (const [id, t] of tracked) {
         if (!present.has(id) && !t.walk?.leaving) {
@@ -108,19 +143,18 @@ export function createUnitsLayer(stations: StationVisual[]): UnitsLayer {
         const p = placement(t.walk, t.rest, now, reducedMotion);
         t.last = p;
         if (t.walk?.leaving && p.arrived) {
-          group.remove(t.mesh.root);
+          crowd.unset(t.slot);
+          freeSlots.push(t.slot);
+          freeSlots.sort((a, b) => a - b);
+          group.remove(t.hitbox);
           tracked.delete(id);
           continue;
         }
         if (p.arrived && t.walk && !t.walk.leaving) t.walk = null;
-        t.mesh.root.position.set(p.at[0], 0, p.at[1]);
-        t.mesh.body.rotation.y = Math.atan2(p.dir[0], p.dir[1]);
-        // the gait (and a slow breath at rest): motion only, never a state
-        const bob = reducedMotion ? 0 : p.walking ? Math.abs(Math.sin(p.walked * Math.PI * 2.2)) * 0.05 : Math.sin(now * 1.6 + id.length) * 0.006;
-        t.mesh.body.position.y = bob;
-        t.mesh.body.rotation.z = reducedMotion || !p.walking ? 0 : Math.sin(p.walked * Math.PI * 2.2) * 0.05;
-        t.mesh.setSelected(selected === id);
+        draw(t);
       }
+      // the rings' motion (transforms only); still with reduced motion
+      crowd.update(reducedMotion ? 0 : now);
       refreshStations();
     },
     canSelect(id) {
@@ -129,11 +163,11 @@ export function createUnitsLayer(stations: StationVisual[]): UnitsLayer {
     },
     select(id) {
       selected = id && layer.canSelect(id) ? id : null;
-      for (const [k, t] of tracked) t.mesh.setSelected(k === selected);
+      for (const t of tracked.values()) draw(t);
     },
     pick(raycaster) {
       const hits = raycaster.intersectObjects(
-        [...tracked.values()].filter((t) => !t.walk?.leaving).map((t) => t.mesh.hitbox),
+        [...tracked.values()].filter((t) => !t.walk?.leaving).map((t) => t.hitbox),
         false,
       );
       return (hits[0]?.object.userData.unitId as string | undefined) ?? null;
@@ -143,8 +177,7 @@ export function createUnitsLayer(stations: StationVisual[]): UnitsLayer {
     },
     anchor(id) {
       const t = tracked.get(id);
-      if (!t) return null;
-      return new THREE.Vector3(t.mesh.root.position.x, t.mesh.body.position.y, t.mesh.root.position.z);
+      return t ? new THREE.Vector3(t.last.at[0], 0, t.last.at[1]) : null;
     },
     ids() {
       return [...tracked.keys()];

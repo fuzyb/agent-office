@@ -17,16 +17,15 @@ obelisk and conduits, and its palette. A fixed orthographic camera reproduces th
 | `layout.ts` | The island, ruins, arch, workstations, obelisk and gate, in the mockup's tiles and pixels (pure). |
 | `palette.ts` | The mockup's palette and the state colours. |
 | `camera.ts`, `stage.ts` | The fixed camera; the renderer and the frame loop. |
-| `world/citadel.ts` | The island, its rock, the ruins, the obelisk. |
-| `world/stations.ts`, `world/station-look.ts` | A workstation and its conduit, and how they look in each state (pure). |
+| `world/citadel.ts` | The island, rock, ruins, arch, wall and obelisk: the Art desk's kit (`icathos/assets`) placed at the mockup's positions, under the kit's calibrated light. |
+| `world/stations.ts` | A workstation from the kit with its conduit from the obelisk and a bead of light while working; the feed's state or idle (no paused look). |
 | `feed/source.ts` | The map's feed: the contract's `ClientStore` (`icathos/api`) over its fixture backend (`icathos/server/fixtures.ts`), snapshot-only recovery, and a fixture timeline that drives the backend's own drivers and commands. |
 | `seats.ts` | Which desk each worker stands at: **scene-local placement**, not assigned by the runtime (the contract has no desk for a worker). Pure. |
 | `paths.ts`, `walk.ts` | A* routes round the ruins; where each unit is over time: walking in from the gate, across, or out (pure). |
-| `world/unit-mesh.ts`, `world/units.ts` | The hooded units, kept in step with the feed; each station shows its unit's state once the unit is there. |
+| `world/units.ts` | The hooded units, drawn by the kit's unit crowd, kept in step with the feed; each station shows its unit's state once the unit is there. |
 | `overlay.ts` | Unit names (buttons, so units can be chosen by keyboard) and the selected unit's speech bubble. |
 | `mount.ts` | `mountScene(container)`: the scene layer at the bottom of a container, under any DOM overlay. |
 | `selection.ts` | The selection seam: `icathos:selection` and `icathos:select-request` DOM events (pure, tested). |
-| `world/shade.ts`, `world/mesh.ts`, `world/glow.ts` | Baked flat shading in the mockup's light; geometry helpers; glows. |
 | `motion.ts` | Reduced motion (system setting or `?motion=reduced`) and the clock (`?clock=manual` for tests). |
 | `sky.ts` | The mockup's night sky and stars, behind the canvas. |
 
