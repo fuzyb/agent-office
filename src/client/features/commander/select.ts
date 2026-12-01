@@ -116,6 +116,18 @@ export function pick(ray: THREE.Raycaster, world: PickWorld, cut: number): Selec
   return null;
 }
 
+/**
+ * Where the commander view is looking, for what's drawn in detail only up close (the laptops' screens,
+ * see ctx.view's focus): the worker selected, else the desk selected (`deskSpot` says where a desk
+ * stands, if the map has it), else the middle of the view (`lookAt`). Written into `out`.
+ */
+export function focusOf(sel: Selection | null, deskSpot: (deskId: string, out: THREE.Vector3) => boolean, lookAt: { x: number; y: number; z: number }, out: THREE.Vector3): THREE.Vector3 {
+  if (sel?.unit) return sel.unit.getWorldPosition(out);
+  if (sel?.it?.deskId && deskSpot(sel.it.deskId, out)) return out;
+  if (sel?.it) return out.set(sel.it.x, sel.it.y ?? lookAt.y, sel.it.z);
+  return out.set(lookAt.x, lookAt.y, lookAt.z);
+}
+
 /** The ring under what's selected: flat on the floor, drawn over it, and never outlined. */
 export class SelectionRing {
   readonly mesh: THREE.Mesh;

@@ -20,7 +20,7 @@ import { isTyping } from '../../player';
 import { store } from '../../state';
 import { modalOpen } from '../../ui/dom';
 import { CommanderRig, DISTANCE } from './rig';
-import { SelectionRing, pick, type Selection } from './select';
+import { SelectionRing, focusOf, pick, type Selection } from './select';
 
 /** How high above your floor the view is cut away (meters), how far [ and ] move it, and its bounds; past the top, nothing's cut. */
 const CUT = { start: 2.6, step: 0.6, min: 1.4, max: 12 } as const;
@@ -76,6 +76,15 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const deskAt = new THREE.Vector3();
+  /** Where the view is looking, for the laptops' screens (see focusOf), kept up to date each frame while it's up. */
+  const focus = new THREE.Vector3();
+  /** Where a desk stands on the map that's up, if it has it. */
+  const deskSpot = (id: string, out: THREE.Vector3) => {
+    const desk = ctx.world().desks.get(id);
+    if (!desk) return false;
+    desk.group.getWorldPosition(out);
+    return true;
+  };
 
   let on = false;
   let lite = loadLite();
@@ -131,6 +140,7 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
     // Where the mouse was before counts for nothing: it pans at the edge once it's moved.
     mouse = null;
     lookAtYou(true);
+    focusOf(null, deskSpot, rig.target, focus);
     applyLite();
     document.body.classList.add('commander-active');
     ctx.hint.invalidate();
@@ -385,12 +395,8 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
     // Kept: points above the cut are clipped (the plane faces down, so they're behind it).
     cutPlane.constant = cutHeight() === Infinity ? 1e6 : cutHeight();
     const pulse = snapping() ? 0 : 0.05 * Math.sin(t * 3);
-    ring.place(selection, (id, out) => {
-      const desk = ctx.world().desks.get(id);
-      if (!desk) return false;
-      desk.group.getWorldPosition(out);
-      return true;
-    }, pulse);
+    ring.place(selection, deskSpot, pulse);
+    focusOf(selection, deskSpot, rig.target, focus);
   });
 
   // Drawn through the commander's camera, cut away above the cut, and with no haze: it's all in view.
@@ -401,6 +407,8 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
   let outlineWas = true;
   ctx.view.add({
     camera: () => (on ? camera : null),
+    // The screens near what you're looking at (or have selected) repaint often, not the ones near where you stand.
+    focus: () => (on ? focus : null),
     filter: {
       begin() {
         if (!on) return false;
