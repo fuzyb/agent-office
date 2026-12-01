@@ -5,11 +5,14 @@
 //
 // Serves the build with `vite preview` on a unique port (default 4791), opens it in headless Chrome through
 // playwright-core with the clock on manual and software WebGL (SwiftShader, so a run looks the same on any
-// machine), takes each shot at fixed times, and stops the server. Set ICATHOS_CHROME to the browser to use.
+// machine), in New York time and US English, takes each shot at fixed fixture times, records what the map
+// shows (every unit's state and place, every station's state), and stops the server. Set ICATHOS_CHROME to
+// the browser to use.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 import { preview } from 'vite';
+import { assertAppPage, launchForCapture, openAppPage } from './capture-guard.js';
 
 export interface Shot {
   name: string;
@@ -19,15 +22,27 @@ export interface Shot {
   query?: string;
   /** Manual-clock milliseconds to run before the shot. */
   at: number;
-  /** Optional page script to run once ready, before advancing. */
-  before?: string;
+  /** A unit to select (as a click would) after advancing. */
+  select?: string;
+  /** Inject an out-of-order event (a gap) through the real store at this many ms, before running on to `at`. */
+  gapAt?: number;
 }
 
 export const SHOTS: Shot[] = [
-  { name: 'citadel-1920x1080', width: 1920, height: 1080, at: 2000 },
-  { name: 'citadel-1440x900', width: 1440, height: 900, at: 2000 },
-  { name: 'citadel-1366x768', width: 1366, height: 768, at: 2000 },
-  { name: 'citadel-1366x768-reduced-motion', width: 1366, height: 768, at: 2000, query: 'motion=reduced' },
+  // Builder 2 at its desk and selected; Codex Chief needs you; Designer done; R1 reported paused (no state shown)
+  { name: 'map-1920x1080', width: 1920, height: 1080, at: 6000, select: 'fx-builder' },
+  { name: 'map-1440x900', width: 1440, height: 900, at: 6000, select: 'fx-builder' },
+  { name: 'map-1366x768', width: 1366, height: 768, at: 6000, select: 'fx-builder' },
+  // Builder 2 walking in from the gate to its desk
+  { name: 'walking-1366x768', width: 1366, height: 768, at: 2600 },
+  // later: Reviewer H needs you, Codex Chief back at work, the Designer gone, Reviewer K walking in
+  { name: 'later-1366x768', width: 1366, height: 768, at: 22_500, select: 'fx-reviewer' },
+  // reduced motion at the same moment: everyone already where they are going, no pulse
+  { name: 'later-1366x768-reduced-motion', width: 1366, height: 768, at: 22_500, select: 'fx-reviewer', query: 'motion=reduced' },
+  // a gap in the feed (seq 3 seen while at 1): the map is not live through the late reply (the fixture is only at seq 1
+  // when it first answers) and comes back once a fresh snapshot covers seq 3 (the fixture reaches it at 8 s)
+  { name: 'resyncing-1366x768', width: 1366, height: 768, gapAt: 6000, at: 6300, select: 'fx-builder' },
+  { name: 'resynced-1366x768', width: 1366, height: 768, gapAt: 6000, at: 9500, select: 'fx-builder' },
 ];
 
 const CHROME = process.env.ICATHOS_CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -36,23 +51,25 @@ export async function takeShots(out: string, port: number, shots: Shot[]): Promi
   mkdirSync(out, { recursive: true });
   const server = await preview({ configFile: resolve(import.meta.dirname, '../../scene/vite.config.ts'), preview: { port, strictPort: true, host: '127.0.0.1' } });
   const results: Record<string, unknown> = {};
-  const browser = await chromium.launch({
-    executablePath: CHROME,
-    headless: true,
-    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--force-color-profile=srgb', '--font-render-hinting=none'],
-  });
+  const app = `http://127.0.0.1:${port}`;
+  const browser = await launchForCapture(chromium, CHROME); // headless, fixed flags (capture-guard.ts)
   try {
     for (const s of shots) {
-      const page = await browser.newPage({ viewport: { width: s.width, height: s.height }, deviceScaleFactor: 1 });
+      // the app page only: opened on its own loopback origin, capture APIs disabled inside it
+      const page = await openAppPage(browser, app, `/?clock=manual${s.query ? `&${s.query}` : ''}`, { viewport: { width: s.width, height: s.height }, deviceScaleFactor: 1, timezoneId: 'America/New_York', locale: 'en-US' });
       const errors: string[] = [];
       page.on('pageerror', (e) => errors.push(String(e)));
       page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-      await page.goto(`http://127.0.0.1:${port}/?clock=manual${s.query ? `&${s.query}` : ''}`);
       await page.waitForFunction(() => window.__icathos?.ready === true, null, { timeout: 60_000 });
-      if (s.before) await page.evaluate(s.before);
-      await page.evaluate((ms) => window.__icathos!.advance(ms), s.at);
+      if (s.gapAt !== undefined) {
+        await page.evaluate((ms) => window.__icathos!.advance(ms), s.gapAt);
+        await page.evaluate(() => window.__icathos!.injectGap());
+        await page.evaluate((ms) => window.__icathos!.advance(ms), s.at - s.gapAt);
+      } else await page.evaluate((ms) => window.__icathos!.advance(ms), s.at);
+      if (s.select) await page.evaluate((id) => window.__icathos!.select(id), s.select);
+      await assertAppPage(page, app); // refuse to capture anything but the app page
       await page.screenshot({ path: resolve(out, `${s.name}.png`) });
-      results[s.name] = { stats: await page.evaluate(() => window.__icathos!.stats()), errors };
+      results[s.name] = { at: s.at, stats: await page.evaluate(() => window.__icathos!.stats()), shown: await page.evaluate(() => window.__icathos!.shown()), errors };
       await page.close();
     }
   } finally {
@@ -67,5 +84,6 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename
   const out = process.argv[2];
   if (!out) throw new Error('usage: node --import tsx icathos/tests/scene/shots.ts <out-dir> [port]');
   const port = Number(process.argv[3] ?? 4791);
-  console.log(JSON.stringify(await takeShots(resolve(out), port, SHOTS), null, 2));
+  const r = await takeShots(resolve(out), port, SHOTS);
+  for (const [name, v] of Object.entries(r)) console.log(name, JSON.stringify((v as { errors: string[] }).errors));
 }
