@@ -32,6 +32,7 @@ import { Worker } from '../../world/character';
 import { Drifters } from './adrift';
 import { Jail } from './jail';
 import { Laptop } from './laptop';
+import { wideView } from '../../core/viewscale';
 import { LaptopBatch } from './laptop-batch';
 import { Arrivals, Departures } from './leaving';
 import { Sendoffs } from './sendhome';
@@ -57,9 +58,10 @@ export interface WorkerView {
 const HOLD_NEAR = 4;
 const HOLD_LEAVE = 5;
 /**
- * How near where you're looking (meters: see ctx.view's focus) a worker's name tag and bubble are drawn.
+ * How near where you're looking (meters: see ctx.view's focus) a worker's name tag and bubble are drawn,
+ * in a view that isn't wide (core/viewscale.ts: in a wide one, none are, the words too small to read).
  * Each is a draw call of its own, so a floor of them far off costs plenty and says little; one waiting on
- * you shows its bubble wherever it is.
+ * you shows its bubble wherever it is, however wide the view.
  */
 export const LABEL_NEAR = 14;
 /** How long a worker sent out from the herald has to turn up before its seat's forgotten. */
@@ -312,6 +314,7 @@ export function installWorkerViews(ctx: Ctx, core: CoreState, parts: WorkerViews
     // Where you're looking from, for which screens are near enough to repaint often: your camera, or
     // what the commander view is looking at (see ctx.view's focus).
     const camPos = ctx.view.focus(camera.position);
+    const wide = wideView(ctx);
     // How worn out each looks, as they work on (every second or so is plenty).
     const aging = !!plan().agents.ageMinutes && now - agedAt > 1000;
     if (aging) agedAt = now;
@@ -328,7 +331,7 @@ export function installWorkerViews(ctx: Ctx, core: CoreState, parts: WorkerViews
       const d = v.model.root.getWorldPosition(workerPos).distanceTo(player.pos);
       v.model.held = d < (v.model.held ? HOLD_LEAVE : HOLD_NEAR);
       // Its name tag and bubble: near where you're looking, or waiting on you (see LABEL_NEAR).
-      const labelled = v.status === 'needs_input' || Math.hypot(workerPos.x - camPos.x, workerPos.z - camPos.z) < LABEL_NEAR;
+      const labelled = v.status === 'needs_input' || (!wide && Math.hypot(workerPos.x - camPos.x, workerPos.z - camPos.z) < LABEL_NEAR);
       for (const c of v.model.root.children) if ((c as THREE.Sprite).isSprite) c.visible = labelled;
       v.model.update(dt, t);
       // A board agent's kiosk has no laptop to paint (see buildKiosk).
