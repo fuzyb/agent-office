@@ -118,7 +118,7 @@ export async function run(out: string, port: number): Promise<{ failures: string
     // What the live fixture says.
     const live = (results['panels-hud-1366x768'] as { bar: Awaited<ReturnType<typeof readTopBar>> }).bar;
     check(failures, live.wordmark === 'ICATHOS', 'wordmark');
-    check(failures, JSON.stringify(live.districts) === JSON.stringify(['Icathos [on]', 'Galexii · paused']), `districts ${JSON.stringify(live.districts)}`);
+    check(failures, JSON.stringify(live.districts) === JSON.stringify(['Icathos [on]', 'Galexii']), `districts ${JSON.stringify(live.districts)}`);
     check(failures, live.claude.text === 'Claude · session 34% · resets 3:10 PM weekly 16% today 5%', `claude: ${live.claude.text}`);
     check(failures, live.claude.meterNow === '34', 'claude meter 34');
     check(failures, live.codex.text === 'Codex · session unknown weekly unknown today unknown', `codex: ${live.codex.text}`);
@@ -149,6 +149,15 @@ export async function run(out: string, port: number): Promise<{ failures: string
       const bar = await readTopBar(page);
       results.todayBeforeMidnight = bar.claude;
       check(failures, bar.claude.today === 'unknown' && / today unknown$/.test(bar.claude.text), `today before midnight (${bar.claude.text})`);
+      await page.close();
+    }
+
+    // Stage 2 has no paused state (Sky, 7320139175): the word never appears on the panels, even though a fixture worker reports it.
+    {
+      const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+      await open(page, port);
+      const text = await page.evaluate(() => (document.querySelector('.icp-overlay') as HTMLElement).innerText);
+      check(failures, !/paus/i.test(text), `"paused" shown on the panels: ${text}`);
       await page.close();
     }
 

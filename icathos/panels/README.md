@@ -52,7 +52,12 @@ panels.select(workerId);
 - **Not live is said plainly.** While the store is `resyncing`, the top bar shows "Resyncing · not
   live", dims the last synced figures, and says so in their tooltips and labels; while `connecting`,
   it shows no figures at all.
-- **Fixture data says so on screen** (the `origin.label` note under the top bar).
+- **Stage 2 has three real states: working, needs you and done** (Sky, #26 7320139175; `stage.ts`).
+  Pause moves to Stage 3, so "paused" is never shown as a state, label or count, even when a worker
+  reports it: no district says "paused", and the unit card's Pause button (PR 2) stays disabled with
+  "Pause comes later".
+- **Fixture data says so on screen** (the `origin.label` note under the top bar) until Backend's
+  read-only live feed lands.
 - **A button with no contract command yet** stays focusable, is marked `aria-disabled`, and says why
   (tooltip and a described-by note). Update & restart has no command until Stage 4. The Approvals
   button shows a live count; its tray is a later PR, and it never merges anything (merging is Stage 4).
@@ -65,7 +70,7 @@ panels.select(workerId);
 | On screen | From |
 | --- | --- |
 | Usage bars, reset times, today's share | `snapshot.usage[]` via `describeWindow`, in the reading's time zone |
-| Districts (and "· paused") | the `district` ids on workers and tasks; "paused" only when every worker there reports `paused` |
+| Districts | the `district` ids on workers and tasks, most workers in a Stage 2 state first |
 | Approvals count | tasks in Ready to merge, tasks with a `needs-owner` blocker, and workers with a `needs-owner` blocker whose task isn't already counted |
 
 ## The contract shim (temporary)

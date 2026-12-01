@@ -2,18 +2,19 @@
 // count is a count of things in the snapshot, and anything the contract does not carry is left out.
 import type { DistrictId, Snapshot, Task, Worker } from './contract.js';
 import { titleCase } from './format.js';
+import { isStage2State } from './stage.js';
 
 export interface DistrictView {
   id: DistrictId;
   name: string;
-  /** True only when the district has workers and every one of them reports `paused`. */
-  paused: boolean;
   workers: number;
+  /** Workers in a Stage 2 state (working, needs you, done). No district is ever labelled "paused". */
+  active: number;
   tasksDone: number;
   tasksTotal: number;
 }
 
-/** Districts named by any worker or task, busiest first (workers not paused), then by name. */
+/** Districts named by any worker or task: most workers in a Stage 2 state first, then by name. */
 export function districtViews(s: Snapshot): DistrictView[] {
   const ids = new Set<DistrictId>();
   for (const w of s.workers) if (w.district) ids.add(w.district);
@@ -24,14 +25,13 @@ export function districtViews(s: Snapshot): DistrictView[] {
     return {
       id,
       name: titleCase(id),
-      paused: ws.length > 0 && ws.every((w) => w.state === 'paused'),
       workers: ws.length,
+      active: ws.filter((w) => isStage2State(w.state)).length,
       tasksDone: ts.filter((t) => t.column === 'done').length,
       tasksTotal: ts.length,
     };
   });
-  const active = (d: DistrictView) => (d.paused || d.workers === 0 ? 1 : 0);
-  return views.sort((a, b) => active(a) - active(b) || b.workers - a.workers || a.name.localeCompare(b.name));
+  return views.sort((a, b) => b.active - a.active || b.workers - a.workers || a.name.localeCompare(b.name));
 }
 
 export type ApprovalKind = 'merge' | 'decision';

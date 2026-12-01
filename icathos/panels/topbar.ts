@@ -151,14 +151,15 @@ export function createTopBar(opts: TopBarOptions): TopBar {
       const notLive = m.status !== 'live' ? 'Not live, last synced figures: ' : '';
       setAttrs(usageGroup, { 'aria-label': `${notLive}usage limits, display only` });
 
-      const key = m.districts.map((d) => `${d.id}:${d.name}:${d.paused}`).join('|');
+      const key = m.districts.map((d) => `${d.id}:${d.name}`).join('|');
       if (key !== navKey) {
         navKey = key;
         const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.district : undefined;
         navButtons.clear();
         nav.replaceChildren(
           ...m.districts.map((d) => {
-            const b = h('button', { type: 'button', class: 'icp-district', 'data-district': d.id, 'data-paused': d.paused ? 'true' : null }, d.paused ? `${d.name} · paused` : d.name);
+            // No "· paused" suffix: pause is not a Stage 2 state (stage.ts).
+            const b = h('button', { type: 'button', class: 'icp-district', 'data-district': d.id }, d.name);
             b.addEventListener('click', () => opts.onDistrict(d.id));
             navButtons.set(d.id, b);
             return b;
