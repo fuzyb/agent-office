@@ -1,4 +1,4 @@
-// The approved mockup's palette (icathos-mockup/README.md). Every colour in the scene and the HUD comes from here.
+// The approved mockup's palette (icathos-mockup/README.md), for the scene. (The HUD is the Panels desk's.)
 
 export const PALETTE = {
   night: '#080a14',
@@ -31,9 +31,6 @@ export const PALETTE = {
 
   claude: '#d9774f',
   codex: '#3fb8a8',
-  /** The usage bars' fills, a shade lighter than the cloaks (as in the mockup). */
-  claudeBar: '#e0875c',
-  codexBar: '#5fd4c4',
 
   text: '#e7e9f3',
   textDim: '#9aa0b8',
@@ -68,4 +65,3 @@ export const STATE_LABEL: Record<ShownState, string> = {
 export type Provider = 'claude' | 'codex';
 
 export const PROVIDER_COLOR: Record<Provider, string> = { claude: PALETTE.claude, codex: PALETTE.codex };
-export const PROVIDER_LABEL: Record<Provider, string> = { claude: 'Claude', codex: 'Codex' };
