@@ -191,11 +191,13 @@ export function installLoop(ctx: Ctx, core: CoreState, parts: Pick<Parts, 'stage
     const { player, hands, sky, camera, renderer } = ctx;
     const { effect, scene } = parts.stage;
     const firstPerson = player.view === 'first';
+    // Through your own camera, unless something has one of its own (the commander view's: see ctx.view).
+    const eye = ctx.view.camera(camera);
     const unhide = firstBody?.hideExtras();
-    effect.render(scene, camera);
+    effect.render(scene, eye);
     unhide?.();
     // Not while something has the screen to itself (the telescope, the boss's monitor or the arcade up close), where they'd cover it.
-    if (firstPerson && !ctx.view.covered() && !ctx.activities.any('hidesHands')) {
+    if (firstPerson && eye === camera && !ctx.view.covered() && !ctx.activities.any('hidesHands')) {
       // Hands go on top of everything, so they never clip into a desk you walk up to. They have
       // lights of their own, turned down to match wherever you're standing.
       renderer.clearDepth();
