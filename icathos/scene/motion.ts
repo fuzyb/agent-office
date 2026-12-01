@@ -9,25 +9,35 @@
 
 export interface MotionPreference {
   readonly reduced: boolean;
-  onChange(fn: (reduced: boolean) => void): void;
+  /** Follow changes of the system setting; returns a function that stops following. */
+  onChange(fn: (reduced: boolean) => void): () => void;
+  /** Stop listening to the system setting at all (teardown). */
+  dispose(): void;
 }
 
-export function motionPreference(search: string, media?: Pick<MediaQueryList, 'matches' | 'addEventListener'>): MotionPreference {
+type MotionMedia = Pick<MediaQueryList, 'matches' | 'addEventListener'> & Partial<Pick<MediaQueryList, 'removeEventListener'>>;
+
+export function motionPreference(search: string, media?: MotionMedia): MotionPreference {
   const forced = new URLSearchParams(search).get('motion');
   let reduced = forced === 'reduced' ? true : forced === 'full' ? false : Boolean(media?.matches);
-  const listeners: ((r: boolean) => void)[] = [];
-  if (!forced && media) {
-    media.addEventListener('change', (e: MediaQueryListEvent) => {
-      reduced = e.matches;
-      for (const fn of listeners) fn(reduced);
-    });
-  }
+  const listeners = new Set<(r: boolean) => void>();
+  const onMedia = (e: MediaQueryListEvent) => {
+    reduced = e.matches;
+    for (const fn of listeners) fn(reduced);
+  };
+  const following = Boolean(!forced && media);
+  if (following) media!.addEventListener('change', onMedia);
   return {
     get reduced() {
       return reduced;
     },
     onChange(fn) {
-      listeners.push(fn);
+      listeners.add(fn);
+      return () => void listeners.delete(fn);
+    },
+    dispose() {
+      listeners.clear();
+      if (following) media!.removeEventListener?.('change', onMedia);
     },
   };
 }

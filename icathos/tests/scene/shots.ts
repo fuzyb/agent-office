@@ -1,4 +1,5 @@
-// Deterministic headless screenshots of the built renderer (icathos/dist/renderer).
+// Deterministic headless screenshots of the built renderer (icathos/dist/renderer): the one app page, the map
+// with the Panels desk's HUD over it.
 //
 //   npx vite build --config icathos/scene/vite.config.ts
 //   node --import tsx icathos/tests/scene/shots.ts <out-dir> [port]
@@ -24,6 +25,8 @@ export interface Shot {
   at: number;
   /** A unit to select (as a click would) after advancing. */
   select?: string;
+  /** A unit to select with a real mouse click on the map (checks that the panels got it). */
+  click?: string;
   /** Inject an out-of-order event (a gap) through the real store at this many ms, before running on to `at`. */
   gapAt?: number;
 }
@@ -33,6 +36,11 @@ export const SHOTS: Shot[] = [
   { name: 'map-1920x1080', width: 1920, height: 1080, at: 6000, select: 'fx-builder' },
   { name: 'map-1440x900', width: 1440, height: 900, at: 6000, select: 'fx-builder' },
   { name: 'map-1366x768', width: 1366, height: 768, at: 6000, select: 'fx-builder' },
+  // a real click on Claude Chief's body on the canvas: the map selects it and the panels hear it
+  { name: 'clicked-1920x1080', width: 1920, height: 1080, at: 6000, click: 'fx-chief' },
+  // the fixture's paused worker selected: Stage 2 doesn't show its state, so no bubble on the map and no message on the card
+  { name: 'paused-selected-1920x1080', width: 1920, height: 1080, at: 6000, select: 'fx-paused' },
+  { name: 'paused-selected-1366x768', width: 1366, height: 768, at: 6000, select: 'fx-paused' },
   // Builder 2 walking in from the gate to its desk
   { name: 'walking-1366x768', width: 1366, height: 768, at: 2600 },
   // later: Reviewer H needs you, Codex Chief back at work, the Designer gone, Reviewer K walking in
@@ -67,9 +75,22 @@ export async function takeShots(out: string, port: number, shots: Shot[]): Promi
         await page.evaluate((ms) => window.__icathos!.advance(ms), s.at - s.gapAt);
       } else await page.evaluate((ms) => window.__icathos!.advance(ms), s.at);
       if (s.select) await page.evaluate((id) => window.__icathos!.select(id), s.select);
+      let clicked: unknown;
+      if (s.click) {
+        const at = await page.evaluate((id) => window.__icathos!.unitPoint(id), s.click);
+        if (!at) throw new Error(`${s.name}: ${s.click} is not on the map`);
+        const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className ?? null, at);
+        await page.mouse.click(at.x, at.y);
+        await page.evaluate(() => window.__icathos!.advance(50));
+        clicked = { at, hit, mapSelected: await page.evaluate(() => window.__icathos!.shown().selected), panelsSelected: await page.evaluate(() => window.__icathos!.panelsSelected?.() ?? null) };
+      }
       await assertAppPage(page, app); // refuse to capture anything but the app page
       await page.screenshot({ path: resolve(out, `${s.name}.png`) });
-      results[s.name] = { at: s.at, stats: await page.evaluate(() => window.__icathos!.stats()), shown: await page.evaluate(() => window.__icathos!.shown()), errors };
+      const panels = await page.evaluate(() => {
+        const root = document.querySelector<HTMLElement>('[data-icathos-panels]');
+        return root ? { status: root.dataset.status ?? null, selected: window.__icathos!.panelsSelected?.() ?? null } : null;
+      });
+      results[s.name] = { at: s.at, stats: await page.evaluate(() => window.__icathos!.stats()), shown: await page.evaluate(() => window.__icathos!.shown()), panels, clicked, errors };
       await page.close();
     }
   } finally {

@@ -11,8 +11,9 @@
 // Selection crosses the boundary as DOM events on `container` (see selection.ts), so the overlay needs no
 // Scene import: listen for `icathos:selection`, dispatch `icathos:select-request`.
 import * as THREE from 'three';
+import { UNIT } from '../assets/units.js';
 import { createFeedSource, type FeedSource } from './feed/source.js';
-import { createClock, motionPreference } from './motion.js';
+import { createClock, motionPreference, type MotionPreference } from './motion.js';
 import { createOverlay } from './overlay.js';
 import { createSelection, type Selection, type SelectionSource } from './selection.js';
 import { createSky } from './sky.js';
@@ -25,8 +26,18 @@ export interface SceneHandle {
   readonly selection: Selection;
   /** The feed the map shows: the contract's ClientStore over its fixture backend (see feed/source.ts). */
   readonly feed: FeedSource;
+  /** Reduced motion, as the scene follows it (the system setting, or ?motion=). */
+  readonly motion: MotionPreference;
   /** Draw one frame now (the manual clock's tests). */
   frame(): void;
+  /** Called after every frame is drawn (live, or each step of the manual clock); returns an unsubscribe. */
+  onFrame(fn: () => void): () => void;
+  /**
+   * Tear the map down: stop its frame loop, stop hearing the feed, the system motion setting and selection
+   * requests, free its GPU resources, and remove its elements and test hooks. Safe to call more than once.
+   */
+  dispose(): void;
+  readonly disposed: boolean;
 }
 
 export interface MountOptions {
@@ -34,6 +45,11 @@ export interface MountOptions {
   search?: string;
   /** Install window.__icathos test hooks (deterministic screenshots). */
   testHooks?: boolean;
+  /**
+   * Show the scene's own label for fixture data (default true). The one app page (app.ts) turns it off, because
+   * the panels show the same `origin.label` under their top bar.
+   */
+  fixtureTag?: boolean;
 }
 
 declare global {
@@ -48,6 +64,10 @@ declare global {
       stats(): { drawCalls: number; triangles: number };
       /** What the map shows: every unit's state, scene-placed desk and position, every station's state, and the selection. */
       shown(): { units: { id: string; state: string; sceneDesk: string | null; x: number; z: number }[]; stations: { id: string; state: string | null }[]; selected: string | null; status: string };
+      /** Where a unit's body is on the page (CSS px), for a real mouse click; null if it is not on the map. */
+      unitPoint(id: string): { x: number; y: number } | null;
+      /** What the panels were last told is selected (the one app page only). */
+      panelsSelected?(): string | null;
     };
   }
 }
@@ -66,7 +86,7 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
 
   const motion = motionPreference(search, window.matchMedia?.('(prefers-reduced-motion: reduce)'));
   document.documentElement.classList.toggle('ic-reduced-motion', motion.reduced);
-  motion.onChange((r) => document.documentElement.classList.toggle('ic-reduced-motion', r));
+  const stopMotionClass = motion.onChange((r) => document.documentElement.classList.toggle('ic-reduced-motion', r));
 
   const clock = createClock(params.get('clock') === 'manual');
   const stage = createStage(world);
@@ -74,7 +94,7 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
   stage.scene.add(units.group);
 
   const selection = createSelection(container, (id) => units.canSelect(id));
-  selection.subscribe((d) => units.select(d.unitId));
+  const stopUnitSelection = selection.subscribe((d) => units.select(d.unitId));
   const select = (id: string | null, source: SelectionSource) => {
     if (id === null || units.canSelect(id)) selection.set(id, source);
   };
@@ -85,6 +105,8 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
   world.appendChild(overlay.element);
   const tag = document.createElement('div');
   tag.className = 'ic-sample-tag';
+  const showTag = opts.fixtureTag ?? true;
+  tag.hidden = true;
 
   world.appendChild(tag);
   // not live: shown whenever the feed is connecting or resyncing, and the map is dimmed under it
@@ -101,14 +123,14 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
   };
   showStatus(feed.store.status);
 
-  feed.subscribe((snapshot, status, kind) => {
+  const stopFeed = feed.subscribe((snapshot, status, kind) => {
     showStatus(status);
     if (!snapshot || kind === 'status') return;
     // a snapshot (the first, or a resync's answer) places units where they are; only events make them walk
     units.sync(snapshot, clock.now(), kind === 'snapshot');
     overlay.sync(snapshot);
     // the data's origin, from the feed itself: a fixture is always labelled as one
-    tag.hidden = snapshot.origin.kind !== 'fixture';
+    tag.hidden = !showTag || snapshot.origin.kind !== 'fixture';
     tag.textContent = snapshot.origin.label;
     // a selected unit that has left (or is walking out) is no longer selected
     if (selection.current && !units.canSelect(selection.current)) selection.set(null, 'left');
@@ -119,13 +141,14 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
   // Clicking a unit on the map selects it.
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
-  stage.renderer.domElement.addEventListener('click', (e) => {
+  const onClick = (e: MouseEvent) => {
     const r = stage.renderer.domElement.getBoundingClientRect();
     ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     raycaster.setFromCamera(ndc, stage.camera);
     const id = units.pick(raycaster);
     if (id) select(id, 'map');
-  });
+  };
+  stage.renderer.domElement.addEventListener('click', onClick);
 
   stage.onFrame((seconds, reduced) => {
     // the fixture timeline and any replies due (resyncs and their coverage are the ClientStore's)
@@ -134,10 +157,17 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
     overlay.place((id) => units.anchor(id), (p) => stage.toScreen(p), units.selected);
   });
 
-  const frame = () => stage.render(clock.now(), motion.reduced);
+  const afterFrame = new Set<() => void>();
+  let disposed = false;
+  const frame = () => {
+    if (disposed) return;
+    stage.render(clock.now(), motion.reduced);
+    for (const fn of afterFrame) fn();
+  };
 
+  let hooks: NonNullable<Window['__icathos']> | null = null;
   if (opts.testHooks) {
-    window.__icathos = {
+    hooks = window.__icathos = {
       ready: true,
       advance(ms) {
         // step in small slices so anything that integrates over time (walking) does so the same way as live
@@ -174,18 +204,56 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
           status: feed.store.status,
         };
       },
+      unitPoint(id) {
+        const a = units.canSelect(id) ? units.anchor(id) : null;
+        if (!a) return null;
+        const p = stage.toScreen(a.setY(UNIT.height / 2));
+        const r = stage.renderer.domElement.getBoundingClientRect();
+        return { x: r.left + p.x, y: r.top + p.y };
+      },
     };
   }
 
+  let raf = 0;
   if (clock.manual) {
     frame();
   } else {
     const loop = () => {
+      if (disposed) return;
       frame();
-      requestAnimationFrame(loop);
+      raf = requestAnimationFrame(loop);
     };
-    requestAnimationFrame(loop);
+    raf = requestAnimationFrame(loop);
   }
 
-  return { element: root, selection, feed, frame };
+  return {
+    element: root,
+    selection,
+    feed,
+    motion,
+    frame,
+    onFrame(fn) {
+      afterFrame.add(fn);
+      return () => void afterFrame.delete(fn);
+    },
+    get disposed() {
+      return disposed;
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      cancelAnimationFrame(raf);
+      afterFrame.clear();
+      stopFeed();
+      stopMotionClass();
+      motion.dispose();
+      stopUnitSelection();
+      selection.dispose();
+      stage.renderer.domElement.removeEventListener('click', onClick);
+      stage.dispose();
+      root.remove();
+      document.documentElement.classList.remove('ic-reduced-motion');
+      if (hooks && window.__icathos === hooks) delete window.__icathos;
+    },
+  };
 }

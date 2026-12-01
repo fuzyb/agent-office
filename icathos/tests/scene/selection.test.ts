@@ -63,3 +63,27 @@ test('in-process listeners hear the same changes; dispose stops requests', () =>
   request('b2');
   assert.equal(sel.current, 'rh');
 });
+
+test('after dispose the selection is inert: set and clearing publish nothing, listeners are released, twice is safe', () => {
+  const { target, heard, sel, request } = setup();
+  const seen: (string | null)[] = [];
+  sel.subscribe((d) => seen.push(d.unitId));
+  sel.set('b2', 'map');
+  const before = { heard: heard.length, seen: seen.length, current: sel.current };
+  sel.dispose();
+  sel.dispose();
+  // a retained old selection must not reach the host (a new mount listens on the same container)
+  sel.set('rh', 'map');
+  sel.set(null, 'left');
+  request('rh');
+  const late: (string | null)[] = [];
+  sel.subscribe((d) => late.push(d.unitId));
+  sel.set('rh', 'map');
+  assert.deepEqual({ heard: heard.length, seen: seen.length, current: sel.current }, before, 'no host event, no listener call, no change');
+  assert.deepEqual(late, [], 'a listener added after dispose hears nothing');
+  // a new selection on the same target works on its own
+  const fresh = createSelection(target, () => true);
+  fresh.set('rh', 'map');
+  assert.equal(heard.length, before.heard + 1);
+  assert.equal(heard.at(-1)!.unitId, 'rh');
+});
