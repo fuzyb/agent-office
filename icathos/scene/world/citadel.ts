@@ -42,9 +42,9 @@ export function buildCitadel(): Citadel {
     group.add(shard);
   }
 
-  // the ruined pillars at the mockup's positions and heights (every other one snapped)
+  // the ruined pillars at the mockup's positions and heights: the tall ones whole, the short ones snapped
   PILLARS.forEach((p, n) => {
-    const pillar = createPillar({ height: p.h, broken: n % 2 === 0, seed: n + 1 });
+    const pillar = createPillar({ height: p.h, broken: p.h < 100, seed: n + 1 });
     pillar.position.set(...centre(p));
     group.add(pillar);
   });
