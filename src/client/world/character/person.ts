@@ -33,7 +33,7 @@ const DOING_LIFT = 0.25;
 /** A chibi cartoon person — used for every human in the office. Forward is +z. */
 export class Person {
   readonly root = new THREE.Group();
-  private body = new THREE.Group();
+  readonly body = new THREE.Group(); // all it's drawn with but its labels (a stand-in far off: features/figures)
   /** Its moving parts, for what poses them from the other files here (a golf swing, a throw, an emote). */
   readonly rig: PersonRig;
   private legL: THREE.Object3D;

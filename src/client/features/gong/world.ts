@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GONG } from '../../../shared/layout';
-import { mesh, roundedBox, textPlane, toon, toonUnique } from '../../world/toon';
+import { mergeByMaterial, mesh, roundedBox, textPlane, toon, toonUnique } from '../../world/toon';
 import type { Collider, Interactable } from '../../world/types';
 import type { Fixture } from '../../world/office/fixture';
 import { boxFootprint } from '../../../shared/maps/props';
@@ -37,19 +37,22 @@ export function buildGong(at: { x: number; y?: number; z: number; rotY?: number 
   const ink = toon(INK);
   const half = width / 2;
 
-  // The frame: two posts on feet, a beam across the top with its ends turned up, a rail below it.
+  // The frame: two posts on feet, a beam across the top with its ends turned up, a rail below it. It
+  // never moves, so it's one mesh per material (a few draw calls, not ten).
+  const frame = new THREE.Group();
   for (const sx of [-half, half]) {
-    group.add(mesh(new THREE.CylinderGeometry(0.07, 0.08, height, 10), lacquer, sx, height / 2, 0));
-    group.add(mesh(roundedBox(0.2, 0.12, 0.6, 0.04), ink, sx, 0.06, 0));
-    group.add(mesh(new THREE.SphereGeometry(0.09, 10, 8), toon(BRASS), sx, height + 0.08, 0, false));
+    frame.add(mesh(new THREE.CylinderGeometry(0.07, 0.08, height, 10), lacquer, sx, height / 2, 0));
+    frame.add(mesh(roundedBox(0.2, 0.12, 0.6, 0.04), ink, sx, 0.06, 0));
+    frame.add(mesh(new THREE.SphereGeometry(0.09, 10, 8), toon(BRASS), sx, height + 0.08, 0, false));
   }
-  group.add(mesh(roundedBox(width + 0.5, 0.16, 0.18, 0.05), lacquer, 0, height - 0.08, 0));
+  frame.add(mesh(roundedBox(width + 0.5, 0.16, 0.18, 0.05), lacquer, 0, height - 0.08, 0));
   for (const sx of [-1, 1]) {
     const tip = mesh(roundedBox(0.3, 0.1, 0.18, 0.04), lacquer, sx * (half + 0.33), height + 0.02, 0, false);
     tip.rotation.z = sx * 0.45;
-    group.add(tip);
+    frame.add(tip);
   }
-  group.add(mesh(new THREE.BoxGeometry(width, 0.07, 0.08), ink, 0, height - 0.32, 0, false));
+  frame.add(mesh(new THREE.BoxGeometry(width, 0.07, 0.08), ink, 0, height - 0.32, 0, false));
+  group.add(mergeByMaterial(frame));
   const plaque = textPlane('🎉 Merge gong', { bg: '#fffaf3', size: 48 });
   plaque.scale.multiplyScalar(0.5);
   plaque.position.set(0, height - 0.08, 0.1);
@@ -67,17 +70,23 @@ export function buildGong(at: { x: number; y?: number; z: number; rotY?: number 
   const disc = new THREE.Group();
   disc.position.y = -drop;
   pivot.add(disc);
-  disc.add(mesh(new THREE.CylinderGeometry(R, R, 0.05, 40).rotateX(Math.PI / 2), brass, 0, 0, 0));
-  disc.add(mesh(new THREE.TorusGeometry(R, 0.04, 8, 40), brass, 0, 0, 0, false));
-  disc.add(mesh(new THREE.TorusGeometry(R * 0.55, 0.018, 6, 32), toon('#c9952c'), 0, 0, 0.03, false));
+  // The disc's pieces move together (it swings and shivers as one), so they're merged by material too,
+  // inside it; the brass is still the one material whose glow flashes when it's struck.
+  const discParts = new THREE.Group();
+  discParts.add(mesh(new THREE.CylinderGeometry(R, R, 0.05, 40).rotateX(Math.PI / 2), brass, 0, 0, 0));
+  discParts.add(mesh(new THREE.TorusGeometry(R, 0.04, 8, 40), brass, 0, 0, 0, false));
+  discParts.add(mesh(new THREE.TorusGeometry(R * 0.55, 0.018, 6, 32), toon('#c9952c'), 0, 0, 0.03, false));
   const boss = mesh(new THREE.SphereGeometry(0.16, 16, 12), brass, 0, 0, 0.02, false);
   boss.scale.z = 0.45;
-  disc.add(boss);
+  discParts.add(boss);
+  disc.add(mergeByMaterial(discParts));
+  const cords = new THREE.Group();
   for (const sx of [-1, 1]) {
     const cord = mesh(new THREE.CylinderGeometry(0.012, 0.012, drop - R + 0.08, 5), ink, sx * 0.22, -(drop - R) / 2, 0, false);
     cord.rotation.z = sx * 0.2;
-    pivot.add(cord);
+    cords.add(cord);
   }
+  pivot.add(mergeByMaterial(cords));
 
   // The mallet leans against the right post.
   const mallet = new THREE.Group();
