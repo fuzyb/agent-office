@@ -25,6 +25,8 @@ obelisk and conduits, and its palette. A fixed orthographic camera reproduces th
 | `world/units.ts` | The hooded units, drawn by the kit's unit crowd, kept in step with the feed; each station shows its unit's state once the unit is there. |
 | `overlay.ts` | Unit names (buttons, so units can be chosen by keyboard) and the selected unit's speech bubble. |
 | `mount.ts` | `mountScene(container)`: the scene layer at the bottom of a container, under any DOM overlay. |
+| `app.ts` | `mountApp(container)`: **the one app page** (`main.ts`). The map, then the Panels desk's `mountPanels` over it, in the same container. |
+| `connect.ts` | The wiring between the two: one `ClientStore` for both, the selection events, the feed's clock and reduced motion (tested in Node). |
 | `selection.ts` | The selection seam: `icathos:selection` and `icathos:select-request` DOM events (pure, tested). |
 | `motion.ts` | Reduced motion (system setting or `?motion=reduced`) and the clock (`?clock=manual` for tests). |
 | `sky.ts` | The mockup's night sky and stars, behind the canvas. |
@@ -47,6 +49,21 @@ MediaRecorder encodes: it can only ever contain the page. Both go through `tests
 - launches headless Chrome only, with fixed flags, and refuses any screen- or tab-capture flag;
 - disables `getDisplayMedia` and `getUserMedia` inside the page;
 - before every capture, aborts unless the page is the app on its own loopback origin in headless Chrome.
+
+## The one app page
+
+`main.ts` mounts `mountApp(#app)`: the scene, then the Panels desk's HUD from their public entry
+(`../panels/index.js`, imported, never copied or edited; a boundary test holds the scene to that one import).
+`connect.ts` wires them:
+- **One feed.** The panels get every change of the map's own `ClientStore` (`panels.update(state, status)`),
+  starting with the state at mount, and never a status the store didn't give.
+- **Selection.** A unit clicked on the map (or its label) fires `icathos:selection`, which the app hands to
+  `panels.select(id)`, the unit card's input. A unit picked in a panel comes back as an `icathos:select-request`.
+- **Time.** The panels age readings by the feed's clock (the fixture's), refreshed once per feed second.
+- **Reduced motion.** The panels follow the scene's setting.
+
+The panels show the feed's `origin.label` under their top bar, so the scene's own fixture badge is off on this page
+(`mountScene(container, { fixtureTag: false })`).
 
 ## Mounting under an overlay, and selection
 
