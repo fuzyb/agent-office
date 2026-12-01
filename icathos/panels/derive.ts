@@ -1,6 +1,8 @@
 // Facts the panels derive from a snapshot. Pure, no DOM. Nothing here invents a number: every
 // count is a count of things in the snapshot, and anything the contract does not carry is left out.
-import type { DistrictId, Snapshot, Task, Worker } from './contract.js';
+import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
+import type { DistrictId, Task, Worker } from '../api/model.js';
+import type { DeepReadonly } from '../api/own.js';
 import { titleCase } from './format.js';
 import { isStage2State } from './stage.js';
 
@@ -39,9 +41,9 @@ export type ApprovalKind = 'merge' | 'decision';
 export interface ApprovalItem {
   kind: ApprovalKind;
   /** The task it concerns, when there is one. */
-  task: Task | null;
+  task: DeepReadonly<Task> | null;
   /** The worker waiting on the owner, when there is one. */
-  worker: Worker | null;
+  worker: DeepReadonly<Worker> | null;
   title: string;
   /** Plain words from the data: the blocker's text, or the task's column. */
   reason: string;

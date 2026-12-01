@@ -12,7 +12,10 @@
 // Layout (the mockup's command map): the top bar; the rundown and districts on the left; the unit
 // card on the right; the chat bar and team channel along the bottom.
 import { createChatBar } from './chatbar.js';
-import type { Command, CommandResult, Snapshot, SyncStatus, WorkerId } from './contract.js';
+import type { SyncStatus } from '../api/client.js';
+import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
+import type { WorkerId } from '../api/model.js';
+import type { Command, CommandResult } from '../api/protocol.js';
 import { districtViews } from './derive.js';
 import { h, setText } from './dom.js';
 import { createSyncGuard } from './sync-view.js';

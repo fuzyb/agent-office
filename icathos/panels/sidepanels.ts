@@ -5,7 +5,7 @@
 // empty and says so, instead of figures the feed doesn't report. District bars are task completion,
 // labelled "tasks done / total".
 import { h, setText } from './dom.js';
-import { NOT_IN_FEED } from './feed-labels.js';
+import { NOT_IN_FEED, districtNameNote } from './feed-labels.js';
 import type { DistrictRow } from './side-view.js';
 
 export interface LeftColumn {
@@ -43,16 +43,18 @@ export function createLeftColumn(): LeftColumn {
               fill.style.width = `${d.pct ?? 0}%`;
               const value = h('span', { class: d.pct === null ? 'icp-faint' : `icp-tone-${i % 3}` });
               setText(value, d.value);
+              // The name is the district's id: its real name and milestone are not in the feed yet.
+              const note = districtNameNote(d.id);
               return h(
                 'div',
-                { class: 'icp-district-row', 'data-district': d.id },
+                { class: 'icp-district-row', 'data-district': d.id, title: note },
                 h('div', { class: 'icp-row' }, h('span', {}, d.name), value),
                 h(
                   'div',
                   {
                     class: `icp-bar icp-tone-bg-${i % 3}`,
                     role: 'meter',
-                    'aria-label': `${d.name}: ${d.label}`,
+                    'aria-label': `${d.name}: ${d.label}; ${note}`,
                     'aria-valuemin': 0,
                     'aria-valuemax': 100,
                     'aria-valuenow': d.pct,

@@ -2,17 +2,18 @@
 // hiring, spending or budgets.
 //
 // Freshness, resets and today's coverage are decided by the API's own helpers, `describeWindow` and
-// `describeToday` (Backend, via the Claude Chief), never by the panels. They come from api-usage.ts,
-// which re-exports icathos/api/usage.js once #21 merges. This file only turns their readouts into
-// words, following icathos/api/README.md ("Usage bars"):
+// `describeToday` from icathos/api/usage.js, never by the panels. This file only turns their readouts
+// into words, following icathos/api/README.md ("Usage bars"):
 // - fresh shows the number; stale shows it greyed, with its age; reset and unknown show no number and
 //   say why;
 // - today: "N% of weekly" when fresh, greyed when stale, "≥ N%" for a lower bound, and the helper's
 //   reason when unknown (never a false 0%).
-// A provider missing from the snapshot is "not reported", never zero. Nothing here writes to a
-// snapshot (a test runs it on a deep-frozen one).
-import { describeToday, describeWindow, type TodayStatus, type WindowStatus } from './api-usage.js';
-import type { Provider, ProviderUsage, UsageWindow } from './contract.js';
+// A provider missing from the snapshot is "not reported", never zero. `describeToday` throws on a
+// time zone the runtime doesn't know; the panels show that as unknown, with the reason, instead of
+// breaking the top bar or the card. Nothing here writes to a snapshot (a test runs it on a
+// deep-frozen one).
+import type { Provider, ProviderUsage, UsageWindow } from '../api/model.js';
+import { describeToday, describeWindow, type TodayReadout, type TodayStatus, type WindowStatus } from '../api/usage.js';
 import { ageText, pctText, resetText } from './format.js';
 
 export type { TodayStatus, WindowStatus };
@@ -95,7 +96,13 @@ function bar(w: UsageWindow, what: string, nowMs: number, staleAfterMs: number, 
 
 function today(u: ProviderUsage, name: string, nowMs: number): TodayView {
   const t = u.today;
-  const r = describeToday(t, nowMs, u.staleAfterMs);
+  let r: TodayReadout;
+  try {
+    r = describeToday(t, nowMs, u.staleAfterMs);
+  } catch {
+    // The API's helper throws a RangeError on an unknown time zone (icathos/api/usage.ts).
+    return { status: 'unknown', known: false, value: 'unknown', describe: `${name} today: unknown. The reading's time zone "${t.timeZone}" is not one this app knows.` };
+  }
   if (r.status === 'unknown' || r.usedPct === null) {
     return { status: 'unknown', known: false, value: 'unknown', describe: `${name} today: unknown. ${r.reason ?? 'Not measured.'}` };
   }
@@ -113,7 +120,18 @@ function today(u: ProviderUsage, name: string, nowMs: number): TodayView {
   };
 }
 
-const NOT_REPORTED: UsageWindow = { usedPct: null, resetsAt: null, observedAt: null, source: { label: 'Not reported' } };
+const NOT_REPORTED: UsageWindow = { usedPct: null, resetsAt: null, observedAt: null, source: { kind: 'none', label: 'Not reported' } };
+
+/** Whether the runtime can write times in this zone (an unknown one would throw a RangeError). */
+function knownZone(timeZone: string): boolean {
+  if (!timeZone) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** The view for one provider; `usage` is that provider's entry in the snapshot, if it has one. */
 export function providerView(provider: Provider, usage: ProviderUsage | undefined, nowMs: number, fallbackTimeZone: string): ProviderView {
@@ -127,7 +145,8 @@ export function providerView(provider: Provider, usage: ProviderUsage | undefine
       today: { status: 'unknown', known: false, value: 'unknown', describe: `${name} today: unknown. The snapshot has no usage entry for ${name}.` },
     };
   }
-  const tz = usage.today.timeZone || fallbackTimeZone;
+  // Reset times are written in the reading's time zone when the runtime knows it, else the owner's.
+  const tz = knownZone(usage.today.timeZone) ? usage.today.timeZone : fallbackTimeZone;
   return {
     provider,
     name,

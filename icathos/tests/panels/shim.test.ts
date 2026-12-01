@@ -1,52 +1,49 @@
-// The owner's rule for the temporary contract shim (panels/contract.ts): consume icathos/api/ and
-// never redefine it. Until #21 merges, the shim may only be a minimal, read-only mirror of #21 at
-// 69b7fa2 (just the fields the panels read), clearly marked TEMPORARY, with no logic beyond reading.
-// These tests hold it to that.
+// The owner's rule: the panels consume icathos/api/ and never redefine it. #21 is on main, so the
+// temporary shim (panels/contract.ts) is gone and the panels import the contract's own types. These
+// tests hold that: no shim, no panel type that redeclares an API name, and nothing from the API but
+// its types and its two display helpers.
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-const panels = path.resolve(import.meta.dirname, '../../panels');
-const shim = readFileSync(path.join(panels, 'contract.ts'), 'utf8').replace(/\r\n/g, '\n');
-const code = shim.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+const icathos = path.resolve(import.meta.dirname, '../..');
+const panels = path.join(icathos, 'panels');
 
-test('the shim is marked as a temporary read-only mirror of #21 at 69b7fa2, deleted when #21 merges', () => {
-  assert.equal(shim.split('\n')[0], '// TEMPORARY read-only mirror of icathos/api (#21) at 69b7fa2; deleted when #21 merges.');
-  assert.match(shim, /69b7fa297977616f89eee5c889dcc723858b7728/, 'names the full head it mirrors');
+function sources(dir: string): string[] {
+  return readdirSync(dir).flatMap((e) => {
+    const p = path.join(dir, e);
+    return statSync(p).isDirectory() ? sources(p) : e.endsWith('.ts') ? [p] : [];
+  });
+}
+const read = (f: string) => readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
+const code = (f: string) => read(f).replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+const rel = (f: string) => path.relative(icathos, f).replace(/\\/g, '/');
+
+test('the temporary shim is gone', () => {
+  assert.ok(!readdirSync(panels).includes('contract.ts'), 'panels/contract.ts is deleted');
+  const still = sources(panels).filter((f) => /from '[^']*contract\.js'/.test(read(f)));
+  assert.deepEqual(still.map(rel), []);
 });
 
-test('the shim is read-only: every field and array it declares is readonly', () => {
-  const members = code.split('\n').filter((l) => /^\s+\w+\??:/.test(l) || /^\s+readonly\s/.test(l));
-  assert.ok(members.length > 20, 'found the members');
-  assert.deepEqual(members.filter((l) => !/^\s+readonly\s/.test(l)), [], 'every member is readonly');
-  assert.doesNotMatch(code, /:\s*(?!readonly)\w+\[\]/, 'every array is a readonly array');
-  for (const m of code.matchAll(/\{([^{}]*)\}/g)) {
-    for (const f of m[1].split(';').map((s) => s.trim()).filter((s) => /^\w+\??:/.test(s))) assert.fail(`inline object field not readonly: ${f}`);
+test('no panel redeclares a type the API exports', () => {
+  const apiNames = new Set(
+    sources(path.join(icathos, 'api')).flatMap((f) => [...read(f).matchAll(/^export (?:type|interface|class) (\w+)/gm)].map((m) => m[1])),
+  );
+  assert.ok(apiNames.has('Snapshot') && apiNames.has('ProviderUsage') && apiNames.has('Command'), 'found the API names');
+  const clashes = sources(panels).flatMap((f) =>
+    [...code(f).matchAll(/^\s*(?:export\s+)?(?:type|interface) (\w+)\b/gm)].filter((m) => apiNames.has(m[1])).map((m) => `${rel(f)}: ${m[1]}`),
+  );
+  assert.deepEqual(clashes, []);
+});
+
+test('from the API the panels take only types, plus describeWindow and describeToday', () => {
+  const values: string[] = [];
+  for (const f of sources(panels)) {
+    for (const m of code(f).matchAll(/^import (?!type )\{([^}]*)\} from '((?:\.\.\/)+api\/[\w-]+\.js)'/gm)) {
+      const names = m[1].split(',').map((s) => s.trim()).filter((s) => s && !s.startsWith('type '));
+      for (const n of names) values.push(`${rel(f)}: ${n} from ${m[2]}`);
+    }
   }
-});
-
-test('the shim has no logic: only exported types and interfaces', () => {
-  assert.doesNotMatch(code, /\bfunction\b|=>|\bclass\b|\b(const|let|var)\s/, 'no functions, classes or values');
-  for (const stmt of code.split('\n').filter((l) => /^\S/.test(l) && l.trim() !== '}')) {
-    assert.match(stmt, /^export (type|interface) /, `top-level statement is a type: ${stmt}`);
-  }
-});
-
-test('the shim is minimal: every field it declares is read by the panels', () => {
-  const fields = [...code.matchAll(/^\s+readonly (\w+)\??:/gm)].map((m) => m[1]);
-  assert.ok(fields.length > 20, 'found the fields');
-  const others = readdirSync(panels)
-    .filter((f) => f.endsWith('.ts') && f !== 'contract.ts' && f !== 'fixture-snapshot.ts')
-    .map((f) => readFileSync(path.join(panels, f), 'utf8'))
-    .join('\n');
-  const unread = [...new Set(fields)].filter((f) => !new RegExp(`\\.${f}\\b|\\b${f}:|\\{[^}]*\\b${f}\\b[^}]*\\}\\s*=`).test(others));
-  assert.deepEqual(unread, [], 'fields declared but never read');
-});
-
-test('nothing in the panels imports a value from the shim (types only)', () => {
-  const bad = readdirSync(panels)
-    .filter((f) => f.endsWith('.ts') && f !== 'contract.ts')
-    .filter((f) => /import\s+\{[^}]*\}\s+from\s+'\.\/contract\.js'/.test(readFileSync(path.join(panels, f), 'utf8').replace(/import type \{[^}]*\}/g, '')));
-  assert.deepEqual(bad, []);
+  assert.deepEqual(values.sort(), ['panels/usage-view.ts: describeToday from ../api/usage.js', 'panels/usage-view.ts: describeWindow from ../api/usage.js']);
 });

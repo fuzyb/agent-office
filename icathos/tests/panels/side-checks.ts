@@ -1,11 +1,13 @@
 // Browser checks for the side panels (rundown, districts, unit card, chat bar, team channel), run by
 // shots.ts against the preview build. Each check reads the real DOM. The labels are the ones both
-// Chiefs agreed for what the feed doesn't carry yet (panels/feed-labels.ts).
-import { resolve } from 'node:path';
+// Chiefs agreed for what the feed doesn't carry yet (panels/feed-labels.ts). Screenshots go through
+// shots.ts's `shoot`, which is the recorder guard (capture-guard.ts): the app page only.
 import type { Browser, Page } from 'playwright-core';
 
 type Check = (ok: boolean, what: string) => void;
 type Open = (page: Page, query?: string) => Promise<void>;
+/** Saves a guarded, page-only screenshot named `<name>.png` in the output folder. */
+type Shoot = (page: Page, name: string) => Promise<void>;
 
 // String scripts, so no bundler helper names reach the page.
 const READ_SIDE = `(() => {
@@ -21,6 +23,7 @@ const READ_SIDE = `(() => {
   return {
     rundown: t('.icp-rundown'),
     districts: [...document.querySelectorAll('.icp-district-row')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim()),
+    districtNotes: [...document.querySelectorAll('.icp-district-row')].map((r) => r.title),
     card: {
       state: card.dataset.state ?? null,
       name: t('.icp-unit-name'),
@@ -63,6 +66,7 @@ interface Btn { text: string; disabled: boolean; title: string; why: string | nu
 export interface SideRead {
   rundown: string;
   districts: string[];
+  districtNotes: string[];
   card: {
     state: string | null; name: string; sub: string; pill: string; pillTitle: string; task: string; steps: string; meter: string | null;
     lastLabel: string; last: string; usageLabel: string; usage: string; blocker: string | null; why: string; monospace: boolean; status: string | null;
@@ -78,7 +82,7 @@ export const readSide = (page: Page) => page.evaluate(READ_SIDE) as Promise<Side
 interface Rect { top: number; bottom: number; left: number; right: number }
 const overlaps = (a: Rect, b: Rect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
-export async function sideChecks(browser: Browser, open: Open, out: string, check: Check, results: Record<string, unknown>): Promise<void> {
+export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, check: Check, results: Record<string, unknown>): Promise<void> {
   // 1. The default view (Builder 2 selected, as in the mockup).
   {
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
@@ -90,7 +94,16 @@ export async function sideChecks(browser: Browser, open: Open, out: string, chec
     check(s.channel === 'TEAM CHANNEL Worker-to-worker messages are not in the feed yet.', `channel: ${s.channel}`);
     // District bars are "tasks done / total", never milestone progress.
     check(JSON.stringify(s.districts) === JSON.stringify(['Icathos 0 / 5 tasks done / total', 'Galexii 0 / 1 tasks done / total']), `districts: ${JSON.stringify(s.districts)}`);
-    check(!/milestone/i.test(s.overlayText), 'no "milestone" anywhere');
+    check(!/milestone/i.test(s.overlayText), 'no "milestone" anywhere on screen');
+    // The district names are ids: the rows' tooltips say their names and milestones aren't in the feed yet.
+    check(
+      JSON.stringify(s.districtNotes) ===
+        JSON.stringify([
+          'district "icathos": its name and milestone are not in the feed yet, so this is its id',
+          'district "galexii": its name and milestone are not in the feed yet, so this is its id',
+        ]),
+      `district rows say their names aren't in the feed: ${JSON.stringify(s.districtNotes)}`,
+    );
     const c = s.card;
     check(c.name === 'Builder 2' && c.sub === 'Builder · Claude' && c.pill === 'Working' && c.state === 'working', `card head: ${c.name} / ${c.pill}`);
     check(c.task === 'World scene: citadel tiles and ruins' && c.steps === '3 of 5 steps done · Lighting 60%' && c.meter === '60', `card task: ${c.task} / ${c.steps} / ${c.meter}`);
@@ -131,7 +144,7 @@ export async function sideChecks(browser: Browser, open: Open, out: string, chec
     check(afterTalk.chat.status === 'Not sent: this is the fixture preview, which has no backend; nothing was sent.', `chat refusal shown: ${afterTalk.chat.status}`);
     check(afterTalk.chat.value === 'Status on the lighting pass?', 'a refused message stays in the box');
     check(JSON.stringify(sent) === JSON.stringify([{ type: 'worker.talk', workerId: 'fx-builder', text: 'Status on the lighting pass?' }]), `talk command: ${JSON.stringify(sent)}`);
-    await page.screenshot({ path: resolve(out, 'panels-main-1366x768-chat-refused.png') });
+    await shoot(page, 'panels-main-1366x768-chat-refused');
 
     // 3. Disabled commands can't be clicked: forced clicks on Pause, Assign and District do nothing.
     //    Send home asks to confirm, then shows the refusal.
@@ -166,15 +179,17 @@ export async function sideChecks(browser: Browser, open: Open, out: string, chec
     const s = await readSide(page);
     check(s.card.pill === 'Needs you' && s.card.blocker === 'Needs your OK on a package', `needs-you card: ${s.card.pill} / ${s.card.blocker}`);
     check(s.card.usageLabel === 'PROVIDER USAGE, SHARED BY ALL CODEX WORKERS' && s.card.usage === 'session unknown · weekly unknown · today unknown', `codex usage on the card: ${s.card.usageLabel} / ${s.card.usage}`);
-    await page.screenshot({ path: resolve(out, 'panels-main-1366x768-needs-you.png') });
+    await shoot(page, 'panels-main-1366x768-needs-you');
     await page.evaluate("window.__icathosPanels.select('fx-paused')");
     const p = await readSide(page);
     check(p.card.pill === 'State unavailable' && p.card.state === 'unavailable', `paused unit reads "State unavailable" (${p.card.pill})`);
     check(!/paus/i.test(p.overlayText.replace(/Pause comes later|\bPause\b/g, '')), `"paused" hidden on a paused unit's card: ${p.card.last}`);
     check(p.card.task === 'No task linked' && p.card.steps === 'No progress reported', 'no task and no progress said plainly');
+    // Review of #26, finding 3: its message is hidden, and the card says so instead of "No message reported yet."
+    check(p.card.last === "Message hidden: its state isn't shown in Stage 2", `hidden message said as hidden (${p.card.last})`);
     const width = await page.evaluate(() => (document.querySelector('.icp-unit-bar .icp-bar-fill') as HTMLElement).getBoundingClientRect().width);
     check(width === 0, `switching units jumps the bar to the new unit's progress, no slide from the last one (${width}px)`);
-    await page.screenshot({ path: resolve(out, 'panels-main-1366x768-state-unavailable.png') });
+    await shoot(page, 'panels-main-1366x768-state-unavailable');
     await page.close();
   }
 

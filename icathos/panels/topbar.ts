@@ -1,10 +1,10 @@
 // The top bar: the ICATHOS wordmark, the districts, the Claude and Codex usage bars, the gold
 // Approvals button, and Update & restart. Built once; `update` changes text and attributes in place,
 // so keyboard focus survives every data change.
-import type { SyncStatus } from './contract.js';
+import type { SyncStatus } from '../api/client.js';
 import type { DistrictView } from './derive.js';
 import { brandMark, h, markUnavailable, setAttrs, setText, uid } from './dom.js';
-import { NOT_IN_FEED } from './feed-labels.js';
+import { NOT_IN_FEED, districtNameNote, providerUsageLabel } from './feed-labels.js';
 import { barWidth } from './format.js';
 import type { BarView, ProviderView } from './usage-view.js';
 
@@ -70,7 +70,8 @@ function usageBlock(provider: 'claude' | 'codex', name: string): UsageBlock {
   const weekly = meter('icp-bar-weekly', `${name} weekly`);
   const el = h(
     'div',
-    { class: 'icp-usage', 'data-provider': provider, role: 'group', 'aria-label': `${name} usage, display only`, tabindex: 0 },
+    // Provider usage, shared by all of that provider's workers (the Chiefs' agreed label), never one worker's.
+    { class: 'icp-usage', 'data-provider': provider, role: 'group', 'aria-label': `${name} usage, ${providerUsageLabel(provider)}, display only`, tabindex: 0 },
     h('div', { class: 'icp-usage-row' }, h('span', { class: 'icp-usage-name' }, `${name} · session`), sessionValue),
     session.el,
     h('div', { class: 'icp-usage-row icp-usage-sub' }, h('span', {}, 'weekly ', weeklyValue), h('span', { class: 'icp-today' }, 'today ', todayValue)),
@@ -86,14 +87,14 @@ function usageBlock(provider: 'claude' | 'codex', name: string): UsageBlock {
         'data-session': v.session.status,
         'data-weekly': v.weekly.status,
         'data-today': v.today.status,
-        title: `${v.session.describe}\n${v.weekly.describe}\n${v.today.describe}`,
+        title: `${name} usage: ${providerUsageLabel(provider)} (display only).\n${v.session.describe}\n${v.weekly.describe}\n${v.today.describe}`,
       });
       setMeter(session, v.session);
       setMeter(weekly, v.weekly);
     },
     waiting() {
       for (const t of [sessionValue, weeklyValue, todayValue]) setText(t, '…');
-      setAttrs(el, { 'data-session': 'waiting', 'data-weekly': 'waiting', 'data-today': null, title: `${name} usage: waiting for the first snapshot.` });
+      setAttrs(el, { 'data-session': 'waiting', 'data-weekly': 'waiting', 'data-today': null, title: `${name} usage (${providerUsageLabel(provider)}): waiting for the first snapshot.` });
       const w: BarView = { status: 'unknown', fill: null, value: '…', note: null, warn: false, describe: 'waiting for data' };
       setMeter(session, w);
       setMeter(weekly, w);
@@ -160,7 +161,7 @@ export function createTopBar(opts: TopBarOptions): TopBar {
       });
       setAttrs(el, { 'data-status': m.status });
       const notLive = m.status !== 'live' ? 'Not live, last synced figures: ' : '';
-      setAttrs(usageGroup, { 'aria-label': `${notLive}usage limits, display only` });
+      setAttrs(usageGroup, { 'aria-label': `${notLive}provider usage limits, each shared by all of that provider's workers, display only` });
 
       const key = m.districts.map((d) => `${d.id}:${d.name}`).join('|');
       if (key !== navKey) {
@@ -169,8 +170,12 @@ export function createTopBar(opts: TopBarOptions): TopBar {
         navButtons.clear();
         nav.replaceChildren(
           ...m.districts.map((d) => {
-            // No "· paused" suffix: pause is not a Stage 2 state (stage.ts).
-            const b = h('button', { type: 'button', class: 'icp-district', 'data-district': d.id }, d.name);
+            // No "· paused" suffix: pause is not a Stage 2 state (stage.ts). The snapshot has district
+            // ids only: the name shown is the id in title case, and the district's real name and
+            // milestone are not in the feed yet, so the tooltip and accessible name say so (the
+            // accessible name starts with the visible text).
+            const note = districtNameNote(d.id);
+            const b = h('button', { type: 'button', class: 'icp-district', 'data-district': d.id, title: note, 'aria-label': `${d.name}: ${note}` }, d.name);
             b.addEventListener('click', () => opts.onDistrict(d.id));
             navButtons.set(d.id, b);
             return b;

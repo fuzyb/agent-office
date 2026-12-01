@@ -10,7 +10,8 @@
 // - a snapshot that goes BACKWARDS within the same epoch (a lower `seq` than one already shown, as a
 //   late or stale reply would): "resyncing", even if the store says live. A new epoch means the
 //   server restarted and its sequence numbers start again, so that is not a gap.
-import type { Snapshot, SyncStatus } from './contract.js';
+import type { SyncStatus } from '../api/client.js';
+import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
 
 export function shownSync(state: Snapshot | null, status: unknown): SyncStatus {
   if (state === null) return 'connecting';

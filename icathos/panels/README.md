@@ -70,20 +70,22 @@ panels.select(workerId);
   Pause moves to Stage 3, so "paused" is never shown as a state, label or count, even when a worker
   reports it: no district says "paused"; a unit in any state but those three reads "State
   unavailable", and its own last message (which can describe that state) is left off its card and the
-  team channel; and the unit card's Pause button stays disabled with "Pause comes later".
+  team channel, the card saying "Message hidden: its state isn't shown in Stage 2" instead; and the unit card's Pause button stays disabled with "Pause comes later".
 - **Fixture data says so on screen** (the `origin.label` note under the top bar) until Backend's
   read-only live feed lands.
 - **Until Backend adds the feeds, the panels use the labels both Chiefs agreed** (`feed-labels.ts`):
   - **Approvals count, team channel and rundown:** "not in the feed yet". No derived counts are shown.
   - **District bars:** "tasks done / total" (task completion), never "milestone progress".
-  - **Usage on the unit card:** "provider usage, shared by all Claude/Codex workers", never "this
-    worker's usage".
+  - **Usage, on the unit card and the top bar:** "provider usage, shared by all Claude/Codex workers",
+    never "this worker's usage".
+  - **District names:** the ids in title case; the top-bar tabs and the districts panel rows say their
+    names and milestones are "not in the feed yet" (tooltips and accessible names).
   - **Last message:** its age is "unknown" (the feed has no timestamp yet). It's shown as the worker's
     words, never as raw log output.
 - **A command known to be unavailable is disabled, with its reason, and can't be clicked.** It gets
   the native `disabled` attribute and its reason in the tooltip and a described-by note, and the side
   panels show that reason as text under the buttons. That covers Approvals (not in the feed yet),
-  Update & restart (no command until Stage 4), Assign (comes with the Task board), Pause (comes
+  Update & restart (no command until Stage 4), the Task board tab (its screen comes next), Assign (comes with the Task board), Pause (comes
   later), District talk (not in the API), and Send / Send home when there's no command channel.
   Nothing here merges anything (merging is Stage 4).
 - Data reaches the DOM through `textContent` only (a test bans `innerHTML`).
@@ -96,7 +98,7 @@ panels.select(workerId);
 | --- | --- |
 | Usage bars, reset times | `snapshot.usage[]` session and weekly windows, by the `describeWindow` rule, in the reading's time zone |
 | Today's share | `usage[].today` (`usedPctOfWeekly`, `throughObservedAt`, `partial`, `dayStart`), by the `describeToday` rule |
-| Districts | the `district` ids on workers and tasks, most workers in a Stage 2 state first |
+| Districts | the `district` ids on workers and tasks, most workers in a Stage 2 state first; names and milestones are "not in the feed yet" (tooltips and accessible names say so) |
 | Approvals count | "not in the feed yet" (no count is derived) |
 | Rundown | "not in the feed yet": the four tiles are empty ("—") |
 | Districts panel | "tasks done / total" per district (task completion); no milestone is claimed |
@@ -104,45 +106,27 @@ panels.select(workerId);
 | Team channel | "not in the feed yet" |
 | Chat targets | "Chief" is a worker whose role is chief (Claude first); the unit is the selection; "District" is unavailable (no command) |
 
-## The contract shim (TEMPORARY read-only mirror of #21 at 69b7fa2; deleted when #21 merges)
+## The contract: icathos/api, on main
 
-The panels consume `icathos/api/` and never redefine it. The Backend desk's contract (#21) is frozen
-at `69b7fa297977616f89eee5c889dcc723858b7728` and is still unapproved until its two reviews pass. Its
-`icathos/api/README.md` is the canonical spec. It isn't on `main` yet, so `contract.ts` stands in for
-it under the owner's rule:
-- **minimal and read-only:** it declares only the fields the panels read, all `readonly`, with the
-  names and types of #21 at `69b7fa2`, and none of the old shapes;
-- **marked:** its first line is "TEMPORARY read-only mirror of icathos/api (#21) at 69b7fa2; deleted
-  when #21 merges";
-- **no logic beyond reading:** types and interfaces only.
+The panels consume `icathos/api/` and never redefine it. The Backend desk's contract (#21) is on
+`main` (`4b91c2c`), and its `icathos/api/README.md` is the canonical spec. The temporary shim
+(`contract.ts`) and the stand-in helpers (`api-usage.ts`) are deleted:
+- **types** come from `api/model.js`, `api/events.js` (`ReadonlySnapshot`, what the store hands out),
+  `api/own.js` (`DeepReadonly`), `api/client.js` (`SyncStatus`) and `api/protocol.js` (`Command`,
+  `CommandResult`);
+- **the usage bars call the API's own helpers**, `describeWindow` and `describeToday` from
+  `api/usage.js`. `usage-view.ts` only turns their readouts into words. `describeToday` throws a
+  `RangeError` on a time zone the runtime doesn't know, so the panels catch it and show today as
+  **unknown**, with the reason, instead of breaking the top bar or the card. Reset times are written
+  in the reading's time zone when the runtime knows it, else the owner's;
+- **the preview and the tests read the backend's own fixture**: `fixture-snapshot.ts` is
+  `createFixtureBackend().snapshot()` from `icathos/server/fixtures.ts`, the browser use that
+  `api/README.md` shows. Nothing is copied or edited.
 
-`tests/panels/shim.test.ts` enforces this: the marker and the full head, every field and array
-`readonly`, no functions or values, and no declared field that the panels don't read.
-
-**The usage bars use the API's own helpers,** `describeWindow` and `describeToday`, through
-`api-usage.ts`. The shim holds no logic, and `icathos/api/usage.js` can't be imported until #21
-merges, so `api-usage.ts` holds stand-ins for now:
-- they have the contract's exact names, signatures and result shapes;
-- the file is marked "TEMPORARY stand-ins for icathos/api/usage.ts (#21 at 69b7fa2)";
-- `usage-view.ts` only formats their results;
-- `tests/panels/api-usage.test.ts` checks that no other panel decides freshness, resets or day
-  boundaries.
-
-There is one difference: the contract's `describeToday` spots a new day with its `startOfLocalDay`,
-while the stand-in compares local calendar dates. The result is the same.
-
-`fixture-snapshot.ts` is fixture data, not schema: the exact snapshot #21's `createFixtureBackend()`
-serves at the fixture's "now", generated by running that code at `07de8e8`. The fixture and
-fake-adapter code, the model and the usage helpers are byte-identical at `69b7fa2`, so the data is the
-same at both heads. The file stays byte-identical to #24's copy.
-
-**When #21 merges:**
-1. Delete `contract.ts`, and import the same types from `icathos/api/` (`model.js`, `client.js`,
-   `protocol.js`).
-2. Replace `api-usage.ts` with
-   `export { describeWindow, describeToday, type WindowReadout, type TodayReadout } from '../api/usage.js';`.
-3. Feed the preview from `createFixtureBackend()` through a `ClientStore`, and delete
-   `fixture-snapshot.ts`.
+`tests/panels/shim.test.ts` holds this: no shim left, no panel type that redeclares an API name, and
+nothing taken from the API but its types and its two display helpers. `tests/panels/api-usage.test.ts`
+runs against the real helpers: no other panel decides freshness, resets or days, and an unknown time
+zone reads unknown.
 
 ## What came from the Scene desk's HUD branch (reference only)
 
@@ -161,7 +145,8 @@ adapted:
 ## Contract needs (raised through the Claude Chief to the Backend desk)
 
 - **District names and milestones**: the snapshot has district ids only, so names are the id in
-  title case and the districts panel can't show "stage 1 mockup · 80%" until a district model exists.
+  title case, marked "not in the feed yet", and the districts panel can't show "stage 1 mockup · 80%"
+  until a district model exists.
 - **Approvals**: there is no approvals model (plain summary, review verdict, risk, media, head). The
   button says "not in the feed yet" until one exists.
 - **Update & restart**: no command (Stage 4, owner-gated).
@@ -177,10 +162,10 @@ adapted:
 ## Commands (from the repository root)
 
 ```sh
-npx tsc -p icathos/panels/tsconfig.json                      # typecheck (panels, board and their tests)
+npx tsc -p icathos/panels/tsconfig.json                      # typecheck (panels and their tests; board/ has its own tsconfig)
 node --import tsx --test icathos/tests/panels/*.test.ts      # tests
 npx vite build --config icathos/panels/vite.config.ts        # preview build to icathos/dist/panels-preview
-npx vite --config icathos/panels/vite.config.ts              # preview dev server on 127.0.0.1:4795 (ICATHOS_PANELS_PORT)
+npx vite --config icathos/panels/vite.config.ts              # preview dev server on 127.0.0.1:4805 (ICATHOS_PANELS_PORT)
 node --import tsx icathos/tests/panels/shots.ts <out-dir> 4796  # screenshots, DOM and keyboard checks, recording
 ```
 
@@ -188,8 +173,14 @@ The screenshot run serves the build with `vite preview` on the given port and st
 uses the system Chrome (`ICATHOS_CHROME` to point elsewhere), the fixture's fixed clock, and checks
 what the top bar and side panels say (`side-checks.ts`), that nothing overlaps at 1366×768, the
 chat and Send home commands and their refusals, Pause doing nothing, the Tab order and focus ring,
-focus surviving a data update, and reduced motion. The recording is encoded by Chrome's own MediaRecorder from captured frames, so no ffmpeg
-or download is needed.
+focus surviving a data update, and reduced motion. The recording is encoded by Chrome's own
+MediaRecorder from captured frames, so no ffmpeg or download is needed.
+
+Every screenshot and recorded frame goes through the recorder guard (`tests/panels/capture-guard.ts`):
+it refuses unless the page is this run's loopback preview, in a headless browser, with the panels'
+`data-icathos-panels` marker present. So it captures the app page only, never the desktop or another
+window. Each run starts with a self-test showing that the guard refuses a blank page, another origin,
+the preview without the app, and a non-headless browser, and writes no file for any of them.
 
 Fonts: Space Grotesk and Inter are not bundled (no font files were approved, nothing is fetched at
 run time), so the stacks fall back to Bahnschrift and Segoe UI on Windows.

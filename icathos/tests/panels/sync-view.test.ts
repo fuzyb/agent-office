@@ -3,7 +3,7 @@
 // its epoch; everything else fails closed.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Snapshot } from '../../panels/contract.js';
+import type { ReadonlySnapshot as Snapshot } from '../../api/events.js';
 import { FIXTURE_SNAPSHOT } from '../../panels/fixture-snapshot.js';
 import { createSyncGuard, shownSync } from '../../panels/sync-view.js';
 

@@ -4,7 +4,8 @@
 // so that target is disabled, with its reason shown under the bar. Every result, including a refusal
 // such as `busy`, is said under the bar; nothing is dropped silently. While a send is in flight, no
 // second one starts. The team channel is "not in the feed yet" (feed-labels.ts).
-import type { Command, CommandResult, WorkerId } from './contract.js';
+import type { WorkerId } from '../api/model.js';
+import type { Command, CommandResult } from '../api/protocol.js';
 import { h, isUnavailable, markUnavailable, setAttrs, setText, uid } from './dom.js';
 import { NOT_IN_FEED } from './feed-labels.js';
 import { NO_CHANNEL, resultText } from './unitcard.js';

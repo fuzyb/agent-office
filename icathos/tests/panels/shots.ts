@@ -6,12 +6,15 @@
 // Serves the build with `vite preview` on a unique port (default 4796), opens it in headless Chrome
 // through playwright-core with the clock on manual (fixture time), checks what the panels say and
 // that the keyboard reaches them, takes each shot, records a short video, and stops the server.
-// Set ICATHOS_CHROME to the browser to use. Exits non-zero when a check fails.
-import { mkdirSync, writeFileSync } from 'node:fs';
+// Every screenshot and recorded stretch goes through the recorder guard (capture-guard.ts): it
+// refuses unless the target is this run's preview page in a headless browser, and a self-test first
+// proves that it refuses anything else. Set ICATHOS_CHROME to the browser to use. Exits non-zero
+// when a check fails.
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Page } from 'playwright-core';
 import { preview } from 'vite';
-import { recorder } from './record.js';
+import { CaptureRefused, guardedRecorder, guardedScreenshot, type CaptureTarget } from './capture-guard.js';
 import { sideChecks } from './side-checks.js';
 
 interface Shot {
@@ -39,6 +42,8 @@ async function open(page: Page, port: number, query?: string): Promise<void> {
 
 interface UsageRead {
   text: string;
+  label: string;
+  title: string;
   session: string;
   weekly: string;
   today: string | null;
@@ -47,12 +52,14 @@ interface UsageRead {
 interface TopBarRead {
   wordmark: string;
   districts: string[];
+  districtNames: { title: string; label: string }[];
   claude: UsageRead;
   codex: UsageRead;
   approvals: string;
   approvalsCount: string;
   approvalsDisabled: boolean;
   update: { disabled: boolean; why: string };
+  board: { text: string; disabled: boolean; why: string };
   origin: string | null;
   conn: string;
   pointerEvents: string;
@@ -65,6 +72,8 @@ const READ_TOP_BAR = `(() => {
     const el = q('.icp-usage[data-provider="' + p + '"]');
     return {
       text: el.innerText.replace(/\\s+/g, ' ').trim(),
+      label: el.getAttribute('aria-label'),
+      title: el.title,
       session: el.dataset.session,
       weekly: el.dataset.weekly,
       today: el.dataset.today ?? null,
@@ -74,12 +83,14 @@ const READ_TOP_BAR = `(() => {
   return {
     wordmark: q('.icp-wordmark').textContent,
     districts: [...document.querySelectorAll('.icp-district')].map((b) => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? ' [on]' : '')),
+    districtNames: [...document.querySelectorAll('.icp-district')].map((b) => ({ title: b.title, label: b.getAttribute('aria-label') })),
     claude: usage('claude'),
     codex: usage('codex'),
     approvals: q('.icp-approvals').getAttribute('aria-label'),
     approvalsCount: q('.icp-count').textContent,
     approvalsDisabled: q('.icp-approvals').disabled,
     update: { disabled: q('.icp-update').disabled, why: q('.icp-update').title },
+    board: { text: q('.icp-board-tab').textContent, disabled: q('.icp-board-tab').disabled, why: q('.icp-board-tab').title },
     origin: q('.icp-origin').hidden ? null : q('.icp-origin').textContent,
     conn: q('.icp-conn').textContent,
     pointerEvents: getComputedStyle(q('.icp-overlay')).pointerEvents,
@@ -101,14 +112,51 @@ export async function run(out: string, port: number): Promise<{ failures: string
   const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ARGS });
   const failures: string[] = [];
   const results: Record<string, unknown> = {};
+  // The recorder guard: every capture must be of this run's preview page, in this headless browser.
+  const target: CaptureTarget = { origin: `http://127.0.0.1:${port}`, marker: '[data-icathos-panels]' };
+  const shoot = async (page: Page, name: string, clip?: { x: number; y: number; width: number; height: number }) => {
+    await guardedScreenshot(page, target, { path: resolve(out, `${name}.png`), ...(clip ? { clip } : {}) });
+  };
   try {
+    // The guard's self-test: it must refuse anything that isn't the app page, and write nothing.
+    {
+      const refusals: Record<string, string> = {};
+      const attempt = async (name: string, page: Page) => {
+        const file = resolve(out, `refused-${name}.png`);
+        try {
+          await guardedScreenshot(page, target, { path: file });
+          refusals[name] = 'NOT REFUSED';
+        } catch (e) {
+          refusals[name] = e instanceof CaptureRefused ? 'refused' : `wrong error: ${String(e)}`;
+        }
+        check(failures, !existsSync(file), `the guard wrote a file for ${name}`);
+      };
+      const blank = await browser.newPage();
+      await attempt('blank-page', blank);
+      await blank.setContent('<div data-icathos-panels>not the preview</div>');
+      await attempt('other-origin-with-marker', blank);
+      await blank.close();
+      const noMarker = await browser.newPage();
+      await open(noMarker, port);
+      await noMarker.evaluate("document.querySelector('[data-icathos-panels]').remove()");
+      await attempt('preview-without-the-app', noMarker);
+      await noMarker.close();
+      const headful = await browser.newContext({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0 Safari/537.36' });
+      const disguised = await headful.newPage();
+      await open(disguised, port);
+      await attempt('not-a-headless-browser', disguised);
+      await headful.close();
+      results.guardSelfTest = refusals;
+      check(failures, Object.values(refusals).every((r) => r === 'refused'), `the recorder guard refuses every non-app target: ${JSON.stringify(refusals)}`);
+    }
+
     for (const s of SHOTS) {
       const page = await browser.newPage({ viewport: { width: s.width, height: s.height }, deviceScaleFactor: 1 });
       const errors: string[] = [];
       page.on('pageerror', (e) => errors.push(String(e)));
       page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
       await open(page, port, s.query);
-      await page.screenshot({ path: resolve(out, `${s.name}.png`) });
+      await shoot(page, s.name);
       const bar = await readTopBar(page);
       // The top bar must fit on one row at these sizes (no wrap under the wordmark).
       const height = await page.evaluate(() => document.querySelector('.icp-topbar')!.getBoundingClientRect().height);
@@ -129,9 +177,23 @@ export async function run(out: string, port: number): Promise<{ failures: string
     check(failures, live.claude.meterNow === '34', 'claude meter 34');
     check(failures, live.codex.text === 'Codex · session unknown weekly unknown today unknown', `codex: ${live.codex.text}`);
     check(failures, live.codex.meterNow === null && live.codex.session === 'unknown' && live.codex.today === 'unknown', 'codex meter has no value');
-    // Approvals aren't in the feed yet: no count, the agreed label, and the button is disabled.
+    // District names are the ids in title case; the tabs say their names and milestones are not in the feed yet.
+    check(
+      failures,
+      JSON.stringify(live.districtNames) ===
+        JSON.stringify([
+          { title: 'district "icathos": its name and milestone are not in the feed yet, so this is its id', label: 'Icathos: district "icathos": its name and milestone are not in the feed yet, so this is its id' },
+          { title: 'district "galexii": its name and milestone are not in the feed yet, so this is its id', label: 'Galexii: district "galexii": its name and milestone are not in the feed yet, so this is its id' },
+        ]),
+      `district tabs say their names aren't in the feed: ${JSON.stringify(live.districtNames)}`,
+    );
+    // The top bar's usage is the provider's, shared by all its workers.
+    check(failures, live.claude.label === 'Claude usage, provider usage, shared by all Claude workers, display only' && live.claude.title.startsWith('Claude usage: provider usage, shared by all Claude workers (display only).'), `claude usage says it's shared: ${live.claude.label}`);
+    check(failures, live.codex.label === 'Codex usage, provider usage, shared by all Codex workers, display only', `codex usage says it's shared: ${live.codex.label}`);
+    // Approvals aren't in the feed yet: no count, the agreed label, and the button is natively disabled.
     check(failures, live.approvalsCount === 'not in the feed yet' && live.approvals === 'Approvals: not in the feed yet' && live.approvalsDisabled === true, `approvals ${live.approvals} / disabled ${live.approvalsDisabled}`);
-    check(failures, live.update.disabled === true && /no update command/.test(live.update.why ?? ''), 'update disabled with its reason');
+    check(failures, live.update.disabled === true && /no update command/.test(live.update.why ?? ''), 'update natively disabled with its reason');
+    check(failures, live.board.text === 'Task board' && live.board.disabled && /Task board screen comes in the next panels PR/.test(live.board.why), `Task board tab disabled with its reason (${JSON.stringify(live.board)})`);
     check(failures, live.origin === 'FIXTURE: sample data, not live workers', `origin badge ${live.origin}`);
     check(failures, live.pointerEvents === 'none', 'the overlay lets clicks through to the canvas');
     const connecting = (results['panels-main-1366x768-connecting'] as { bar: Awaited<ReturnType<typeof readTopBar>> }).bar;
@@ -222,7 +284,7 @@ export async function run(out: string, port: number): Promise<{ failures: string
       check(failures, JSON.stringify(order) === JSON.stringify(['icathos', 'galexii', 'claude', 'codex', 'talk', 'home']), `tab order ${JSON.stringify(order)}`);
       // Back to the Codex usage group for the focus picture and the focus-survives-updates check.
       for (let i = 0; i < 2; i++) await page.keyboard.press('Shift+Tab');
-      await page.screenshot({ path: resolve(out, 'panels-main-1366x768-keyboard-focus.png'), clip: { x: 0, y: 0, width: 1366, height: 120 } });
+      await shoot(page, 'panels-main-1366x768-keyboard-focus', { x: 0, y: 0, width: 1366, height: 120 });
       // Data changes don't steal focus.
       await page.evaluate(() => {
         const u = window.__icathosPanels!.snapshot().usage.find((x) => x.provider === 'claude')!;
@@ -250,15 +312,15 @@ export async function run(out: string, port: number): Promise<{ failures: string
     }
 
     // The side panels: rundown, districts, unit card, chat bar, team channel.
-    await sideChecks(browser, (page, query) => open(page, port, query), out, (ok, what) => check(failures, ok, what), results);
+    await sideChecks(browser, (page, query) => open(page, port, query), (page, name) => shoot(page, name), (ok, what) => check(failures, ok, what), results);
 
-    // A short recording: units are selected in turn (as clicks on the map would), the card follows;
+    // A short recording (page frames only, through the guard): units are selected in turn (as clicks on the map would), the card follows;
     // a message is typed and sent (the preview refuses it, and says so); Send home asks to confirm;
     // a usage reading arrives; the store goes "Resyncing · not live" and back.
     {
       const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
       await open(page, port);
-      const rec = recorder(page, 10);
+      const rec = guardedRecorder(page, target, 10);
       await rec.hold(1000);
       for (const id of ['fx-codex-chief', 'fx-designer', 'fx-reviewer', 'fx-builder']) {
         await page.evaluate((w) => window.__icathosPanels!.select(w), id);

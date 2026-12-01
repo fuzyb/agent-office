@@ -5,7 +5,9 @@
 // rundown, the team channel and the Approvals count are "not in the feed yet"; district bars are
 // "tasks done / total"; usage on the unit card is the provider's, shared by all its workers; a last
 // message's age is "unknown".
-import type { Provider, Snapshot, Task, Worker, WorkerId, WorkerState } from './contract.js';
+import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
+import type { Provider, Task, Worker, WorkerId, WorkerState } from '../api/model.js';
+import type { DeepReadonly } from '../api/own.js';
 import { districtViews } from './derive.js';
 import { DISTRICT_BAR_LABEL, LAST_MESSAGE_AGE, providerUsageLabel } from './feed-labels.js';
 import { titleCase } from './format.js';
@@ -74,6 +76,8 @@ export interface UnitView {
   };
   /** The last thing the worker said, or null. Shown as a message, never as raw log output. */
   lastMessage: string | null;
+  /** What the card says when `lastMessage` is null: that a message is hidden, or that none was reported. */
+  lastMessageNote: string;
   /** Always "unknown": the feed has no timestamp on the last message yet. */
   lastMessageAge: string;
   /** "provider usage, shared by all Claude workers". Never "this worker's usage". */
@@ -82,7 +86,11 @@ export interface UnitView {
   usage: string;
 }
 
-function steps(t: Task): { steps: string; pct: number | null } {
+/** The card's words for a message it hides because Stage 2 doesn't show the worker's state. */
+export const MESSAGE_HIDDEN = "Message hidden: its state isn't shown in Stage 2";
+export const NO_MESSAGE = 'No message reported yet.';
+
+function steps(t: DeepReadonly<Task>): { steps: string; pct: number | null } {
   const p = t.progress;
   if (!p || !Number.isFinite(p.done) || !Number.isFinite(p.planned) || p.planned <= 0) return { steps: 'No progress reported', pct: null };
   const label = p.label ? ` · ${p.label}` : '';
@@ -90,7 +98,7 @@ function steps(t: Task): { steps: string; pct: number | null } {
 }
 
 export function unitView(s: Snapshot, id: WorkerId | null, nowMs: number, timeZone: string): UnitView | null {
-  const w: Worker | undefined = id ? s.workers.find((x) => x.id === id) : undefined;
+  const w: DeepReadonly<Worker> | undefined = id ? s.workers.find((x) => x.id === id) : undefined;
   if (!w) return null;
   const state = shownState(w.state);
   const provider = w.provider === 'claude' ? 'Claude' : 'Codex';
@@ -119,6 +127,8 @@ export function unitView(s: Snapshot, id: WorkerId | null, nowMs: number, timeZo
     // A unit whose state Stage 2 doesn't show keeps its words off the card too (they can describe
     // that state, e.g. "Paused, work saved").
     lastMessage: state === 'unavailable' ? null : w.lastMessage,
+    // Never claim "no message" when one was hidden (review of #26, finding 3).
+    lastMessageNote: state === 'unavailable' && w.lastMessage ? MESSAGE_HIDDEN : NO_MESSAGE,
     lastMessageAge: LAST_MESSAGE_AGE,
     usageLabel: providerUsageLabel(w.provider),
     usage,
@@ -128,7 +138,7 @@ export function unitView(s: Snapshot, id: WorkerId | null, nowMs: number, timeZo
 // ── Chat targets ────────────────────────────────────────────────────────────
 
 /** The Chief the chat bar's "Chief" button talks to: a worker whose role is chief, Claude first. */
-export function chiefOf(s: Snapshot): Worker | null {
+export function chiefOf(s: Snapshot): DeepReadonly<Worker> | null {
   const chiefs = s.workers.filter((w) => w.role.toLowerCase() === 'chief');
   return chiefs.find((w) => w.provider === 'claude') ?? chiefs[0] ?? null;
 }

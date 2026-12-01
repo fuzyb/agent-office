@@ -1,15 +1,16 @@
 // The panels' guards against contract bugs (Codex review of PR #21, relayed by the Claude Chief):
-// - "today" follows the contract's `describeToday` rule (#21 69b7fa2): a number needs
+// - "today" follows the contract's `describeToday` (icathos/api/usage.js, now on main): a number needs
 //   `throughObservedAt` (the latest reading it covers), so a "today 0%" with nothing measured since
 //   midnight reads unknown, never 0%; a number from an earlier day reads unknown; an old one is stale;
 // - snapshots are read-only: everything the panels compute runs on a deep-frozen snapshot.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ProviderUsage, Snapshot } from '../../panels/contract.js';
+import type { ReadonlySnapshot as Snapshot } from '../../api/events.js';
+import type { ProviderUsage } from '../../api/model.js';
+import { describeToday } from '../../api/usage.js';
 import { approvalItems, districtViews } from '../../panels/derive.js';
 import { FIXTURE_NOW, FIXTURE_SNAPSHOT } from '../../panels/fixture-snapshot.js';
 import { deepFreeze } from '../../panels/freeze.js';
-import { describeToday } from '../../panels/api-usage.js';
 import { providerView, usageViews } from '../../panels/usage-view.js';
 
 /** The contract's helper, as the panels call it for one provider. */
@@ -17,7 +18,7 @@ const todayStatus = (u: ProviderUsage, now: number) => describeToday(u.today, no
 
 const TZ = 'America/New_York';
 const DAY_START = '2026-12-01T05:00:00.000Z'; // midnight in New York on the fixture's day
-const src = { label: 'FIXTURE reading' };
+const src = { kind: 'fixture' as const, label: 'FIXTURE reading' };
 
 function claude(todayPct: number | null, throughObservedAt: string | null, p: { partial?: boolean; unknownReason?: string | null; dayStart?: string } = {}): ProviderUsage {
   return {
@@ -28,6 +29,7 @@ function claude(todayPct: number | null, throughObservedAt: string | null, p: { 
       usedPctOfWeekly: todayPct,
       dayStart: p.dayStart ?? DAY_START,
       timeZone: TZ,
+      baselineObservedAt: throughObservedAt ? '2026-12-01T04:55:00.000Z' : null,
       throughObservedAt,
       partial: p.partial ?? false,
       resetCrossed: false,
@@ -83,8 +85,15 @@ test('partial is a lower bound: "≥ N%"', () => {
 
 test('a bad time zone or day start is unknown, not a crash', () => {
   const u = claude(5, '2026-12-01T17:29:00.000Z');
-  assert.match(todayStatus({ ...u, today: { ...u.today, timeZone: 'Not/AZone' } }, FIXTURE_NOW).reason ?? '', /Unknown time zone/);
-  assert.match(todayStatus({ ...u, today: { ...u.today, dayStart: 'garbage' } }, FIXTURE_NOW).reason ?? '', /start of today/);
+  // The contract's helper throws on an unknown time zone; the panels catch it and say unknown, with the reason.
+  const badZone: ProviderUsage = { ...u, today: { ...u.today, timeZone: 'Not/AZone' } };
+  assert.throws(() => todayStatus(badZone, FIXTURE_NOW), RangeError);
+  const v = providerView('claude', badZone, FIXTURE_NOW, TZ);
+  assert.deepEqual([v.today.status, v.today.value], ['unknown', 'unknown']);
+  assert.match(v.today.describe, /time zone "Not\/AZone" is not one this app knows/);
+  // A day start that isn't a date never matches today's: unknown.
+  const badStart = providerView('claude', { ...u, today: { ...u.today, dayStart: 'garbage' } }, FIXTURE_NOW, TZ);
+  assert.deepEqual([badStart.today.status, badStart.today.value], ['unknown', 'unknown']);
 });
 
 test('snapshots are read-only: every panel computation runs on a deep-frozen snapshot and leaves it unchanged', () => {

@@ -1,7 +1,8 @@
 // Districts and the Approvals count are counts of things in the snapshot, nothing more.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Snapshot, Task, Worker, WorkerState } from '../../panels/contract.js';
+import type { ReadonlySnapshot as Snapshot } from '../../api/events.js';
+import type { Task, Worker, WorkerState } from '../../api/model.js';
 import { approvalItems, districtViews } from '../../panels/derive.js';
 import { isStage2State, PAUSE_UNAVAILABLE, STAGE2_STATES } from '../../panels/stage.js';
 import { FIXTURE_SNAPSHOT } from '../../panels/fixture-snapshot.js';
@@ -46,7 +47,7 @@ test("the fixture's Approvals count is 1: the Codex Chief's package OK, counted 
 
 test('ready-to-merge tasks count, and a needs-owner worker without a listed task counts too', () => {
   const t: Task = { ...FIXTURE_SNAPSHOT.tasks[0], id: 'fx-ready', column: 'ready-to-merge', blockers: [] };
-  const w: Worker = { ...FIXTURE_SNAPSHOT.workers[0], id: 'fx-asks', taskId: null, blocker: { kind: 'needs-owner', text: 'Pick option A or B' } };
+  const w: Worker = { ...FIXTURE_SNAPSHOT.workers[0], id: 'fx-asks', taskId: null, blocker: { kind: 'needs-owner', text: 'Pick option A or B', since: '2026-12-01T17:20:00.000Z', waitingOn: null } };
   const items = approvalItems(snap({ tasks: [...FIXTURE_SNAPSHOT.tasks, t], workers: [...FIXTURE_SNAPSHOT.workers, w] }));
   assert.deepEqual(items.map((i) => [i.kind, i.title]), [
     ['decision', 'Package approval'],

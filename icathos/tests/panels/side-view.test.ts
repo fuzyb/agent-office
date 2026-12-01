@@ -2,11 +2,13 @@
 // labels both Chiefs agreed for what the feed doesn't carry yet (feed-labels.ts).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Command, Snapshot, Task, Worker } from '../../panels/contract.js';
+import type { ReadonlySnapshot as Snapshot } from '../../api/events.js';
+import type { Task, Worker } from '../../api/model.js';
+import type { Command } from '../../api/protocol.js';
 import { DISTRICT_BAR_LABEL, LAST_MESSAGE_AGE, NOT_IN_FEED, providerUsageLabel } from '../../panels/feed-labels.js';
 import { FIXTURE_NOW, FIXTURE_SNAPSHOT } from '../../panels/fixture-snapshot.js';
 import { deepFreeze } from '../../panels/freeze.js';
-import { chiefOf, districtRows, shownState, unitView } from '../../panels/side-view.js';
+import { chiefOf, districtRows, MESSAGE_HIDDEN, NO_MESSAGE, shownState, unitView } from '../../panels/side-view.js';
 import { resultText } from '../../panels/unitcard.js';
 
 const TZ = 'America/New_York';
@@ -61,8 +63,18 @@ test('Stage 2: a paused (or idle, starting, unknown) worker reads "State unavail
   const u = unitView(S, 'fx-paused', FIXTURE_NOW, TZ)!;
   assert.deepEqual([u.state, u.stateLabel], ['unavailable', 'State unavailable']);
   assert.equal(u.lastMessage, null, 'its own "Paused, work saved" is not shown');
+  // Review of #26, finding 3: the card says the message is hidden, never "No message reported yet".
+  assert.equal(u.lastMessageNote, "Message hidden: its state isn't shown in Stage 2");
+  assert.equal(u.lastMessageNote, MESSAGE_HIDDEN);
   const { id: _id, ...shown } = u;
   assert.doesNotMatch(JSON.stringify(shown), /paus/i);
+});
+
+test('a unit that reported no message says so; a hidden-state unit with no message says that too', () => {
+  const quiet = unitView(snap({ workers: S.workers.map((w) => (w.id === 'fx-builder' ? { ...w, lastMessage: null } : w)) }), 'fx-builder', FIXTURE_NOW, TZ)!;
+  assert.deepEqual([quiet.lastMessage, quiet.lastMessageNote], [null, NO_MESSAGE]);
+  const quietPaused = unitView(snap({ workers: S.workers.map((w) => (w.id === 'fx-paused' ? { ...w, lastMessage: null } : w)) }), 'fx-paused', FIXTURE_NOW, TZ)!;
+  assert.deepEqual([quietPaused.lastMessage, quietPaused.lastMessageNote], [null, 'No message reported yet.']);
 });
 
 test('no task, a dangling task link, and unreported progress are each said plainly, never 0%', () => {
@@ -90,8 +102,8 @@ test('the Chief the chat bar talks to: the Claude Chief first', () => {
 
 test('command results in plain words: sent, busy and not-available are all said', () => {
   const talk: Command = { type: 'worker.talk', workerId: 'fx-builder', text: 'hi' };
-  assert.match(resultText(talk, 'Builder 2', { ok: true }), /^Sent to Builder 2\./);
+  assert.match(resultText(talk, 'Builder 2', { ok: true, seq: 3 }), /^Sent to Builder 2\./);
   assert.match(resultText(talk, 'Builder 2', { ok: false, code: 'busy', message: 'mid-turn' }), /mid-turn, so nothing was sent/);
   assert.equal(resultText(talk, 'Builder 2', { ok: false, code: 'not-available', message: 'no adapter' }), 'Not sent: no adapter');
-  assert.equal(resultText({ type: 'worker.send-home', workerId: 'x' }, 'Designer', { ok: true }), 'Designer is going home.');
+  assert.equal(resultText({ type: 'worker.send-home', workerId: 'x' }, 'Designer', { ok: true, seq: 4 }), 'Designer is going home.');
 });

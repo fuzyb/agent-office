@@ -9,7 +9,7 @@
 // - Send home sends `worker.send-home` after a second, confirming press; disabled without a
 //   command channel. Every result, including a refusal, is said in the card's status line.
 // Usage is labelled as the provider's, shared by all its workers (feed-labels.ts).
-import type { Command, CommandResult } from './contract.js';
+import type { Command, CommandResult } from '../api/protocol.js';
 import { h, isUnavailable, markUnavailable, setAttrs, setText, uid } from './dom.js';
 import { LAST_MESSAGE_AGE } from './feed-labels.js';
 import type { UnitView } from './side-view.js';
@@ -163,7 +163,7 @@ export function createUnitCard(opts: UnitCardOptions): UnitCard {
         fill.style.width = `${u.task.pct ?? 0}%`;
       }
       setAttrs(bar, { 'aria-valuenow': u.task.pct, 'aria-valuetext': u.task.steps, 'data-status': u.task.pct === null ? 'unknown' : 'fresh' });
-      setText(lastText, u.lastMessage ?? 'No message reported yet.');
+      setText(lastText, u.lastMessage ?? u.lastMessageNote);
       lastText.classList.toggle('icp-faint', !u.lastMessage);
       setText(usageLabel, u.usageLabel.toUpperCase());
       setText(usage, u.usage);
