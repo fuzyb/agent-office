@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./preview.css" />
+    <link rel="stylesheet" href="./preview-tech.css" />
+    <title>Icathos · asset kit · obelisk, conduits, workstations</title>
+  </head>
+  <body>
+    <header class="bar">
+      <div class="brand">
+        <svg width="22" height="26" viewBox="0 0 22 26" aria-hidden="true"><path d="M11 1 L20 13 L11 25 L2 13 Z" fill="none" stroke="#3ee6ff" stroke-width="2" /><path d="M11 6 L15 13 L11 20 L7 13 Z" fill="#3ee6ff" /></svg>
+        <span class="word">ICATHOS</span>
+        <span class="sub">asset kit · obelisk, conduits, workstations</span>
+      </div>
+      <div class="stats" id="stats"></div>
+      <div class="controls" role="group" aria-label="View">
+        <button type="button" id="spin" aria-pressed="true">Turntable</button>
+        <button type="button" id="iso" aria-pressed="false">Fixed angle</button>
+      </div>
+    </header>
+    <main class="layout">
+      <section class="hero" id="hero" aria-label="The obelisk, desks and conduits at the mockup's angle">
+        <div class="tag"><b>At the mockup's camera</b><span>the obelisk, the six desks in the mockup's states, and their conduits, at the mockup's positions</span></div>
+      </section>
+      <section class="grid" id="grid" aria-label="Every asset on a turntable"></section>
+    </main>
+    <canvas id="view" aria-hidden="true"></canvas>
+    <script type="module" src="./preview-tech.ts"></script>
+  </body>
+</html>
