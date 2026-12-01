@@ -12,6 +12,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 import { preview } from 'vite';
+import { assertAppPage, launchForCapture, openAppPage } from './capture-guard.js';
 
 export interface Shot {
   name: string;
@@ -50,18 +51,15 @@ export async function takeShots(out: string, port: number, shots: Shot[]): Promi
   mkdirSync(out, { recursive: true });
   const server = await preview({ configFile: resolve(import.meta.dirname, '../../scene/vite.config.ts'), preview: { port, strictPort: true, host: '127.0.0.1' } });
   const results: Record<string, unknown> = {};
-  const browser = await chromium.launch({
-    executablePath: CHROME,
-    headless: true,
-    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--force-color-profile=srgb', '--font-render-hinting=none'],
-  });
+  const app = `http://127.0.0.1:${port}`;
+  const browser = await launchForCapture(chromium, CHROME); // headless, fixed flags (capture-guard.ts)
   try {
     for (const s of shots) {
-      const page = await browser.newPage({ viewport: { width: s.width, height: s.height }, deviceScaleFactor: 1, timezoneId: 'America/New_York', locale: 'en-US' });
+      // the app page only: opened on its own loopback origin, capture APIs disabled inside it
+      const page = await openAppPage(browser, app, `/?clock=manual${s.query ? `&${s.query}` : ''}`, { viewport: { width: s.width, height: s.height }, deviceScaleFactor: 1, timezoneId: 'America/New_York', locale: 'en-US' });
       const errors: string[] = [];
       page.on('pageerror', (e) => errors.push(String(e)));
       page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-      await page.goto(`http://127.0.0.1:${port}/?clock=manual${s.query ? `&${s.query}` : ''}`);
       await page.waitForFunction(() => window.__icathos?.ready === true, null, { timeout: 60_000 });
       if (s.gapAt !== undefined) {
         await page.evaluate((ms) => window.__icathos!.advance(ms), s.gapAt);
@@ -69,6 +67,7 @@ export async function takeShots(out: string, port: number, shots: Shot[]): Promi
         await page.evaluate((ms) => window.__icathos!.advance(ms), s.at - s.gapAt);
       } else await page.evaluate((ms) => window.__icathos!.advance(ms), s.at);
       if (s.select) await page.evaluate((id) => window.__icathos!.select(id), s.select);
+      await assertAppPage(page, app); // refuse to capture anything but the app page
       await page.screenshot({ path: resolve(out, `${s.name}.png`) });
       results[s.name] = { at: s.at, stats: await page.evaluate(() => window.__icathos!.stats()), shown: await page.evaluate(() => window.__icathos!.shown()), errors };
       await page.close();

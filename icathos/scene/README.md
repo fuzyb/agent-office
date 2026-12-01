@@ -50,7 +50,10 @@ node --import tsx icathos/tests/scene/record.ts <out.webm> 4793 27  # a short re
 The screenshots use the system Chrome (`ICATHOS_CHROME` to point elsewhere) with software WebGL
 (SwiftShader), a manual clock, and fixed times, so the same build gives the same pictures. The recording
 steps the same manual clock and screenshots the page at 15 fps, then plays the frames into a canvas that
-MediaRecorder encodes: it can only ever contain the page.
+MediaRecorder encodes: it can only ever contain the page. Both go through `tests/scene/capture-guard.ts`, which:
+- launches headless Chrome only, with fixed flags, and refuses any screen- or tab-capture flag;
+- disables `getDisplayMedia` and `getUserMedia` inside the page;
+- before every capture, aborts unless the page is the app on its own loopback origin in headless Chrome.
 
 ## Mounting under an overlay, and selection
 
