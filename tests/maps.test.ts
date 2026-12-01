@@ -170,6 +170,9 @@ function mapJson(map: MapConfig, id: string, name: string): string {
   return `${JSON.stringify({ ...rest, tables: '@tables', props: '@props' }, null, 2).replace('"@tables"', list(tables)).replace('"@props"', list(props ?? []))}\n`;
 }
 
+/** `text` with LF line endings, whatever the checkout gave it (a Windows one, with core.autocrlf, gives CRLF). */
+const lf = (text: string) => text.replace(/\r\n/g, '\n');
+
 for (const [map, id, name] of [
   [CASTLE, 'my-castle', 'My castle'],
   [STATION, 'my-station', 'My station'],
@@ -179,7 +182,8 @@ for (const [map, id, name] of [
     const want = mapJson(map, id, name);
     // After changing the castle or the station: UPDATE_CASTLE_JSON=1 node --import tsx --test tests/maps.test.ts
     if (process.env.UPDATE_CASTLE_JSON) writeFileSync(file, want);
-    assert.equal(readFileSync(file, 'utf8'), want, `docs/maps/${map.id}.json is out of date: write it again with UPDATE_CASTLE_JSON=1`);
+    // Line endings aside: a Windows checkout (core.autocrlf) hands the file over with CRLF.
+    assert.equal(lf(readFileSync(file, 'utf8')), want, `docs/maps/${map.id}.json is out of date: write it again with UPDATE_CASTLE_JSON=1`);
     const [mine] = checkCustomMaps([{ file: `${map.id}.json`, json: JSON.parse(want) }]);
     assert.equal(mine.error, undefined);
     const plan = planOf(id, [mine]);
@@ -190,7 +194,7 @@ for (const [map, id, name] of [
 }
 
 test('every map in docs/maps.md loads', () => {
-  const doc = readFileSync(path.join(import.meta.dirname, '..', 'docs', 'maps.md'), 'utf8');
+  const doc = lf(readFileSync(path.join(import.meta.dirname, '..', 'docs', 'maps.md'), 'utf8'));
   const maps = [...doc.matchAll(/```json\n([\s\S]*?)\n```/g)].map((m) => JSON.parse(m[1]) as { id: string });
   assert.ok(maps.length >= 2);
   const checked = checkCustomMaps(maps.map((json) => ({ file: `${json.id}.json`, json })));
