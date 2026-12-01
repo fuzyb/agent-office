@@ -298,7 +298,9 @@ export function installWorkerViews(ctx: Ctx, core: CoreState, parts: WorkerViews
   /** When (performance.now()) the workers' looks were last brought up to how long they've worked. */
   let agedAt = 0;
   ctx.ticks.add('others', ({ dt, t, now }) => {
-    const camPos = camera.position;
+    // Where you're looking from, for which screens are near enough to repaint often: your camera, or
+    // what the commander view is looking at (see ctx.view's focus).
+    const camPos = ctx.view.focus(camera.position);
     // How worn out each looks, as they work on (every second or so is plenty).
     const aging = !!plan().agents.ageMinutes && now - agedAt > 1000;
     if (aging) agedAt = now;
