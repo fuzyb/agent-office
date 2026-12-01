@@ -3,7 +3,7 @@
 // Dimensions are the mockup's (36 px tall, 22 px wide at the hem, the ring 32 x 14 px), in world units.
 import * as THREE from 'three';
 import { heightToWorld } from '../iso.js';
-import { PROVIDER_COLOR, type Provider } from '../palette.js';
+import { PALETTE, PROVIDER_COLOR, type Provider } from '../palette.js';
 import { bakedMaterial, shadeGeometry } from './mesh.js';
 
 export const UNIT_HEIGHT = heightToWorld(36);
@@ -115,7 +115,8 @@ export function createUnitMesh(provider: Provider, role: string): UnitMesh {
         ringMat.color.set(hex);
         (ringGlow.material as THREE.MeshBasicMaterial).color.set(hex);
       }
-      (visor.material as THREE.MeshBasicMaterial).color.set(hex ?? '#3a3f55');
+      // no shown state: a dim visor in the palette's #3a3c4c, the same colour Art's asset kit uses (#25, #28)
+      (visor.material as THREE.MeshBasicMaterial).color.set(hex ?? PALETTE.stoneAlt);
     },
     setSelected(on) {
       if (on === selected) return;
