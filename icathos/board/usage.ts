@@ -1,17 +1,29 @@
-// What a provider's usage bars say. Unknown or stale readings are shown as unknown, never invented: a value
-// that is missing stays missing, and a reading older than its own staleness limit shows no numbers at all,
-// only when it was last read. Today's share of the weekly limit is display only. Pure, tested.
+// What a provider's usage bars say, following the Backend contract's rules (icathos/api/usage.ts,
+// describeWindow / describeToday in PR #21; this module switches to calling them once #21 lands):
+//   fresh    the number;
+//   stale    the number, greyed, with its age (usage since that reading is missing);
+//   reset    the window has reset since the reading, so the old number is not shown: "—", with the reason;
+//   unknown  never reported: "—", with the reason. Never a guessed number, never 0%.
+// Today's share of the weekly limit is display only. Pure, tested.
 import type { Provider, ProviderUsage, UsageWindow } from '../scene/feed/contract.js';
 
 export const WARN_AT = 80;
+export const DASH = '—';
+
+export type BarStatus = 'fresh' | 'stale' | 'reset' | 'unknown';
 
 export interface BarView {
-  /** 0..100, or null when unknown (the bar is drawn empty and hatched). */
+  status: BarStatus;
+  /** 0..100, or null when nothing is shown (the bar is drawn empty and hatched). */
   pct: number | null;
-  /** The number as text: "34%" or "unknown". */
+  /** The number as text: "34%", or "—". */
   text: string;
   /** "resets 3:10 PM", or "" when unknown. */
   resets: string;
+  /** "3 h old" for a stale reading, else "". */
+  age: string;
+  /** Why there is no number, in plain words; "" when there is one. */
+  reason: string;
   warn: boolean;
 }
 
@@ -21,14 +33,14 @@ export interface UsageView {
   session: BarView;
   weekly: BarView;
   today: BarView;
-  /** True when the reading is too old to show. */
+  /** True when the reading is older than its staleness limit (shown greyed, with its age). */
   stale: boolean;
   /** One line on where the numbers come from and how fresh they are (the bars' tooltip and screen-reader text). */
   note: string;
 }
 
 const LABEL: Record<Provider, string> = { claude: 'Claude', codex: 'Codex' };
-const UNKNOWN: BarView = { pct: null, text: 'unknown', resets: '', warn: false };
+const none = (reason: string, status: BarStatus = 'unknown'): BarView => ({ status, pct: null, text: DASH, resets: '', age: '', reason, warn: false });
 
 export function clockTime(ms: number, timeZone?: string): string {
   return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone }).format(ms);
@@ -41,30 +53,46 @@ export function ago(seconds: number): string {
   return `${Math.round(seconds / 86400)} days ago`;
 }
 
-function bar(w: UsageWindow | undefined, timeZone?: string): BarView {
-  if (!w || w.usedPct === null || !Number.isFinite(w.usedPct)) return UNKNOWN;
-  const pct = Math.min(100, Math.max(0, w.usedPct));
+function bar(w: UsageWindow | undefined, nowMs: number, ageSec: number, stale: boolean, timeZone?: string): BarView {
+  if (!w || w.usedPct === null || !Number.isFinite(w.usedPct)) return none('Not reported.');
   const resetsMs = w.resetsAt ? Date.parse(w.resetsAt) : NaN;
-  return { pct, text: `${Math.round(pct)}%`, resets: Number.isFinite(resetsMs) ? `resets ${clockTime(resetsMs, timeZone)}` : '', warn: pct >= WARN_AT };
+  if (Number.isFinite(resetsMs) && resetsMs <= nowMs) return none('This window has reset since the last reading; waiting for a new one.', 'reset');
+  const pct = Math.min(100, Math.max(0, w.usedPct));
+  return {
+    status: stale ? 'stale' : 'fresh',
+    pct,
+    text: `${Math.round(pct)}%`,
+    resets: Number.isFinite(resetsMs) ? `resets ${clockTime(resetsMs, timeZone)}` : '',
+    age: stale ? ago(ageSec).replace(' ago', ' old') : '',
+    reason: '',
+    warn: pct >= WARN_AT,
+  };
 }
 
 export function usageView(provider: Provider, reading: ProviderUsage | undefined, nowMs: number, timeZone?: string): UsageView {
   const label = LABEL[provider];
-  if (!reading) return { provider, label, session: UNKNOWN, weekly: UNKNOWN, today: UNKNOWN, stale: false, note: `${label} usage: no reading yet.` };
-  const readMs = reading.readAt ? Date.parse(reading.readAt) : NaN;
-  if (!Number.isFinite(readMs)) return { provider, label, session: UNKNOWN, weekly: UNKNOWN, today: UNKNOWN, stale: false, note: `${label} usage: never read (${reading.source}).` };
-  const age = Math.max(0, (nowMs - readMs) / 1000);
-  if (age > reading.staleAfterSec) {
-    return { provider, label, session: UNKNOWN, weekly: UNKNOWN, today: UNKNOWN, stale: true, note: `${label} usage: stale, last read ${ago(age)} (${reading.source}).` };
+  if (!reading) {
+    const u = none('No reading yet.');
+    return { provider, label, session: u, weekly: u, today: u, stale: false, note: `${label} usage: no reading yet.` };
   }
+  const readMs = reading.readAt ? Date.parse(reading.readAt) : NaN;
+  if (!Number.isFinite(readMs)) {
+    const u = none(`Not reported (${reading.source}).`);
+    return { provider, label, session: u, weekly: u, today: u, stale: false, note: `${label} usage: unknown, ${reading.source}.` };
+  }
+  const ageSec = Math.max(0, (nowMs - readMs) / 1000);
+  const stale = ageSec > reading.staleAfterSec;
   const today = reading.todayShareOfWeeklyPct;
   return {
     provider,
     label,
-    session: bar(reading.session, timeZone),
-    weekly: bar(reading.weekly, timeZone),
-    today: today === null || !Number.isFinite(today) ? UNKNOWN : { pct: Math.min(100, Math.max(0, today)), text: `${Math.round(today)}%`, resets: '', warn: false },
-    stale: false,
-    note: `${label} usage: read ${ago(age)} (${reading.source}). Today's share of the weekly limit is display only.`,
+    session: bar(reading.session, nowMs, ageSec, stale, timeZone),
+    weekly: bar(reading.weekly, nowMs, ageSec, stale, timeZone),
+    today:
+      today === null || !Number.isFinite(today)
+        ? none('Not measured.')
+        : { status: stale ? 'stale' : 'fresh', pct: Math.min(100, Math.max(0, today)), text: `${Math.round(today)}%`, resets: '', age: stale ? ago(ageSec).replace(' ago', ' old') : '', reason: '', warn: false },
+    stale,
+    note: `${label} usage: ${stale ? `stale, last read ${ago(ageSec)}` : `read ${ago(ageSec)}`} (${reading.source}). Today's share of the weekly limit is display only.`,
   };
 }

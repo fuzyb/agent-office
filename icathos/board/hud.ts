@@ -8,7 +8,7 @@ import type { Snapshot, Unit } from '../scene/feed/contract.js';
 import { PALETTE } from '../scene/palette.js';
 import { noCommands, unitCard, type CommandAvailability } from './card.js';
 import { fill, h } from './dom.js';
-import { clockTime, usageView, type BarView } from './usage.js';
+import { DASH, clockTime, usageView, type BarView } from './usage.js';
 import './hud.css';
 
 export interface HudOptions {
@@ -33,8 +33,14 @@ const LATER = {
 const BAR_COLOR = { claude: PALETTE.claudeBar, codex: PALETTE.codexBar } as const;
 const DISTRICT_COLOR = [PALETTE.cyan, PALETTE.violet, '#7ef0a8'];
 
+/** A plain progress bar (districts, tasks): a number, or none. */
+function plain(pct: number | null): BarView {
+  return { status: pct === null ? 'unknown' : 'fresh', pct, text: pct === null ? 'unknown' : `${pct}%`, resets: '', age: '', reason: '', warn: false };
+}
+
 function bar(b: BarView, color: string, label: string): HTMLElement {
   const known = b.pct !== null;
+  if (b.status === 'stale') color = '#6c7190'; // a stale number is shown greyed
   return h(
     'div',
     { class: `ic-bar${known ? '' : ' ic-bar--unknown'}`, role: 'meter', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': known ? b.pct : undefined, 'aria-valuetext': b.text },
@@ -101,13 +107,14 @@ export function createHud(root: HTMLElement, opts: HudOptions): Hud {
         usage,
         ...(['claude', 'codex'] as const).map((p) => {
           const v = usageView(p, s.usage.find((u) => u.provider === p), now, opts.timeZone);
-          const right = v.stale ? 'unknown · stale' : v.session.pct === null ? 'unknown' : `${v.session.text}${v.session.resets ? ` · ${v.session.resets}` : ''}`;
+          const win = v.session;
+          const right = win.pct === null ? DASH : `${win.text}${win.age ? ` · ${win.age}` : win.resets ? ` · ${win.resets}` : ''}`;
           return h(
             'div',
             { class: `ic-usage${v.stale ? ' ic-usage--stale' : ''}`, title: v.note, 'data-provider': p },
-            h('div', { class: 'ic-usage__row' }, h('span', {}, `${v.label} · session`), h('span', { class: v.session.warn ? 'ic-warn' : '' }, right)),
+            h('div', { class: 'ic-usage__row' }, h('span', {}, `${v.label} · session`), h('span', { class: win.status === 'stale' ? 'ic-stale' : win.warn ? 'ic-warn' : '', title: win.reason || undefined }, right)),
             bar(v.session, BAR_COLOR[p], `${v.label} session usage`),
-            h('div', { class: 'ic-usage__row ic-usage__row--dim' }, h('span', {}, `weekly ${v.weekly.text}`), h('span', { title: "Today's share of the weekly limit (display only)" }, `today ${v.today.text}`)),
+            h('div', { class: 'ic-usage__row ic-usage__row--dim' }, h('span', { title: v.weekly.reason || undefined }, `weekly ${v.weekly.text}`), h('span', { title: v.today.reason || "Today's share of the weekly limit (display only)" }, v.today.pct === null ? `today ${DASH}` : `today ${v.today.text} of weekly`)),
             h('span', { class: 'ic-sr' }, v.note),
           );
         }),
@@ -145,7 +152,7 @@ export function createHud(root: HTMLElement, opts: HudOptions): Hud {
             'div',
             { class: 'ic-district' },
             h('div', { class: 'ic-usage__row' }, h('span', {}, `${d.name} · ${d.milestone}${d.paused ? ' (paused)' : ''}`), h('span', { style: { color: pct === null ? PALETTE.textDim : color } }, pct === null ? 'unknown' : `${d.tasksDone} of ${d.tasksPlanned}`)),
-            bar({ pct, text: pct === null ? 'unknown' : `${pct}%`, resets: '', warn: false }, color, `${d.name} progress`),
+            bar(plain(pct), color, `${d.name} progress`),
           );
         }),
       );
@@ -169,7 +176,7 @@ export function createHud(root: HTMLElement, opts: HudOptions): Hud {
           h('div', { class: 'ic-label-sm' }, 'CURRENT TASK'),
           h('div', { class: 'ic-card__task' }, v.task),
           h('div', { class: 'ic-usage__row ic-usage__row--dim ic-gap' }, h('span', {}, v.steps), h('span', {}, v.pct === null ? '' : `${v.pct}%`)),
-          bar({ pct: v.pct, text: v.pct === null ? 'unknown' : `${v.pct}%`, resets: '', warn: false }, v.stateColor, `${v.name} task progress`),
+          bar(plain(v.pct), v.stateColor, `${v.name} task progress`),
           h('div', { class: 'ic-term' }, ...v.log.map((l) => h('div', {}, l))),
           h('div', { class: 'ic-label-sm ic-gap' }, 'LAST MESSAGE', v.lastMessageWhen ? h('span', { class: 'ic-when' }, ` · ${v.lastMessageWhen}`) : null),
           h('div', { class: 'ic-card__msg' }, v.lastMessage),

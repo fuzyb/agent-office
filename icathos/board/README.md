@@ -14,9 +14,12 @@ The panels over the map, laid out as in the approved command-map mockup, in clea
 - **Everything shown comes from the feed.** The rundown's "in progress" is the number of units working; "need you" is the Approvals count.
 - **Usage:**
   - Claude and Codex each get a session bar and a weekly bar, with the reset time, plus today's share of the weekly limit. That share is **display only** (the owner's decision, HQ #26 7319317797).
-  - **Unknown or stale readings are shown as unknown, never invented:**
-    - a missing number reads "unknown", over an empty, hatched bar;
-    - a reading older than its own staleness limit shows no numbers at all, only "unknown · stale" and, in its tooltip, when it was last read.
+  - **Readings follow the Backend contract's rules** (`describeWindow` and `describeToday` in `icathos/api/usage.ts`, PR #21). This module will call them directly once #21 lands:
+    - **fresh** shows the number;
+    - **stale** (older than its own limit) shows the number greyed, with its age;
+    - **reset** (the window reset since the reading) shows "—", with the reason;
+    - **unknown** (never reported) shows "—", with the reason. Never a guessed number, and never 0%.
+  - Codex usage stays unknown until an approved reader exists.
   - 80% and over warns, in gold.
 - **The unit card:**
   - it shows the task, progress as **steps done out of planned**, the last message, the latest log lines and the unit's usage;

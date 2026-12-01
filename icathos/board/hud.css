@@ -156,9 +156,9 @@
   margin-top: 4px;
 }
 
-.ic-usage--stale .ic-usage__row:first-child span:last-child {
-  color: var(--ic-dim);
-  font-style: italic;
+.ic-usage--stale .ic-usage__row,
+.ic-stale {
+  color: #7f86a3;
 }
 
 .ic-bar {

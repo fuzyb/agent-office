@@ -31,24 +31,39 @@ test('a fresh reading shows its numbers, the reset time and today\'s share of th
   assert.match(v.note, /display only/);
 });
 
-test('no reading, a reading never taken, and missing numbers are all "unknown", with empty bars', () => {
+test('no reading, a reading never taken, and missing numbers show "—" with the reason, over empty bars', () => {
   for (const v of [usageView('codex', undefined, NOW), usageView('codex', reading({ readAt: null }), NOW)]) {
-    assert.deepEqual([v.session.text, v.weekly.text, v.today.text], ['unknown', 'unknown', 'unknown']);
-    assert.equal(v.session.pct, null);
+    assert.deepEqual([v.session.text, v.weekly.text, v.today.text], ['—', '—', '—']);
+    assert.deepEqual([v.session.status, v.session.pct], ['unknown', null]);
+    assert.ok(v.session.reason.length > 0);
   }
   const partial = usageView('claude', reading({ weekly: { usedPct: null, resetsAt: null }, todayShareOfWeeklyPct: null }), NOW);
   assert.equal(partial.session.text, '34%');
-  assert.equal(partial.weekly.text, 'unknown');
-  assert.equal(partial.today.text, 'unknown');
+  assert.equal(partial.weekly.text, '—');
+  assert.equal(partial.today.text, '—');
 });
 
-test('a stale reading shows no numbers at all, only how old it is', () => {
-  const v = usageView('codex', reading({ readAt: '2026-12-01T16:00:00Z' }), NOW);
-  assert.equal(v.stale, true);
+test("the fixture's Codex usage shows as unknown, never a number", () => {
+  const codex = fixtureSnapshot().usage.find((u) => u.provider === 'codex');
+  const v = usageView('codex', codex, NOW);
   assert.deepEqual([v.session.pct, v.weekly.pct, v.today.pct], [null, null, null]);
+  assert.match(v.note, /unknown/);
+});
+
+test('a stale reading keeps its number, greyed, with its age', () => {
+  const v = usageView('claude', reading({ readAt: '2026-12-01T16:00:00Z' }), NOW);
+  assert.equal(v.stale, true);
+  assert.deepEqual([v.session.status, v.session.text, v.session.age], ['stale', '34%', '3 h old']);
+  assert.equal(v.today.status, 'stale');
   assert.match(v.note, /stale, last read 3 h ago/);
-  // just inside the limit it still shows
-  assert.equal(usageView('codex', reading({ readAt: '2026-12-01T18:45:01Z' }), NOW).stale, false);
+  // just inside the limit it is fresh
+  assert.equal(usageView('claude', reading({ readAt: '2026-12-01T18:45:01Z' }), NOW).session.status, 'fresh');
+});
+
+test('a window that has reset since the reading shows "—", not the old number', () => {
+  const v = usageView('claude', reading({ session: { usedPct: 90, resetsAt: '2026-12-01T18:30:00Z' } }), NOW);
+  assert.deepEqual([v.session.status, v.session.pct, v.session.text], ['reset', null, '—']);
+  assert.match(v.session.reason, /reset/);
 });
 
 test('readings are clamped to 0..100 and warn from 80%', () => {
