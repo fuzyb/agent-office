@@ -63,6 +63,7 @@ import { installTelescope } from './features/telescope';
 import { installTv } from './features/tv';
 import { installUnits } from './features/units';
 import { installFigures } from './features/figures';
+import { installCodeStack } from './features/codestack';
 import { installVoice } from './features/voice';
 import { installWaiting } from './features/waiting';
 import { installWalking } from './features/walking';
@@ -190,6 +191,7 @@ parts.archipelago = installArchipelago(ctx, parts);
 parts.commander = installCommander(ctx, parts);
 parts.units = installUnits(ctx, parts);
 parts.figures = installFigures(ctx, parts);
+installCodeStack(ctx, parts);
 
 // ---- Main loop ---------------------------------------------------------------------------------------
 fitWindow(ctx);

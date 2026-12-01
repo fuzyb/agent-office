@@ -65,6 +65,14 @@ Your character stays put while you look about; N, T, H, Tab, voice and the emote
 - **Going to a floor:** click its island, its label or its row. The view flies down to it and you're there, standing where you were. With *reduce motion* asked for, you go straight there.
 - **Back:** F, Esc or the wheel turned in goes back to the floor you're on. C leaves the commander view altogether.
 
+### The code stack
+
+A card at the top of the commander view (and over all floors) prints out every project: **Code stack: 3.3 ft · 99 lb · 9,900 pages**, and how much that changed today. Click it for each project's own.
+
+- **What's counted:** every text file on each floor's main branch (origin's, as the office last fetched it), at 50 lines a printed page, 0.004 in a sheet and 5 lb a ream. Lock files, images, models, fonts, audio, video, archives, PDFs and other binaries are left out. The office counts with read-only git (no network), looks again every minute, and counts again when main has moved.
+- **Today:** from the floor's count at the start of the day (the office's day), kept in the floor's `.agent-office/code-stack.json`.
+- **On the Icathos map,** a stack of stone tablets stands beside the obelisk, as tall as the floor's own code printed out (six tablets a foot), with a cyan band at each whole foot and a burst of light as it passes another. Icathos lite shows the card only; with *reduce motion* there's no burst.
+
 ## In a terminal
 
 The prompt edits the way it does in your own terminal (iTerm2's *Natural Text Editing*, or VS Code's), in Claude Code, Codex, OpenCode and a shell alike:

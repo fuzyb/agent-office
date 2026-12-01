@@ -17,6 +17,7 @@ import { Themes } from '../theme.js';
 import { Maps } from '../maps.js';
 import { OfficePrompts } from '../prompts.js';
 import { LeaveOnMerge } from '../leave-on-merge.js';
+import { CodeStack } from '../codestack.js';
 import type { ServiceInfo, ServicesState } from '../../shared/protocol.js';
 import type { BuildingServices, Ctx, LateServices } from './context.js';
 import type { Client } from './client.js';
@@ -161,5 +162,11 @@ export function createLateServices(ctx: Ctx): LateServices {
       process.kill(process.pid, 'SIGTERM');
     },
   );
-  return { team, tailnet, services, images, upgrader, servicesState };
+  // The text on each floor's main branch, counted with read-only git: the code stack (codestack.ts).
+  const codeStack = new CodeStack(
+    () => [...floors.values()].map((f) => ({ id: f.id, name: f.def.name, dir: f.dir })),
+    (state) => ctx.broadcast({ t: 'codestack', state }),
+  );
+
+  return { team, tailnet, services, images, upgrader, servicesState, codeStack };
 }
