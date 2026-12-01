@@ -51,7 +51,17 @@ test('rejects foreign session metadata, outside paths and symlink escapes', t =>
   writeFileSync(outside, header() + event() + '\n');
   assert.equal(reader.read(outside, 'thread-1', home), undefined);
   const link = path.join(home, 'sessions', 'rollout-link-thread-1.jsonl');
-  symlinkSync(outside, link);
+  try {
+    symlinkSync(outside, link);
+  } catch (err) {
+    // Windows lets only an administrator, or Developer Mode, make a symbolic link to a file: there's
+    // no link to escape through, so that part can't be checked here (it is wherever links can be made).
+    if (process.platform === 'win32' && (err as NodeJS.ErrnoException).code === 'EPERM') {
+      t.diagnostic('symlink escape not checked: this Windows account may not create symbolic links');
+      return;
+    }
+    throw err;
+  }
   assert.equal(reader.read(link, 'thread-1', home), undefined);
 });
 
