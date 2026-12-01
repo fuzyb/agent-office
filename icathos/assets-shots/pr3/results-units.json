@@ -1,0 +1,33 @@
+{
+  "units-1920x1080-iso": {
+    "stats": {
+      "drawCalls": 110,
+      "triangles": 12742,
+      "materials": 15,
+      "assets": 10
+    },
+    "errors": []
+  },
+  "units-1920x1080-turned": {
+    "stats": {
+      "drawCalls": 110,
+      "triangles": 12742,
+      "materials": 15,
+      "assets": 10
+    },
+    "errors": []
+  },
+  "units-1366x768-iso": {
+    "stats": {
+      "drawCalls": 110,
+      "triangles": 12742,
+      "materials": 15,
+      "assets": 10
+    },
+    "errors": []
+  },
+  "recording": {
+    "frames": 120,
+    "bytes": 2123762
+  }
+}
