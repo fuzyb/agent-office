@@ -1,23 +1,22 @@
-// Preview of the tech half of the kit: the obelisk, conduits and workstations on turntables, the four station
-// states side by side, and the obelisk, desks and conduits at the mockup's positions under its camera.
+// Preview of the tech half of the kit: the obelisk, conduits and workstations on turntables, the three
+// shown station states side by side, and the obelisk, desks and conduits at the mockup's positions under its camera.
 //   npx vite --config icathos/assets/vite.config.ts     then open /preview-tech.html
 import { TECH_CATALOG } from './catalog-tech.js';
 import { updateObelisk } from './obelisk.js';
-import { PALETTE, STATE_KEY, type UnitState } from './palette.js';
+import { PALETTE, STATE_KEY } from './palette.js';
 import { startPreview } from './preview-kit.js';
 import { createTechVignette } from './vignette-tech.js';
-import { updateWorkstation } from './workstation.js';
+import { type StationState, updateWorkstation } from './workstation.js';
 
 const vignette = createTechVignette();
 
 function statesCell(): HTMLElement {
   const el = document.createElement('div');
   el.className = 'cell info';
-  const states: [UnitState | 'idle', string, string][] = [
+  const states: [StationState, string, string][] = [
     ['working', 'Working', 'top and screen cyan'],
     ['needs-you', 'Needs you', 'gold, screen pulses'],
     ['done', 'Done', 'green'],
-    ['paused', 'Paused', 'grey, screen blank'],
     ['idle', 'Idle', 'dark top, screen off'],
   ];
   el.innerHTML = `<h3>setWorkstationState()</h3>${states
@@ -25,7 +24,7 @@ function statesCell(): HTMLElement {
       const c = s === 'idle' ? PALETTE.deskShadow : PALETTE[STATE_KEY[s]];
       return `<div class="sw"><i style="background:${c}"></i>${label} · ${note}<code>${c}</code></div>`;
     })
-    .join('')}<div>Each look is a swap to one of the kit's shared palette materials and the motion is transforms only, so twenty stations add no materials.</div>`;
+    .join('')}<div>Any other state: idle look (no paused cue in Stage 2).</div><div>Each look is a swap to one of the kit's shared palette materials and the motion is transforms only, so twenty stations add no materials.</div>`;
   return el;
 }
 

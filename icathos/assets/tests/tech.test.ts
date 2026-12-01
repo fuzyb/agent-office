@@ -30,7 +30,7 @@ function solidBounds(o: THREE.Object3D): THREE.Box3 {
 const hex = (c: THREE.Color) => `#${c.getHexString()}`;
 
 test('every tech asset is valid, flat, non-degenerate geometry within its triangle and draw budgets', () => {
-  assert.equal(TECH_CATALOG.length, 10);
+  assert.equal(TECH_CATALOG.length, 9);
   for (const e of TECH_CATALOG) {
     const o = e.create();
     for (const m of meshes(o)) {
@@ -59,7 +59,7 @@ test('palette colours only, every material shared (state looks included)', () =>
   const shared = new Set<THREE.Material>([...sharedMaterials(), ...fadeMaterials()]);
   const objects = TECH_CATALOG.map((e) => e.create());
   const ws = createWorkstation('working');
-  for (const s of ['needs-you', 'done', 'paused', 'idle', 'working'] as const) {
+  for (const s of ['needs-you', 'done', 'paused', 'unknown', 'idle', 'working'] as const) {
     setWorkstationState(ws, s);
     objects.push(ws.clone());
   }
@@ -155,14 +155,14 @@ test('setWorkstationState swaps shared palette materials and the screen, nothing
   const screen = ws.getObjectByName('screen')!;
   assert.equal(screen.visible, false, 'idle: screen off');
   assert.equal(hex((top.material as THREE.MeshBasicMaterial).color), PALETTE.deskShadow);
-  for (const s of ['working', 'needs-you', 'done', 'paused'] as const) {
+  for (const s of ['working', 'needs-you', 'done'] as const) {
     setWorkstationState(ws, s);
     assert.equal(ws.userData.state, s);
     assert.equal(screen.visible, true);
     assert.equal(hex((top.material as THREE.MeshBasicMaterial).color), PALETTE[STATE_KEY[s]], `${s} top`);
     const panel = ws.getObjectByName('screen-panel') as THREE.Mesh;
     assert.equal(hex((panel.material as THREE.MeshBasicMaterial).color), PALETTE[STATE_KEY[s]], `${s} screen`);
-    assert.equal(ws.getObjectByName('screen-content')!.visible, s !== 'paused');
+    assert.equal(ws.getObjectByName('screen-content')!.visible, true);
   }
   // The working top is the mockup's desk top, #3ee6ff.
   setWorkstationState(ws, 'working');
@@ -174,6 +174,41 @@ test('setWorkstationState swaps shared palette materials and the screen, nothing
     assert.equal(m.material, b[k].material);
     assert.equal(m.geometry, b[k].geometry);
   });
+});
+
+test('no paused cue: paused, unknown and any other value look exactly like idle', () => {
+  // What a viewer sees: every mesh whose whole ancestry is visible, with its material.
+  const look = (o: THREE.Object3D) => {
+    const out: [string, THREE.Material | THREE.Material[]][] = [];
+    const walk = (n: THREE.Object3D) => {
+      if (!n.visible) return;
+      if ((n as THREE.Mesh).isMesh) out.push([n.name, (n as THREE.Mesh).material]);
+      n.children.forEach(walk);
+    };
+    walk(o);
+    return out;
+  };
+  const idle = createWorkstation('idle');
+  for (const s of ['paused', 'unknown', 'starting', '']) {
+    // Created in that state, and switched to it from a lit state.
+    const fresh = createWorkstation(s);
+    const switched = createWorkstation('needs-you');
+    setWorkstationState(switched, s);
+    for (const ws of [fresh, switched]) {
+      assert.equal(ws.userData.state, 'idle', `${JSON.stringify(s)} is idle`);
+      assert.deepEqual(look(ws), look(idle), `${JSON.stringify(s)} looks like idle`);
+    }
+  }
+  // No workstation mesh, in any state, ever uses the palette's paused grey.
+  assert.ok(!TECH_CATALOG.some((e) => e.id.includes('paused')), 'no paused catalogue entry');
+  const stations = TECH_CATALOG.filter((e) => e.id.startsWith('workstation')).map((e) => e.create());
+  for (const s of ['working', 'needs-you', 'done', 'paused', 'idle', 'unknown']) stations.push(createWorkstation(s));
+  for (const ws of stations) {
+    for (const m of meshes(ws)) {
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      for (const mat of mats) assert.notEqual(hex((mat as THREE.MeshBasicMaterial).color), PALETTE.paused, `${m.name} uses the paused grey`);
+    }
+  }
 });
 
 test('updateWorkstation: needs-you pulses, the others do not; t = 0 is still', () => {

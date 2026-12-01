@@ -37,8 +37,9 @@ A conduit run carries its direction in its own rotation, so parent it rather tha
 | `createWorkstation(state)` | the mockup's desk (1.1 × 0.7 tiles, 16 px): a stone plinth, the console, a keyboard, a front light strip, an emitter post and a holo screen facing the unit | 182 | 8 |
 
 - **States:** `setWorkstationState(ws, state)` swaps the top, the screen and its frame to shared palette
-  materials: working `#3ee6ff` (the mockup's desk top), needs-you `#f2c14e`, done `#7ef0a8`, paused `#7f86a3` with a
-  blank screen, idle dark with the screen off. Nothing is created; twenty stations share the same materials.
+  materials: working `#3ee6ff` (the mockup's desk top), needs-you `#f2c14e`, done `#7ef0a8`. Every other value (`paused`,
+  `idle`, `unknown`, `starting`, anything else) gets the idle look, dark with the screen off: Stage 2 has no paused
+  cue, and no workstation mesh ever uses the palette's `paused` colour. Nothing is created; twenty stations share the same materials.
 - **Motion:** `updateObelisk()` hovers the crystal, sways the halos, orbits the shards and sizes the glow;
   `updateWorkstation()` bobs the screen and pulses it for needs-you. Both change transforms only (never a shared
   material, which would change every copy), are deterministic, and stand still at `seconds = 0`, which is what

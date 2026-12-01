@@ -5,17 +5,17 @@ import * as THREE from 'three';
 import { createConduitRun } from './conduit.js';
 import { material } from './materials.js';
 import { createObelisk, updateObelisk } from './obelisk.js';
-import type { UnitState } from './palette.js';
-import { createWorkstation, updateWorkstation } from './workstation.js';
+import { type StationState, createWorkstation, updateWorkstation } from './workstation.js';
 
-/** The mockup's six desks (footprint corner, 1.1 x 0.7), their stations and the states of its sample units. */
-export const MOCKUP_DESKS: { i: number; j: number; station: [number, number]; state: UnitState }[] = [
+/** The mockup's six desks (footprint corner, 1.1 x 0.7), their stations and the states of its sample units
+ * (the sixth is idle: Stage 2 shows no paused cue). */
+export const MOCKUP_DESKS: { i: number; j: number; station: [number, number]; state: StationState }[] = [
   { i: 3, j: 4, station: [3.5, 5], state: 'working' },
   { i: 3, j: 7, station: [3.5, 8], state: 'working' },
   { i: 7.2, j: 3, station: [7.7, 4], state: 'needs-you' },
   { i: 8.2, j: 6.4, station: [8.7, 7.4], state: 'working' },
   { i: 4.8, j: 8.6, station: [5.3, 9.6], state: 'done' },
-  { i: 7.6, j: 8.4, station: [8.1, 9.4], state: 'paused' },
+  { i: 7.6, j: 8.4, station: [8.1, 9.4], state: 'idle' },
 ];
 
 /** The obelisk's place: P(5.75, 5.75). */

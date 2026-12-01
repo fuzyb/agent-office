@@ -25,5 +25,4 @@ export const TECH_CATALOG: TechEntry[] = [
   { id: 'workstation-working', label: 'Workstation · working', note: 'cyan top and screen', create: () => createWorkstation('working'), budget: 200, draws: 8 },
   { id: 'workstation-needs-you', label: 'Workstation · needs you', note: 'gold, the screen pulses', create: () => createWorkstation('needs-you'), budget: 200, draws: 8 },
   { id: 'workstation-done', label: 'Workstation · done', note: 'green', create: () => createWorkstation('done'), budget: 200, draws: 8 },
-  { id: 'workstation-paused', label: 'Workstation · paused', note: 'grey, the screen blank', create: () => createWorkstation('paused'), budget: 200, draws: 8 },
 ];

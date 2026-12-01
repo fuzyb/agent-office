@@ -3,14 +3,23 @@
 // as the mockup stands each unit at (i, j + 0.9) of its station; the screen faces it, and the camera.
 //
 // The state look is a material swap on three meshes (the top, the screen and its frame), always to shared
-// palette materials: working is cyan, needs-you gold, done green, paused grey, idle dark with the screen off.
+// palette materials: working is cyan, needs-you gold, done green. Every other value (paused, idle, unknown,
+// starting, anything a feed sends) gets the idle look, dark with the screen off: Stage 2 has no paused cue.
 // updateWorkstation() adds the motion (a gentle screen bob, the needs-you pulse) through transforms only.
 import * as THREE from 'three';
 import { PX, Parts, assemble, box, taperedBox } from './geometry.js';
 import { material } from './materials.js';
-import { STATE_KEY, type UnitState } from './palette.js';
+import { STATE_KEY } from './palette.js';
 
-export type StationState = UnitState | 'idle';
+/** The looks a station has. Anything else a caller passes is shown as idle. */
+export type StationState = 'working' | 'needs-you' | 'done' | 'idle';
+
+const SHOWN = new Set<string>(['working', 'needs-you', 'done']);
+
+/** Maps any state value to a look: working, needs-you and done show; every other value is idle. */
+export function stationState(state: unknown): StationState {
+  return typeof state === 'string' && SHOWN.has(state) ? (state as StationState) : 'idle';
+}
 
 /** The mockup's desk, in tiles. */
 export const DESK = { w: 1.1, d: 0.7, h: 16 * PX } as const;
@@ -79,7 +88,7 @@ function contentParts(): Parts {
 }
 
 /** A workstation: console, keyboard, emitter and holo screen, in a state. Origin: the desk's centre, on the ground. */
-export function createWorkstation(state: StationState = 'idle'): THREE.Group {
+export function createWorkstation(state: StationState | string = 'idle'): THREE.Group {
   const g = new THREE.Group();
   g.name = 'workstation';
   g.add(assemble('workstation-body', 'workstation:body', staticParts));
@@ -102,8 +111,12 @@ export function createWorkstation(state: StationState = 'idle'): THREE.Group {
   return g;
 }
 
-/** Sets the station's look: the top, the screen's tint and its frame in the state's colour; idle and paused dim it. */
-export function setWorkstationState(ws: THREE.Object3D, state: StationState): void {
+/**
+ * Sets the station's look: the top, the screen's tint and its frame in the state's colour for working, needs-you
+ * and done. Any other value (paused included, so Stage 2 shows no paused cue) gets the idle look.
+ */
+export function setWorkstationState(ws: THREE.Object3D, value: StationState | string): void {
+  const state = stationState(value);
   const top = ws.getObjectByName('state-top') as THREE.Mesh;
   const panel = ws.getObjectByName('screen-panel') as THREE.Mesh;
   const frame = ws.getObjectByName('screen-frame') as THREE.Mesh;
@@ -116,13 +129,12 @@ export function setWorkstationState(ws: THREE.Object3D, state: StationState): vo
     screen.visible = false;
     return;
   }
-  const key = STATE_KEY[state];
+  const key = STATE_KEY[state as Exclude<StationState, 'idle'>];
   top.material = material(key, 'glow');
   panel.material = material(key, 'holo');
   frame.material = material(key, 'glow');
   screen.visible = true;
-  // A paused station keeps its tinted screen but shows nothing on it.
-  content.visible = state !== 'paused';
+  content.visible = true;
 }
 
 /**
