@@ -1,5 +1,6 @@
-// Which workstation each worker stands at. The contract has no station for a worker, so the map gives each one a
-// desk itself: placement only, never a state. A worker keeps its desk while it is on the map; a desk frees the
+// Which workstation each worker stands at: SCENE-LOCAL placement, not a desk assigned by the runtime. The feed
+// has no desk for a worker, so the scene picks one for display only; it is never a state, never sent anywhere,
+// and nothing shown implies the runtime chose it. A worker keeps its desk while it is on the map; a desk frees the
 // moment its worker leaves; a newcomer takes the first free desk going round the obelisk from s1 (seatOrder).
 // Workers beyond the desks have none and wait inside the gate. Pure, tested.
 import { OBELISK, STATIONS } from './layout.js';

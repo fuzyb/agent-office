@@ -57,7 +57,7 @@ function run(reduced: boolean) {
 test('on opening, each worker has a desk, and each station shows the state of the worker at it', () => {
   const { states, layer } = run(false);
   assert.deepEqual(
-    ['fx1-chief', 'fx2-codex-chief', 'fx3-reviewer', 'fx4-galexii-r1', 'fx5-designer'].map((id) => layer.station(id)),
+    ['fx1-chief', 'fx2-codex-chief', 'fx3-reviewer', 'fx4-galexii-r1', 'fx5-designer'].map((id) => layer.sceneDesk(id)),
     ['s1', 's3', 's4', 's6', 's5'],
   );
   assert.deepEqual(states(), { s1: 'working', s2: null, s3: 'needs-you', s4: 'working', s5: 'done', s6: null });
@@ -67,7 +67,7 @@ test("a worker that joins walks in and lights its station only once it gets ther
   const { states, until, layer, store } = run(false);
   until(1500);
   assert.equal(store.worker('fx6-builder')?.state, 'working');
-  assert.equal(layer.station('fx6-builder'), 's2');
+  assert.equal(layer.sceneDesk('fx6-builder'), 's2');
   assert.equal(states().s2, null, 'still walking in');
   const walking = layer.anchor('fx6-builder')!;
   until(6000);
@@ -94,7 +94,7 @@ test('a worker that leaves darkens its station at once and walks out; a newcomer
   assert.equal(states().s5, null);
   assert.ok(layer.ids().includes('fx5-designer'), 'still on the map, walking out');
   until(21_100);
-  assert.equal(layer.station('fx7-reviewer-k'), 's5', 'a newcomer takes the freed desk');
+  assert.equal(layer.sceneDesk('fx7-reviewer-k'), 's5', 'a newcomer takes the freed desk');
   until(26_000);
   assert.ok(!layer.ids().includes('fx5-designer'), 'gone');
   assert.equal(states().s5, 'working');

@@ -48,8 +48,8 @@ declare global {
       /** Feed one event through the real store (to show a gap and the resync that follows). */
       inject(e: EventEnvelope): boolean;
       stats(): { drawCalls: number; triangles: number };
-      /** What the map shows: every unit's state, station and place, every station's state, and the selection. */
-      shown(): { units: { id: string; state: string; station: string | null; x: number; z: number }[]; stations: { id: string; state: string | null }[]; selected: string | null; status: string };
+      /** What the map shows: every unit's state, scene-placed desk and position, every station's state, and the selection. */
+      shown(): { units: { id: string; state: string; sceneDesk: string | null; x: number; z: number }[]; stations: { id: string; state: string | null }[]; selected: string | null; status: string };
     };
   }
 }
@@ -181,7 +181,7 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
         return {
           units: (snap?.workers ?? []).map((u) => {
             const a = units.anchor(u.id);
-            return { id: u.id, state: u.state, station: units.station(u.id), x: a?.x ?? NaN, z: a?.z ?? NaN };
+            return { id: u.id, state: u.state, sceneDesk: units.sceneDesk(u.id), x: a?.x ?? NaN, z: a?.z ?? NaN };
           }),
           stations: stage.citadel.stations.map((s) => ({ id: s.id, state: s.state })),
           selected: selection.current,
