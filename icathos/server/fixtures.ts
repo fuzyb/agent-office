@@ -4,6 +4,7 @@
 // it says `origin.kind: 'fixture'`, and no Stage 2 acceptance claim may rest on it.
 
 import type { Task, Worker } from '../api/model.js';
+import { own } from '../api/own.js';
 import { FakeBackend, FIXTURE_ORIGIN } from './fake-adapter.js';
 
 /** The fixed "now" the fixtures are written against: 2026-12-01 12:30 in New York. */
@@ -19,7 +20,7 @@ function worker(p: Pick<Worker, 'id' | 'name' | 'role' | 'provider' | 'taskId'> 
   };
 }
 
-export const FIXTURE_WORKERS: Worker[] = [
+export const FIXTURE_WORKERS = own<Worker[]>([
   worker({ id: 'fx-chief', name: 'Claude Chief', role: 'chief', provider: 'claude', taskId: 'fx-t1', state: 'working', lastMessage: 'Stage 2 plan is ready for you' }),
   worker({ id: 'fx-builder', name: 'Builder 2', role: 'builder', provider: 'claude', taskId: 'fx-t2', state: 'working', lastMessage: 'Ruins pass done, lighting next' }),
   worker({
@@ -30,13 +31,13 @@ export const FIXTURE_WORKERS: Worker[] = [
   worker({ id: 'fx-reviewer', name: 'Reviewer H', role: 'reviewer', provider: 'codex', taskId: 'fx-t4', state: 'working', lastMessage: 'Reviewing 6 files' }),
   worker({ id: 'fx-designer', name: 'Designer', role: 'designer', provider: 'claude', taskId: 'fx-t5', state: 'done', lastMessage: 'Unit art is in review' }),
   worker({ id: 'fx-paused', name: 'Galexii R1', role: 'builder', provider: 'claude', taskId: null, district: 'galexii', state: 'paused', lastMessage: 'Paused, work saved' }),
-];
+]);
 
 function task(p: Pick<Task, 'id' | 'title' | 'column' | 'ownerWorkerId'> & Partial<Task>): Task {
   return { district: 'icathos', progress: null, pr: null, checks: 'unknown', blockers: [], updatedAt: at(5), ...p };
 }
 
-export const FIXTURE_TASKS: Task[] = [
+export const FIXTURE_TASKS = own<Task[]>([
   task({ id: 'fx-t1', title: 'Plan Icathos stage 2 desks', column: 'in-progress', ownerWorkerId: 'fx-chief', progress: { done: 2, planned: 5, label: 'Drafting handoffs' } }),
   task({ id: 'fx-t2', title: 'World scene: citadel tiles and ruins', column: 'in-progress', ownerWorkerId: 'fx-builder', progress: { done: 3, planned: 5, label: 'Lighting' }, checks: 'pending' }),
   task({
@@ -47,7 +48,7 @@ export const FIXTURE_TASKS: Task[] = [
   task({ id: 'fx-t5', title: 'Unit card art pass', column: 'in-review', ownerWorkerId: 'fx-designer', progress: { done: 4, planned: 4, label: null } }),
   // Progress never reported: stays null, the board shows "no progress reported", not 0%.
   task({ id: 'fx-t6', title: 'Galexii glass cards, option B', column: 'todo', ownerWorkerId: null, district: 'galexii' }),
-];
+]);
 
 /**
  * A fake backend loaded with the fixtures. Claude has session and weekly readings (two weekly

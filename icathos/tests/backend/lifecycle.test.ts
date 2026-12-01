@@ -27,6 +27,7 @@ const stateOf = (b: FakeBackend, id: string) => b.snapshot().workers.find((w) =>
 test('a worker goes starting → working → needs-you → working → done, each change stamped when it happened', () => {
   const c = clock();
   const b = backend(c);
+  b.upsertTask({ id: 't1', title: 'T1', district: 'icathos', column: 'todo', ownerWorkerId: null, progress: null, pr: null, checks: 'unknown', blockers: [], updatedAt: '2026-12-01T15:00:00.000Z' });
   b.hire(newWorker('w1', { taskId: 't1' }));
   assert.equal(stateOf(b, 'w1')?.state, 'starting');
   assert.equal(stateOf(b, 'w1')?.taskId, 't1', 'the task link survives hiring');

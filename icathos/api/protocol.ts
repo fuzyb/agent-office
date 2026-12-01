@@ -5,8 +5,8 @@
 // command here. A live adapter for these commands touches Agent Office's dispatch/worker code,
 // which needs the owner's approval first (see icathos/BACKEND-FEASIBILITY.md).
 
-import { API_VERSION, type Snapshot, type TaskId, type WorkerId } from './model.js';
-import type { EventEnvelope } from './events.js';
+import { API_VERSION, type TaskId, type WorkerId } from './model.js';
+import type { ReadonlyEnvelope, ReadonlySnapshot } from './events.js';
 
 export type Command =
   | { type: 'worker.pause'; workerId: WorkerId }
@@ -37,16 +37,25 @@ export type CommandResult =
 /** Client → server. */
 export type ClientMessage =
   /**
-   * First message on every (re)connect. With `resume`, the server replays the events after
-   * `resume.seq` when it still has them in the same epoch; otherwise it sends a fresh snapshot.
+   * First message on every (re)connect, and the resync request after a gap. With `resume`, the
+   * server answers `resumed` (the events after `resume.seq`, possibly none) when it still has
+   * them in the same epoch; otherwise `snapshot`. Either reply echoes `id`, which is how the
+   * client knows its resync is answered (an ordinary push is never mistaken for the answer).
    */
-  | { type: 'hello'; apiVersion: number; resume: { epoch: string; seq: number } | null }
+  | { type: 'hello'; id: string; apiVersion: number; resume: { epoch: string; seq: number } | null }
   | { type: 'command'; id: string; command: Command };
 
 /** Server → client. */
 export type ServerMessage =
-  | { type: 'snapshot'; snapshot: Snapshot }
-  | { type: 'events'; events: EventEnvelope[] }
+  /** The answer to `hello` `id`: the full current state. */
+  | { type: 'snapshot'; id: string; snapshot: ReadonlySnapshot }
+  /**
+   * The answer to `hello` `id` with `resume`: every event after `fromSeq` up to the server's
+   * current position when it answered. Empty means the client was already caught up.
+   */
+  | { type: 'resumed'; id: string; epoch: string; fromSeq: number; events: readonly ReadonlyEnvelope[] }
+  /** Live push of new events, in order. Never an answer to a hello. */
+  | { type: 'events'; events: readonly ReadonlyEnvelope[] }
   | { type: 'command-result'; id: string; result: CommandResult }
   | { type: 'error'; code: 'unsupported-version' | 'invalid-message'; message: string };
 
@@ -87,11 +96,11 @@ export function parseCommand(v: unknown): Command | null {
 export function parseClientMessage(v: unknown): ClientMessage | null {
   if (!isObj(v)) return null;
   if (v.type === 'hello') {
-    if (typeof v.apiVersion !== 'number') return null;
-    if (v.resume === null || v.resume === undefined) return { type: 'hello', apiVersion: v.apiVersion, resume: null };
+    if (typeof v.apiVersion !== 'number' || !isId(v.id)) return null;
+    if (v.resume === null || v.resume === undefined) return { type: 'hello', id: v.id, apiVersion: v.apiVersion, resume: null };
     const r = v.resume;
     if (!isObj(r) || !isId(r.epoch) || !Number.isSafeInteger(r.seq) || (r.seq as number) < 0) return null;
-    return { type: 'hello', apiVersion: v.apiVersion, resume: { epoch: r.epoch, seq: r.seq as number } };
+    return { type: 'hello', id: v.id, apiVersion: v.apiVersion, resume: { epoch: r.epoch, seq: r.seq as number } };
   }
   if (v.type === 'command') {
     if (!isId(v.id)) return null;
@@ -101,6 +110,6 @@ export function parseClientMessage(v: unknown): ClientMessage | null {
   return null;
 }
 
-export function hello(resume: { epoch: string; seq: number } | null): ClientMessage {
-  return { type: 'hello', apiVersion: API_VERSION, resume };
+export function hello(id: string, resume: { epoch: string; seq: number } | null): ClientMessage {
+  return { type: 'hello', id, apiVersion: API_VERSION, resume };
 }

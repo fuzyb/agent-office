@@ -3,7 +3,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeTodayShare, describeWindow, startOfLocalDay, type WeeklyReading } from '../../api/usage.js';
+import { computeTodayShare, describeToday, describeWindow, startOfLocalDay, type WeeklyReading } from '../../api/usage.js';
 import type { UsageWindow } from '../../api/model.js';
 import { FakeBackend } from '../../server/fake-adapter.js';
 import { createFixtureBackend, FIXTURE_NOW } from '../../server/fixtures.js';
@@ -112,6 +112,67 @@ test('the day rolls over at local midnight: tick() republishes today as unknown 
   assert.equal(claude().weekly.usedPct, 18, 'the weekly level is untouched by the day boundary');
   b.tick();
   assert.equal(b.snapshot().seq, seq + 2, 'tick() is quiet when nothing changed');
+});
+
+// ── Review 21, finding 4: no samples today is unknown, never a measured 0% ──
+
+test('REGRESSION (review 4): a pre-midnight baseline with no reading since midnight is unknown, not 0%', () => {
+  // The reviewer's case: one reading, Dec 1 04:55Z (23:55 New York, Nov 30), computed at 17:30Z.
+  const now = Date.parse('2026-12-01T17:30:00Z');
+  const t = computeTodayShare([r('2026-12-01T04:55:00Z', 50)], now, NY);
+  assert.equal(t.usedPctOfWeekly, null);
+  assert.equal(t.throughObservedAt, null);
+  assert.match(t.unknownReason ?? '', /since midnight/);
+  assert.equal(t.baselineObservedAt, '2026-12-01T04:55:00Z', 'the baseline is kept for diagnostics');
+  assert.equal(describeToday(t, now, 10 * 60_000).status, 'unknown');
+  assert.equal(describeToday(t, now, 10 * 60_000).usedPct, null);
+});
+
+test('a value states its coverage; old daytime history is stale (shown greyed with its age), not current', () => {
+  const now = Date.parse('2026-12-01T17:30:00Z');
+  const t = computeTodayShare([r('2026-12-01T04:50:00Z', 30), r('2026-12-01T13:00:00Z', 33), r('2026-12-01T14:00:00Z', 35)], now, NY);
+  assert.equal(t.usedPctOfWeekly, 5);
+  assert.equal(t.throughObservedAt, '2026-12-01T14:00:00Z', 'usage after 14:00Z is not in the number');
+  const stale = describeToday(t, now, 10 * 60_000);
+  assert.deepEqual(stale, { status: 'stale', usedPct: 5, lowerBound: false, ageMs: 3.5 * 60 * 60_000, reason: null });
+  assert.equal(describeToday(t, Date.parse('2026-12-01T14:05:00Z'), 10 * 60_000).status, 'fresh');
+
+  const partial = computeTodayShare([r('2026-12-01T13:00:00Z', 20), r('2026-12-01T17:25:00Z', 24)], now, NY);
+  assert.deepEqual(describeToday(partial, now, 10 * 60_000), { status: 'fresh', usedPct: 4, lowerBound: true, ageMs: 5 * 60_000, reason: null });
+});
+
+test("yesterday's computed share is never shown as today's, even before tick() republishes it", () => {
+  const t = computeTodayShare([r('2026-12-01T04:50:00Z', 30), r('2026-12-02T04:00:00Z', 40)], Date.parse('2026-12-02T04:30:00Z'), NY);
+  assert.equal(t.usedPctOfWeekly, 10);
+  const afterMidnight = describeToday(t, Date.parse('2026-12-02T05:10:00Z'), 60 * 60_000);
+  assert.equal(afterMidnight.status, 'unknown');
+  assert.match(afterMidnight.reason ?? '', /new day/);
+});
+
+test('day rollover, then fresh samples: unknown until a reading after midnight, then measured from the baseline', () => {
+  let now = Date.parse('2026-12-02T04:30:00Z'); // 23:30 New York, Dec 1
+  const b = new FakeBackend({ epoch: 'e', now: () => now, timeZone: NY });
+  const claude = () => b.snapshot().usage.find((u) => u.provider === 'claude')!;
+  const weekly = (observedAt: string, usedPct: number) =>
+    b.reportUsage('claude', { observedAt, source: src, weekly: { usedPct, resetsAt: '2026-12-04T15:00:00.000Z' } });
+  weekly('2026-12-02T04:40:00Z', 18); // 23:40 local, within an hour of midnight
+
+  now = Date.parse('2026-12-02T05:10:00Z'); // 00:10 Dec 2
+  b.tick();
+  assert.equal(claude().today.usedPctOfWeekly, null, 'no sample today yet');
+  assert.equal(claude().today.dayStart, '2026-12-02T05:00:00.000Z');
+
+  now = Date.parse('2026-12-02T05:45:00Z');
+  weekly('2026-12-02T05:45:00Z', 18);
+  assert.equal(claude().today.usedPctOfWeekly, 0, 'now a MEASURED zero: a reading today shows no increase');
+  assert.equal(claude().today.partial, false);
+  assert.equal(describeToday(claude().today, now, claude().staleAfterMs).status, 'fresh');
+
+  now = Date.parse('2026-12-02T07:00:00Z');
+  weekly('2026-12-02T07:00:00Z', 21);
+  assert.equal(claude().today.usedPctOfWeekly, 3);
+  assert.equal(claude().today.baselineObservedAt, '2026-12-02T04:40:00Z');
+  assert.equal(claude().today.throughObservedAt, '2026-12-02T07:00:00Z');
 });
 
 test('fixture snapshot: Claude known, Codex unknown everywhere, and labelled as fixture data', () => {

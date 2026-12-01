@@ -124,6 +124,11 @@ function sameWindow(a: WeeklyReading, b: WeeklyReading): boolean {
  * overcount). Otherwise the first reading after midnight, and the result is marked `partial`
  * (a lower bound: usage between midnight and that reading is missing). An older pre-midnight
  * reading is never used, because yesterday's usage would be counted as today's.
+ *
+ * Coverage: a value needs at least one reading after the baseline (so after midnight). Without
+ * one, the result is unknown with a reason, never a measured 0. A value covers
+ * `baselineObservedAt → throughObservedAt` only; `describeToday` marks it stale when the last
+ * reading is old. These are estimates from samples, not exact meter readings.
  */
 export function computeTodayShare(
   readings: readonly WeeklyReading[],
@@ -137,6 +142,7 @@ export function computeTodayShare(
     dayStart: new Date(dayStartMs).toISOString(),
     timeZone,
     baselineObservedAt: null,
+    throughObservedAt: null,
     partial: false,
     resetCrossed: false,
     unknownReason: null,
@@ -161,13 +167,15 @@ export function computeTodayShare(
     }
   }
   const after = sorted.slice(baselineIdx + 1);
-  if (partial && after.length === 0) {
-    // A single reading today: we know the level, not how much of it is today's.
+  if (after.length === 0) {
+    // Nothing observed after the baseline, so nothing measures today. This is unknown, never 0%.
     return {
       ...base,
-      baselineObservedAt: sorted[0].observedAt,
-      partial: true,
-      unknownReason: 'Only one weekly reading since midnight; need a second to measure today.',
+      baselineObservedAt: sorted[baselineIdx].observedAt,
+      partial,
+      unknownReason: partial
+        ? 'Only one weekly reading since midnight; need a second to measure today.'
+        : 'No weekly reading since midnight.',
     };
   }
 
@@ -187,7 +195,49 @@ export function computeTodayShare(
     ...base,
     usedPctOfWeekly: total,
     baselineObservedAt: sorted[baselineIdx].observedAt,
+    throughObservedAt: prev.observedAt,
     partial,
     resetCrossed,
+  };
+}
+
+export type TodayStatus =
+  /** Measured, and the latest reading in it is newer than `staleAfterMs`. */
+  | 'fresh'
+  /** Measured, but the latest reading is older than `staleAfterMs`: usage since then is missing. Show greyed, with its age. */
+  | 'stale'
+  /** Not measurable: show "—" with `unknownReason`. */
+  | 'unknown';
+
+export interface TodayReadout {
+  status: TodayStatus;
+  /** Percentage points of the weekly limit used today; `null` when unknown. */
+  usedPct: number | null;
+  /** `true` when `usedPct` is a lower bound (show "≥ N%"). */
+  lowerBound: boolean;
+  /** Age of the latest reading in the number, when there is one. */
+  ageMs: number | null;
+  /** Plain words for an unknown readout; `null` otherwise. */
+  reason: string | null;
+}
+
+/**
+ * How to show today's share at `nowMs`. Also catches a share computed on an earlier day (the
+ * server's `tick()` normally republishes it at midnight): that is unknown, not yesterday's number.
+ */
+export function describeToday(t: TodayShare, nowMs: number, staleAfterMs: number): TodayReadout {
+  if (t.usedPctOfWeekly === null || t.throughObservedAt === null) {
+    return { status: 'unknown', usedPct: null, lowerBound: false, ageMs: null, reason: t.unknownReason ?? 'Not measured.' };
+  }
+  if (startOfLocalDay(nowMs, t.timeZone) !== Date.parse(t.dayStart)) {
+    return { status: 'unknown', usedPct: null, lowerBound: false, ageMs: null, reason: 'A new day has started; waiting for readings.' };
+  }
+  const ageMs = Math.max(0, nowMs - Date.parse(t.throughObservedAt));
+  return {
+    status: ageMs > staleAfterMs ? 'stale' : 'fresh',
+    usedPct: t.usedPctOfWeekly,
+    lowerBound: t.partial,
+    ageMs,
+    reason: null,
   };
 }

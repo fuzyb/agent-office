@@ -1,22 +1,34 @@
 # Icathos API (v1)
 
-**Owner: the Backend desk** (`icathos/api/`, `icathos/server/`, `icathos/tests/backend/`). The Scene desk
-consumes this API and never redefines its types. To change a shape, ask the Backend desk, so both sides move in
-one PR. Breaking changes bump `API_VERSION`.
+**Owner: the Backend desk** (`icathos/api/`, `icathos/server/`, `icathos/tests/backend/`). The Scene and
+Panels desks consume this API and the fixture helpers, and never redefine or extend their types. To change a
+shape, ask the Backend desk through the Chief, so every side moves in one reviewed PR. Breaking changes bump
+`API_VERSION`.
 
-## The model in one paragraph
+## The model
 
-The server holds one authoritative `Snapshot` (workers, tasks, usage), and every change to it is an
-`EventEnvelope` with an `epoch` (one server lifetime) and a `seq` that goes up by exactly 1. Clients apply events
-through the same `applyEvent` the server uses, so the map and the board can't disagree. When a client
-(re)connects, it sends `hello` with its last `{epoch, seq}`. The server answers with the missed events, or with
-a fresh snapshot if it no longer has them or has restarted. A fact nobody reported is `null`, never a default.
+- **One authoritative `Snapshot`** (workers, tasks, usage). Every change to it is an `EventEnvelope` with an
+  `epoch` (one server lifetime) and a `seq` that goes up by exactly 1.
+- **One reducer.** Clients apply events through the same `applyEvent` the server uses, so the map and the board
+  can't disagree.
+- **Resync.** When a client (re)connects, or finds a gap, it sends `hello` with a fresh `id` and its last
+  `{epoch, seq}`.
+  - The server answers with `resumed` (the missed events, possibly none) or `snapshot`, either way echoing `id`.
+  - `ClientStore` stays `resyncing` until the answer to *that* hello has been applied. Ordinary pushes,
+    duplicates and answers to older hellos never end a resync.
+- **Immutable state.** Every snapshot, event and `store.state` is a detached, deep-frozen object. Mutating one
+  throws a `TypeError`. Copy it if you need a mutable working copy.
+- **One link invariant.** `worker.taskId === task.id` exactly when `task.ownerWorkerId === worker.id`. Links change
+  only through the `link.set` event, which also unlinks whatever it displaces, in the same event. Leaving and task
+  removal clear the other side too. Past ownership is not modelled in v1. `linkProblems(snapshot)` lists any
+  violation.
+- **Missing facts.** A fact nobody reported is `null`, never a default.
 
 ## Scene integration (browser, with fixtures, today)
 
 ```ts
 import { ClientStore } from '../api/client.js';
-import { describeWindow } from '../api/usage.js';
+import { describeToday, describeWindow } from '../api/usage.js';
 import { handleClientMessage } from '../server/adapter.js';
 import { createFixtureBackend } from '../server/fixtures.js'; // FIXTURE data, labelled as such
 
@@ -44,8 +56,12 @@ store.connect();
   - `fresh` shows the number;
   - `stale` shows it greyed, with its age;
   - `reset` and `unknown` show "—" with the reason.
-  - **Today** is `usage.today.usedPctOfWeekly`, labelled as "today: N% of weekly". When `partial` is true, show it
-    as "≥ N%". When it is `null`, show `unknownReason`.
+  - **Today** is the share of the weekly limit used today, not the weekly total.
+    - Call `describeToday(usage.today, Date.now(), usage.staleAfterMs)` and label the result "today: N% of weekly".
+    - `fresh` shows the number. `stale` shows it greyed, with its age, because usage after `throughObservedAt` is
+      missing. `unknown` shows "—" with `reason`.
+    - When `lowerBound` is true, show "≥ N%".
+    - With no reading since midnight, the result is unknown, never 0%. A 0% you do see was measured.
   - These numbers are display only.
 - **Fixtures:** when `snapshot.origin.kind === 'fixture'`, show the origin label on screen (for example in a
   corner badge). Fixture screenshots are not Stage 2 evidence.
@@ -101,7 +117,8 @@ The snapshot is trimmed to two workers and two tasks:
       "weekly":  { "usedPct": 16, "resetsAt": "2026-12-04T15:00:00.000Z", "observedAt": "2026-12-01T17:29:00.000Z", "source": { "kind": "fixture", "label": "FIXTURE reading" } },
       "today": {
         "usedPctOfWeekly": 5, "dayStart": "2026-12-01T05:00:00.000Z", "timeZone": "America/New_York",
-        "baselineObservedAt": "2026-12-01T04:55:00.000Z", "partial": false, "resetCrossed": false, "unknownReason": null
+        "baselineObservedAt": "2026-12-01T04:55:00.000Z", "throughObservedAt": "2026-12-01T17:29:00.000Z",
+        "partial": false, "resetCrossed": false, "unknownReason": null
       },
       "staleAfterMs": 600000
     },
@@ -111,7 +128,8 @@ The snapshot is trimmed to two workers and two tasks:
       "weekly":  { "usedPct": null, "resetsAt": null, "observedAt": null, "source": { "kind": "none", "label": "Not reported" } },
       "today": {
         "usedPctOfWeekly": null, "dayStart": "2026-12-01T05:00:00.000Z", "timeZone": "America/New_York",
-        "baselineObservedAt": null, "partial": false, "resetCrossed": false, "unknownReason": "No weekly reading has been reported."
+        "baselineObservedAt": null, "throughObservedAt": null,
+        "partial": false, "resetCrossed": false, "unknownReason": "No weekly reading has been reported."
       },
       "staleAfterMs": 600000
     }

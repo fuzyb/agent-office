@@ -62,7 +62,12 @@ export interface Worker {
   role: string;
   provider: Provider;
   district: DistrictId | null;
-  /** The task this worker's turns serve; `null` means no task is linked (shown as such). */
+  /**
+   * The task this worker's turns serve NOW; `null` means no task is linked (shown as such).
+   * Link invariant (held by every adapter, checked by `linkProblems`): `worker.taskId === t.id`
+   * exactly when `t.ownerWorkerId === worker.id`. A worker has at most one current task and a
+   * task at most one current owner. Past ownership is not part of the v1 model.
+   */
   taskId: TaskId | null;
   state: WorkerState;
   stateSince: Iso;
@@ -92,6 +97,7 @@ export interface Task {
   title: string;
   district: DistrictId | null;
   column: TaskColumn;
+  /** The worker on this task NOW (the other half of the link invariant on `Worker.taskId`). */
   ownerWorkerId: WorkerId | null;
   progress: Progress | null;
   pr: { repo: string; number: number } | null;
@@ -134,6 +140,12 @@ export interface TodayShare {
   timeZone: string;
   /** The weekly reading the delta is measured from; `null` when there is none. */
   baselineObservedAt: Iso | null;
+  /**
+   * The latest reading the delta runs to: the number covers `baselineObservedAt → throughObservedAt`
+   * only, so usage after this time is not in it. `null` when there is no value. Use
+   * `describeToday` to know whether it is fresh or stale.
+   */
+  throughObservedAt: Iso | null;
   /**
    * `true` when the baseline is the first reading AFTER midnight, so usage between midnight
    * and that reading is missing and the number is a lower bound.

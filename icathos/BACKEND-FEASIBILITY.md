@@ -10,15 +10,16 @@ office code: nothing in `src/` was changed, and nothing here runs the office.
 | Path | What it is |
 | --- | --- |
 | `icathos/api/model.ts` | The read model: workers, tasks, progress, blockers, provider usage, and the snapshot. |
-| `icathos/api/events.ts` | Ordered events (`epoch` and `seq`), plus the single reducer `applyEvent` that the server and every client both use. |
-| `icathos/api/protocol.ts` | Unit-card commands, the wire messages (`hello` with resume, `snapshot`, `events`, `command-result`), and validators for untrusted input. |
-| `icathos/api/client.ts` | `ClientStore`: snapshot plus contiguous events. It drops duplicates and resyncs on a gap or a new epoch. |
+| `icathos/api/events.ts` | Ordered events (`epoch` and `seq`), the single reducer `applyEvent` that the server and every client both use, and `linkProblems`. Links change only through `link.set`, which reconciles both sides in one event. |
+| `icathos/api/own.ts` | `own()`: detached, deep-frozen copies of API data. This is the ownership boundary for inputs, snapshots, events and client state. |
+| `icathos/api/protocol.ts` | Unit-card commands, the wire messages (`hello` with an `id` and resume, the answers `snapshot`/`resumed` echoing that `id`, pushed `events`, `command-result`), and validators for untrusted input. |
+| `icathos/api/client.ts` | `ClientStore`: frozen snapshot plus contiguous events. It drops duplicates, resyncs on a gap or a new epoch, and stays `resyncing` until the answer to its own hello has been applied. |
 | `icathos/api/usage.ts` | Display-only usage semantics: freshness, staleness, reset, local day, and today's share of the weekly limit. |
 | `icathos/server/adapter.ts` | The `BackendAdapter` interface, and `handleClientMessage`, the whole server-side protocol. |
 | `icathos/server/fake-adapter.ts` | A deterministic in-memory adapter. It doesn't start processes, read files, use the network or call models. |
 | `icathos/server/fixtures.ts` | **Fixture** workers, tasks and usage, labelled `origin.kind: 'fixture'`. |
 | `icathos/server/office-status.ts` | The first live seam, proven with types only: Agent Office `WorkerInfo` mapped to an Icathos `Worker`. |
-| `icathos/tests/backend/*.test.ts` | Contract tests covering lifecycle, ordering and resync, missing and stale usage, weekly resets, the local day, the import boundary, and the office status mapping. |
+| `icathos/tests/backend/*.test.ts` | Contract tests covering lifecycle, ownership and immutability, link reconciliation, ordering and resync (delayed, duplicate, dropped, superseded and empty replies), missing, stale and unmeasured usage, weekly resets, the local day, the import boundary, and the office status mapping. |
 
 `icathos/api` imports only itself, so the browser renderer, Electron and Node can all load it. `icathos/server`
 imports only `icathos/api`, plus type-only imports from `src/shared`. `tests/backend/boundary.test.ts` holds
@@ -34,7 +35,7 @@ Classes:
 | Area | Code | Class | Notes |
 | --- | --- | --- | --- |
 | Worker status type | `src/shared/protocol/workers.ts:6-13` (`WorkerStatus`), `WorkerInfo` `:29-114` | Pure | `starting/idle/working/needs_input/done/exited/offline`. **No `paused`.** Mapped by `icathos/server/office-status.ts`. |
-| Lifecycle from hooks | `src/server/workers/lifecycle.ts:84` `reduceLifecycle`; `src/server/codex.ts` `normalizeCodexHook` | Pure | Hook event to status (`UserPromptSubmit` gives working, `PermissionRequest` gives needs_input, `Stop` gives done, and so on). Reusable as is. |
+| Lifecycle from hooks | `src/server/workers/lifecycle.ts:84` `reduceLifecycle`; `src/server/codex.ts` `normalizeCodexHook` | Injectable (safe import; effectful collaborators) | Hook event to status (`UserPromptSubmit` gives working, `PermissionRequest` gives needs_input, `Stop` gives done, and so on). Importing it is safe, but calling `reduceLifecycle` invokes the injected `WorkerHandle`'s `persist`, `prompt` and lifecycle callbacks, so it is a reducer with potentially effectful collaborators, not a pure function. `normalizeCodexHook` is pure. |
 | Worker runtime | `src/server/workers/manager.ts` (`WorkerManager`, `setStatus` `:914-935`), `ptys.ts`, `ptyhost.ts` | Coupled | Importing the manager loads `@lydell/node-pty`, and its constructor writes files and starts timers. **Not reusable standalone.** Consume its `WorkerEvents` (`workers/types.ts:106`) instead. |
 | Hook endpoint | `src/server/hooks/server.ts` `startHookServer(ctx)` | Coupled | Loopback `POST /hooks/<provider>?worker=&event=` with a per-worker bearer token. Icathos should not run a second hook endpoint; the office's stays the only one. |
 | Worktrees | `src/server/worktrees.ts:40` `Worktrees` | Injectable | Runs git on every call. Its pure helpers are `workspaceOf`, `describeWork` and `gitError`. Not needed for Stage 2's read model. |
@@ -53,7 +54,8 @@ Classes:
 Copy nothing large. A live adapter needs exactly three things from the office:
 
 1. **Worker updates.** A subscription to the `WorkerInfo` updates and removals the office already produces.
-   `workerFromOffice` turns each one into an Icathos `worker.state`, `worker.hired` or `worker.left` event.
+   `workerFromOffice` turns each one into an Icathos `worker.state`, `worker.hired` or `worker.left` event,
+   plus `link.set` for the queue's task links.
 2. **Plan-limit readings.** For Claude, `PlanLimitsReader`'s windows. For Codex, a new reader, ported and
    reviewed from Mission Control's `account/rateLimits/read` call. Each reading becomes a
    `reportUsage(provider, …)`. The server keeps two days of weekly readings for the day's baseline.
@@ -91,6 +93,11 @@ The fake adapter and these contracts need none of them.
   - **Baseline.** It starts from the last reading at most one hour before midnight. Usage between that reading
     and midnight is then counted as today's, a small overcount. Without such a reading it starts from the first
     reading after midnight and is marked `partial`, a lower bound. With only one reading today it is unknown.
+  - **Coverage.** A value needs at least one reading after the baseline, so after midnight. With **no reading
+    since midnight it is unknown, never 0%**, even when a pre-midnight baseline exists. A value covers
+    `baselineObservedAt → throughObservedAt` only. `describeToday` marks it `stale` when the last reading is older
+    than `staleAfterMs`, and `unknown` once a new local day has begun. These are sampled estimates, not exact
+    readings.
   - **Reset during the day.** Both sides are counted: before the reset `prev → last`, after it `0 → cur`. With
     no `resetsAt`, a drop in the percentage is read as the reset. Usage between the last reading before the reset
     and the reset itself is lost.

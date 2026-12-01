@@ -1,139 +1,212 @@
 // Ordering, versioning and reconnect resync: server (fake adapter + protocol handler) and
-// client (ClientStore) wired through an in-memory "transport" the test controls.
+// client (ClientStore) joined by an asynchronous "transport" whose delivery order the test
+// controls, so delayed, dropped, duplicated and reordered messages can all be reproduced.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ClientStore } from '../../api/client.js';
-import { applyEvent, type EventEnvelope } from '../../api/events.js';
+import { applyEvent, type ReadonlyEnvelope } from '../../api/events.js';
 import type { ClientMessage, ServerMessage } from '../../api/protocol.js';
 import { handleClientMessage } from '../../server/adapter.js';
 import { FakeBackend } from '../../server/fake-adapter.js';
 import { createFixtureBackend } from '../../server/fixtures.js';
 
-/** A client connected to a backend, with the push channel under test control. */
-function wire(b: FakeBackend) {
-  const sent: ClientMessage[] = [];
-  const pushed: EventEnvelope[] = [];
-  const store = new ClientStore({
-    send: (m) => {
-      sent.push(m);
-      for (const reply of handleClientMessage(b, m)) store.receive(reply);
+/**
+ * A client and a backend with nothing delivered automatically. `outbox` holds what the client
+ * sent; `answer()` runs the server on the oldest request and queues the reply in `inbox`;
+ * pushes from the backend also queue in `inbox`. `deliver()` hands queued messages over.
+ */
+function harness(b: FakeBackend) {
+  const outbox: ClientMessage[] = [];
+  const inbox: ServerMessage[] = [];
+  const store = new ClientStore({ send: (m) => outbox.push(m) });
+  b.subscribe((env) => inbox.push({ type: 'events', events: [env] }));
+  return {
+    store, outbox, inbox,
+    /** Run the server on the oldest pending client message; returns its replies (also queued). */
+    answer(): ServerMessage[] {
+      const m = outbox.shift();
+      assert.ok(m, 'there is a client message to answer');
+      const replies = handleClientMessage(b, m);
+      inbox.push(...replies);
+      return replies;
     },
-  });
-  b.subscribe((env) => pushed.push(env));
-  return { store, sent, pushed };
+    /** Deliver queued server messages (all, or the ones `pick` selects, in queue order). */
+    deliver(pick?: (m: ServerMessage, i: number) => boolean) {
+      const keep: ServerMessage[] = [];
+      const take: ServerMessage[] = [];
+      inbox.forEach((m, i) => ((pick ? pick(m, i) : true) ? take : keep).push(m));
+      inbox.length = 0;
+      inbox.push(...keep);
+      for (const m of take) store.receive(m);
+    },
+    drop() { inbox.length = 0; },
+  };
 }
+
+const pushes = (inbox: ServerMessage[]): ReadonlyEnvelope[] =>
+  inbox.flatMap((m) => (m.type === 'events' ? [...m.events] : []));
 
 test('a client starts from the authoritative snapshot and then follows events in order', () => {
   const b = createFixtureBackend();
-  const { store, pushed } = wire(b);
-  assert.equal(store.state, null);
-  assert.equal(store.status, 'connecting');
-
-  store.connect();
-  assert.equal(store.status, 'live');
-  assert.deepEqual(store.state, b.snapshot());
+  const h = harness(b);
+  assert.equal(h.store.state, null);
+  h.store.connect();
+  assert.equal(h.store.status, 'connecting');
+  h.answer();
+  h.deliver();
+  assert.equal(h.store.status, 'live');
+  assert.deepEqual(h.store.state, b.snapshot());
 
   b.report('fx-builder', 'done');
   b.say('fx-builder', 'Lighting pass pushed');
-  store.receive({ type: 'events', events: pushed.splice(0) });
-  assert.deepEqual(store.state, b.snapshot(), 'client and server agree after applying the same events');
+  h.deliver();
+  assert.deepEqual(h.store.state, b.snapshot(), 'client and server agree after applying the same events');
 });
 
-test('duplicates are ignored; a gap stops applying and asks for exactly the missing events', () => {
+test('REGRESSION (review 3): an old duplicate arriving during an unresolved resync does not make the client live', () => {
   const b = createFixtureBackend();
-  const { store, sent, pushed } = wire(b);
-  store.connect();
-  const base = store.state!.seq;
+  const h = harness(b);
+  h.store.connect(); h.answer(); h.deliver();
+  const n = h.store.state!.seq;
 
-  b.report('fx-builder', 'done');       // base+1
-  b.report('fx-reviewer', 'needs-you'); // base+2
-  b.report('fx-chief', 'idle');         // base+3
-  const [e1, e2, e3] = pushed.splice(0);
+  // An earlier push (seq n) that the transport duplicates later.
+  const dupOfN = b.eventsSince(b.snapshot().epoch, n - 1)!;
+  b.report('fx-builder', 'done');       // n+1, lost
+  b.report('fx-reviewer', 'needs-you'); // n+2
+  const [, e2] = pushes(h.inbox);
+  h.drop();
 
-  store.receive({ type: 'events', events: [e1] });
-  store.receive({ type: 'events', events: [e1] }); // duplicate
-  assert.equal(store.state!.seq, base + 1);
+  h.store.receive({ type: 'events', events: [e2] }); // gap
+  assert.equal(h.store.status, 'resyncing');
+  assert.equal(h.outbox.length, 1, 'one resync hello sent');
 
-  // e2 is lost in transit: e3 arrives first. The store must not apply e3 on a stale base.
-  const sentBefore = sent.length;
-  const fakeSend: ServerMessage[] = [];
-  const isolated = new ClientStore({ send: (m) => fakeSend.push(...handleClientMessage(b, m)) });
-  isolated.receive({ type: 'snapshot', snapshot: { ...store.state! } });
-  isolated.receive({ type: 'events', events: [e3] });
-  assert.equal(isolated.status, 'resyncing');
-  assert.equal(isolated.state!.seq, base + 1, 'nothing after the gap was applied');
-  assert.equal(isolated.resyncs, 1);
-  assert.deepEqual(fakeSend, [{ type: 'events', events: [e2, e3] }], 'the server replays from the last good seq');
-  for (const m of fakeSend) isolated.receive(m);
-  assert.equal(isolated.status, 'live');
-  assert.deepEqual(isolated.state, b.snapshot());
-  assert.equal(sent.length, sentBefore, 'the main client was not disturbed');
+  h.store.receive({ type: 'events', events: dupOfN }); // old duplicate, before the replay
+  assert.equal(h.store.status, 'resyncing', 'still resyncing: nothing confirmed it is caught up');
+  assert.equal(h.store.state!.seq, n);
+
+  h.store.receive({ type: 'events', events: [e2] }); // the gapped push again
+  assert.equal(h.store.status, 'resyncing');
+  assert.equal(h.outbox.length, 1, 'no hello storm while one is outstanding');
+
+  // The delayed replay finally arrives.
+  h.answer();
+  h.deliver();
+  assert.equal(h.store.status, 'live');
+  assert.deepEqual(h.store.state, b.snapshot());
 });
 
-test('reconnect within the log resumes with events; an empty replay brings the client back to live', () => {
+test('a delayed replay is not confused with a later push; replies to superseded hellos are ignored', () => {
   const b = createFixtureBackend();
-  const { store, sent, pushed } = wire(b);
-  store.connect();
-  pushed.length = 0;
+  const h = harness(b);
+  h.store.connect(); h.answer(); h.deliver();
 
-  // Disconnected: these pushes never arrive.
+  h.store.connect(); // reconnect #1 (hello h2)
+  h.store.connect(); // reconnect #2 before #1 was answered (hello h3)
+  const first = h.answer(); // answer to h2 (stale)
+  assert.equal(first[0].type, 'resumed');
+  h.deliver();
+  assert.equal(h.store.status, 'resyncing', 'an answer to a superseded hello does not end the resync');
+
+  b.report('fx-chief', 'idle'); // a push between the two answers
+  h.deliver();
+  assert.equal(h.store.status, 'resyncing', 'an ordinary push does not end the resync');
+  assert.deepEqual(h.store.state, b.snapshot(), 'but contiguous pushes are still applied');
+
+  h.answer(); // answer to h3
+  h.deliver();
+  assert.equal(h.store.status, 'live');
+  assert.deepEqual(h.store.state, b.snapshot());
+});
+
+test('an empty caught-up replay confirms the resync; a dropped reply leaves the client resyncing until reconnect', () => {
+  const b = createFixtureBackend();
+  const h = harness(b);
+  h.store.connect(); h.answer(); h.deliver();
+
+  h.store.connect();
+  const replies = h.answer();
+  assert.deepEqual(replies.map((r) => r.type === 'resumed' && r.events.length), [0], 'an empty resumed answer');
+  h.deliver();
+  assert.equal(h.store.status, 'live');
+
+  h.store.connect();
+  h.answer();
+  h.drop(); // the reply is lost
+  b.report('fx-chief', 'idle');
+  h.deliver();
+  assert.equal(h.store.status, 'resyncing', 'never claims live without the answer');
+  h.store.connect(); // the transport reconnects
+  h.answer(); h.deliver();
+  assert.equal(h.store.status, 'live');
+  assert.deepEqual(h.store.state, b.snapshot());
+});
+
+test('reconnect within the log resumes with exactly the missed events', () => {
+  const b = createFixtureBackend();
+  const h = harness(b);
+  h.store.connect(); h.answer(); h.deliver();
+  const before = h.store.state!.seq;
+
   b.report('fx-builder', 'done');
   b.say('fx-builder', 'Pushed');
-  store.connect();
-  const lastHello = sent.at(-1);
-  assert.equal(lastHello?.type, 'hello');
-  assert.deepEqual(lastHello?.type === 'hello' && lastHello.resume, { epoch: 'fixture-epoch-1', seq: b.snapshot().seq - 2 });
-  assert.equal(store.status, 'live');
-  assert.deepEqual(store.state, b.snapshot());
-
-  store.connect(); // nothing new
-  assert.equal(store.status, 'live');
+  h.drop(); // disconnected: pushes lost
+  h.store.connect();
+  const hello = h.outbox[0];
+  assert.deepEqual(hello.type === 'hello' && hello.resume, { epoch: 'fixture-epoch-1', seq: before });
+  const [reply] = h.answer();
+  assert.equal(reply.type, 'resumed');
+  assert.deepEqual(reply.type === 'resumed' && reply.events.map((e) => e.seq), [before + 1, before + 2]);
+  h.deliver();
+  assert.equal(h.store.status, 'live');
+  assert.deepEqual(h.store.state, b.snapshot());
 });
 
-test('a server restart (new epoch) or a trimmed log forces a fresh snapshot, never a guess', () => {
+test('a server restart (new epoch) gets a fresh snapshot; foreign-epoch pushes trigger a resync, never a merge', () => {
   const first = createFixtureBackend();
-  const { store } = wire(first);
-  store.connect();
-  const oldSeq = store.state!.seq;
+  const h = harness(first);
+  h.store.connect(); h.answer(); h.deliver();
 
-  // Restart: same data, new epoch, seq starts again.
+  // Restart: new epoch. The old client's resume is answered with a snapshot.
   const restarted = new FakeBackend({ epoch: 'fixture-epoch-2', now: () => Date.parse('2026-12-01T17:31:00Z'), timeZone: 'America/New_York' });
-  const replies = handleClientMessage(restarted, { type: 'hello', apiVersion: 1, resume: { epoch: 'fixture-epoch-1', seq: oldSeq } });
+  const before = h.store.state!;
+  h.store.receive({ type: 'events', events: [{ epoch: 'fixture-epoch-2', seq: 1, at: before.generatedAt, event: { type: 'worker.left', workerId: 'fx-chief' } }] });
+  assert.equal(h.store.status, 'resyncing');
+  assert.equal(h.store.state!.workers.some((w) => w.id === 'fx-chief'), true, 'the foreign event was not applied');
+  const hello = h.outbox.shift()!;
+  const replies = handleClientMessage(restarted, hello);
   assert.equal(replies[0].type, 'snapshot');
-
-  // Trimmed log: a small log limit drops early events.
-  const small = new FakeBackend({ epoch: 'e', now: () => 0, timeZone: 'UTC', logLimit: 2 });
-  small.reportUsage('claude', { observedAt: '1970-01-01T00:00:00.000Z', source: { kind: 'fixture', label: 'x' }, weekly: { usedPct: 1, resetsAt: null } });
-  small.reportUsage('claude', { observedAt: '1970-01-01T00:00:00.000Z', source: { kind: 'fixture', label: 'x' }, weekly: { usedPct: 2, resetsAt: null } });
-  small.reportUsage('claude', { observedAt: '1970-01-01T00:00:00.000Z', source: { kind: 'fixture', label: 'x' }, weekly: { usedPct: 3, resetsAt: null } });
-  assert.equal(small.eventsSince('e', 0), null, 'event 1 was trimmed, so a snapshot is required');
-  assert.equal(small.eventsSince('e', 1)?.length, 2);
-  assert.equal(small.eventsSince('e', 99), null, 'a position ahead of the server is not trusted');
-  assert.equal(handleClientMessage(small, { type: 'hello', apiVersion: 1, resume: { epoch: 'e', seq: 0 } })[0].type, 'snapshot');
-
-  // The client side: events from another epoch trigger a resync instead of being applied.
-  const before = store.state!;
-  store.receive({ type: 'events', events: [{ epoch: 'other', seq: before.seq + 1, at: before.generatedAt, event: { type: 'worker.left', workerId: 'fx-chief' } }] });
-  assert.equal(store.state!.workers.some((w) => w.id === 'fx-chief'), true);
+  for (const r of replies) h.store.receive(r);
+  assert.equal(h.store.status, 'live');
+  assert.equal(h.store.state!.epoch, 'fixture-epoch-2');
+  assert.deepEqual(h.store.state, restarted.snapshot());
 });
 
-test('applyEvent refuses out-of-order or foreign events, so no caller can fold them by accident', () => {
-  const b = createFixtureBackend();
-  const snap = b.snapshot();
+test('a trimmed log or a position ahead of the server gets a snapshot', () => {
+  const small = new FakeBackend({ epoch: 'e', now: () => 0, timeZone: 'UTC', logLimit: 2 });
+  const src = { kind: 'fixture' as const, label: 'x' };
+  for (const pct of [1, 2, 3]) small.reportUsage('claude', { observedAt: '1970-01-01T00:00:00.000Z', source: src, weekly: { usedPct: pct, resetsAt: null } });
+  assert.equal(small.eventsSince('e', 0), null, 'event 1 was trimmed');
+  assert.equal(small.eventsSince('e', 1)?.length, 2);
+  assert.equal(small.eventsSince('e', 99), null);
+  assert.equal(handleClientMessage(small, { type: 'hello', id: 'h', apiVersion: 1, resume: { epoch: 'e', seq: 0 } })[0].type, 'snapshot');
+});
+
+test('applyEvent refuses out-of-order or foreign events', () => {
+  const snap = createFixtureBackend().snapshot();
   const ev = { type: 'worker.left' as const, workerId: 'fx-chief' };
   assert.throws(() => applyEvent(snap, { epoch: snap.epoch, seq: snap.seq + 2, at: snap.generatedAt, event: ev }), /does not follow/);
   assert.throws(() => applyEvent(snap, { epoch: 'x', seq: snap.seq + 1, at: snap.generatedAt, event: ev }), /epoch/);
   const next = applyEvent(snap, { epoch: snap.epoch, seq: snap.seq + 1, at: snap.generatedAt, event: ev });
   assert.equal(snap.workers.length - 1, next.workers.length);
-  assert.notEqual(snap, next, 'the input snapshot is not mutated');
 });
 
 test('the protocol handler rejects malformed messages, unknown versions and bad commands', () => {
   const b = createFixtureBackend();
   assert.equal(handleClientMessage(b, 'hello')[0].type, 'error');
-  assert.equal(handleClientMessage(b, { type: 'hello', apiVersion: 2, resume: null })[0].type, 'error');
-  assert.equal(handleClientMessage(b, { type: 'hello', apiVersion: 1, resume: { epoch: 'x', seq: -1 } })[0].type, 'error');
+  assert.equal(handleClientMessage(b, { type: 'hello', apiVersion: 1, resume: null })[0].type, 'error', 'hello needs an id');
+  assert.equal(handleClientMessage(b, { type: 'hello', id: 'h', apiVersion: 2, resume: null })[0].type, 'error');
+  assert.equal(handleClientMessage(b, { type: 'hello', id: 'h', apiVersion: 1, resume: { epoch: 'x', seq: -1 } })[0].type, 'error');
   assert.equal(handleClientMessage(b, { type: 'command', id: 'c1', command: { type: 'worker.merge', workerId: 'fx-chief' } })[0].type, 'error');
   assert.equal(handleClientMessage(b, { type: 'command', id: 'c1', command: { type: 'worker.talk', workerId: 'fx-chief', text: '   ' } })[0].type, 'error');
   const ok = handleClientMessage(b, { type: 'command', id: 'c2', command: { type: 'worker.pause', workerId: 'fx-chief', extra: 'dropped' } });
