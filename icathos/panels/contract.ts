@@ -1,149 +1,71 @@
-// TEMPORARY SHIM of the Backend desk's API contract (icathos/api/, PR #21).
+// TEMPORARY: mirrors icathos/api (#21), delete when #21 merges.
 //
-// The panels must import the contract's types, never redefine them. PR #21 is not merged yet, so
-// `icathos/api/` does not exist on main and cannot be imported. Until it lands, this file carries
-// the SAME shapes, copied without change from PR #21's head 7f91640585863d4602e312fb9119ac0f81740dff
-// (api/model.ts, and `describeWindow` from api/usage.ts). It is UNAPPROVED material.
-//
-// When #21 merges, this file is replaced by re-exports, and nothing else in the panels changes:
-//
-//   export * from '../api/model.js';
-//   export { describeWindow, type WindowReadout, type WindowStatus } from '../api/usage.js';
-//   export type { SyncStatus } from '../api/client.js';
-//
-// Never add a field here that the contract lacks. A contract need goes to the Claude Chief, who
-// passes it to the Backend desk (see panels/README.md, "Contract needs").
+// The panels consume icathos/api/ and never redefine it. #21 isn't merged, so icathos/api/ doesn't
+// exist on main yet. Until it does, this file declares ONLY the fields the panels read, with the same
+// names and types as #21 (head 7f91640585863d4602e312fb9119ac0f81740dff, unapproved). It has no logic.
+// When #21 merges: delete this file and import these types from icathos/api/ (model.js, client.js)
+// instead. Never add a field the contract lacks; contract needs go to the Claude Chief.
 
-export const API_VERSION = 1 as const;
-
-export type Iso = string;
 export type WorkerId = string;
 export type TaskId = string;
 export type DistrictId = string;
 export type Provider = 'claude' | 'codex';
-
 export type WorkerState = 'starting' | 'working' | 'needs-you' | 'done' | 'idle' | 'paused' | 'unknown';
-
-export type FactSource = 'hook' | 'command' | 'office' | 'provider' | 'fixture';
-
 export type BlockerKind = 'needs-owner' | 'waiting-on-worker' | 'environment' | 'checks' | 'other';
+export type TaskColumn = 'todo' | 'in-progress' | 'in-review' | 'ready-to-merge' | 'done';
 
 export interface Blocker {
-  kind: BlockerKind;
-  text: string;
-  since: Iso;
-  waitingOn: WorkerId | null;
+  readonly kind: BlockerKind;
+  readonly text: string;
 }
 
 export interface Worker {
-  id: WorkerId;
-  name: string;
-  role: string;
-  provider: Provider;
-  district: DistrictId | null;
-  taskId: TaskId | null;
-  state: WorkerState;
-  stateSince: Iso;
-  stateSource: FactSource;
-  blocker: Blocker | null;
-  lastMessage: string | null;
-  hiredAt: Iso;
+  readonly id: WorkerId;
+  readonly district: DistrictId | null;
+  readonly taskId: TaskId | null;
+  readonly state: WorkerState;
+  readonly blocker: Blocker | null;
 }
-
-export type TaskColumn = 'todo' | 'in-progress' | 'in-review' | 'ready-to-merge' | 'done';
-
-export interface Progress {
-  done: number;
-  planned: number;
-  label: string | null;
-}
-
-export type ChecksState = 'passing' | 'failing' | 'pending' | 'none' | 'unknown';
 
 export interface Task {
-  id: TaskId;
-  title: string;
-  district: DistrictId | null;
-  column: TaskColumn;
-  ownerWorkerId: WorkerId | null;
-  progress: Progress | null;
-  pr: { repo: string; number: number } | null;
-  checks: ChecksState;
-  blockers: Blocker[];
-  updatedAt: Iso;
-}
-
-export type UsageSourceKind = 'provider' | 'fixture' | 'none';
-
-export interface UsageSource {
-  kind: UsageSourceKind;
-  label: string;
+  readonly id: TaskId;
+  readonly title: string;
+  readonly district: DistrictId | null;
+  readonly column: TaskColumn;
+  readonly ownerWorkerId: WorkerId | null;
+  readonly blockers: readonly Blocker[];
 }
 
 export interface UsageWindow {
-  usedPct: number | null;
-  resetsAt: Iso | null;
-  observedAt: Iso | null;
-  source: UsageSource;
+  readonly usedPct: number | null;
+  readonly resetsAt: string | null;
+  readonly observedAt: string | null;
+  readonly source: { readonly label: string };
 }
 
 export interface TodayShare {
-  usedPctOfWeekly: number | null;
-  dayStart: Iso;
-  timeZone: string;
-  baselineObservedAt: Iso | null;
-  partial: boolean;
-  resetCrossed: boolean;
-  unknownReason: string | null;
+  readonly usedPctOfWeekly: number | null;
+  readonly dayStart: string;
+  readonly timeZone: string;
+  readonly partial: boolean;
+  readonly resetCrossed: boolean;
+  readonly unknownReason: string | null;
 }
 
 export interface ProviderUsage {
-  provider: Provider;
-  session: UsageWindow;
-  weekly: UsageWindow;
-  today: TodayShare;
-  staleAfterMs: number;
-}
-
-export interface DataOrigin {
-  kind: 'fixture' | 'live';
-  label: string;
+  readonly provider: Provider;
+  readonly session: UsageWindow;
+  readonly weekly: UsageWindow;
+  readonly today: TodayShare;
+  readonly staleAfterMs: number;
 }
 
 export interface Snapshot {
-  apiVersion: typeof API_VERSION;
-  epoch: string;
-  seq: number;
-  generatedAt: Iso;
-  origin: DataOrigin;
-  workers: Worker[];
-  tasks: Task[];
-  usage: ProviderUsage[];
+  readonly origin: { readonly kind: 'fixture' | 'live'; readonly label: string };
+  readonly workers: readonly Worker[];
+  readonly tasks: readonly Task[];
+  readonly usage: readonly ProviderUsage[];
 }
 
-/** From api/client.ts. */
+/** api/client.ts */
 export type SyncStatus = 'connecting' | 'live' | 'resyncing';
-
-// ── From api/usage.ts (unchanged) ────────────────────────────────────────────
-
-export type WindowStatus = 'fresh' | 'stale' | 'reset' | 'unknown';
-
-export interface WindowReadout {
-  status: WindowStatus;
-  usedPct: number | null;
-  ageMs: number | null;
-  resetsAt: Iso | null;
-}
-
-export function describeWindow(w: UsageWindow, nowMs: number, staleAfterMs: number): WindowReadout {
-  const observed = w.observedAt ? Date.parse(w.observedAt) : NaN;
-  if (w.usedPct === null || !Number.isFinite(observed)) {
-    return { status: 'unknown', usedPct: null, ageMs: null, resetsAt: w.resetsAt };
-  }
-  const ageMs = Math.max(0, nowMs - observed);
-  const resets = w.resetsAt ? Date.parse(w.resetsAt) : NaN;
-  if (Number.isFinite(resets) && resets <= nowMs) {
-    return { status: 'reset', usedPct: null, ageMs, resetsAt: w.resetsAt };
-  }
-  return { status: ageMs > staleAfterMs ? 'stale' : 'fresh', usedPct: w.usedPct, ageMs, resetsAt: w.resetsAt };
-}

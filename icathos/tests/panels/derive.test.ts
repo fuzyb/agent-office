@@ -46,7 +46,7 @@ test("the fixture's Approvals count is 1: the Codex Chief's package OK, counted 
 
 test('ready-to-merge tasks count, and a needs-owner worker without a listed task counts too', () => {
   const t: Task = { ...FIXTURE_SNAPSHOT.tasks[0], id: 'fx-ready', column: 'ready-to-merge', blockers: [] };
-  const w: Worker = { ...FIXTURE_SNAPSHOT.workers[0], id: 'fx-asks', taskId: null, blocker: { kind: 'needs-owner', text: 'Pick option A or B', since: FIXTURE_SNAPSHOT.generatedAt, waitingOn: null } };
+  const w: Worker = { ...FIXTURE_SNAPSHOT.workers[0], id: 'fx-asks', taskId: null, blocker: { kind: 'needs-owner', text: 'Pick option A or B' } };
   const items = approvalItems(snap({ tasks: [...FIXTURE_SNAPSHOT.tasks, t], workers: [...FIXTURE_SNAPSHOT.workers, w] }));
   assert.deepEqual(items.map((i) => [i.kind, i.title]), [
     ['decision', 'Package approval'],

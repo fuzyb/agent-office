@@ -19,7 +19,7 @@ function usage(p: Partial<ProviderUsage> = {}): ProviderUsage {
     provider: 'claude',
     session: win({}),
     weekly: win({}),
-    today: { usedPctOfWeekly: null, dayStart: iso(FIXTURE_NOW - 12 * 3600_000), timeZone: TZ, baselineObservedAt: null, partial: false, resetCrossed: false, unknownReason: 'No weekly reading has been reported.' },
+    today: { usedPctOfWeekly: null, dayStart: iso(FIXTURE_NOW - 12 * 3600_000), timeZone: TZ, partial: false, resetCrossed: false, unknownReason: 'No weekly reading has been reported.' },
     staleAfterMs: 600_000,
     ...p,
   };
@@ -64,7 +64,7 @@ test('the 80% warning line', () => {
 });
 
 test("today's share: a partial reading is a lower bound; a reset during the day is said", () => {
-  const today = { usedPctOfWeekly: 3, dayStart: iso(FIXTURE_NOW - 12 * 3600_000), timeZone: TZ, baselineObservedAt: iso(FIXTURE_NOW), partial: true, resetCrossed: true, unknownReason: null };
+  const today = { usedPctOfWeekly: 3, dayStart: iso(FIXTURE_NOW - 12 * 3600_000), timeZone: TZ, partial: true, resetCrossed: true, unknownReason: null };
   const weekly = win({ usedPct: 20, observedAt: iso(FIXTURE_NOW - 60_000) });
   const v = providerView('claude', usage({ today, weekly }), FIXTURE_NOW, TZ);
   assert.equal(v.today.value, '≥ 3%');
