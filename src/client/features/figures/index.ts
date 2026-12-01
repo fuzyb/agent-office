@@ -9,6 +9,7 @@
  */
 import * as THREE from 'three';
 import type { Ctx } from '../../core/context';
+import { WIDE_VIEW, viewHalfHeight } from '../../core/viewscale';
 import type { Parts } from '../../core/parts';
 import type { Person } from '../../world/character';
 import { toon } from '../../world/toon';
@@ -16,7 +17,7 @@ import { toon } from '../../world/toon';
 /** Further than this from where you're looking (meters), someone is a stand-in (in a view not your own). */
 export const FIGURE_NEAR = 14;
 /** A view this wide or wider (half its height, meters) shows nobody in full: there's no detail to see. */
-export const FIGURE_WIDE = 20;
+export const FIGURE_WIDE = WIDE_VIEW;
 /** The most stand-ins at once. */
 const MAX = 64;
 
@@ -81,7 +82,7 @@ export function installFigures(ctx: Ctx, parts: Pick<Parts, 'me' | 'peers' | 'wo
   ctx.ticks.add('hud', () => {
     const eye = ctx.view.camera(ctx.camera);
     const other = eye !== ctx.camera;
-    const half = other && (eye as THREE.OrthographicCamera).isOrthographicCamera ? (eye as THREE.OrthographicCamera).top / (eye as THREE.OrthographicCamera).zoom : 0;
+    const half = viewHalfHeight(ctx);
     const focus = ctx.view.focus(ctx.camera.position);
     const now = new Set<Person>();
     let n = 0;

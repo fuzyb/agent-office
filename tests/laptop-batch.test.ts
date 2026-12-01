@@ -83,9 +83,11 @@ test('a laptop hidden, taken off its desk or put away isn’t drawn', () => {
   assert.ok(Math.abs(where(base, 0).x - 3) < 1e-6);
 });
 
-test('the workers’ views draw laptops through one batch, and name tags only near where you look or waiting on you', () => {
+test('the workers’ views draw laptops through one batch, and name tags only near where you look (not in a wide view) or waiting on you', () => {
   const views = readFileSync(path.join(import.meta.dirname, '../src/client/features/workers/views.ts'), 'utf8');
   assert.ok(views.includes("new Laptop(world.device, world.device === 'laptop' ? laptopBatch : undefined)"));
   assert.ok(views.includes('laptopBatch.sync();'));
-  assert.ok(views.includes("v.status === 'needs_input' || Math.hypot(workerPos.x - camPos.x, workerPos.z - camPos.z) < LABEL_NEAR"));
+  assert.ok(views.includes('const wide = wideView(ctx);'));
+  assert.ok(views.includes('const labelCut = wide ? 0 : nearCut(labelDistances, LABEL_NEAR, LABEL_MAX, labelScratch);'));
+  assert.ok(views.includes("v.status === 'needs_input' || Math.hypot(workerPos.x - camPos.x, workerPos.z - camPos.z) < labelCut"));
 });

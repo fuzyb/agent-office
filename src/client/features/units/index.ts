@@ -23,6 +23,8 @@ import { toonUnique } from '../../world/toon';
 import { nextLook, parseLook, type Look } from './look';
 import { poseFor } from './pose';
 import { Unit } from './unit';
+import { nearCut, wideView } from '../../core/viewscale';
+import { icathosLiteNow } from '../../world/icathos/motion';
 
 const LOOK_KEY = 'agent-office.worker-look';
 const SAY: Record<Look, string> = { classic: 'Workers: the classic look', units: 'Workers: Icathos units', lite: 'Workers: Icathos units, lite' };
@@ -33,10 +35,13 @@ const LITE_EVERY = 0.12;
 /** The most units with a glow at once. */
 const MAX_GLOWS = 96;
 /**
- * How near where you're looking (meters: see ctx.view's focus) a unit casts a shadow. Each shadow is a
- * draw call of its own; far off (a whole floor in the commander view) they're too small to see.
+ * How near where you're looking (meters: see ctx.view's focus) a unit casts a shadow, in a view that isn't
+ * wide (core/viewscale.ts: in a wide one, none do). Each shadow is a draw call of its own; far off, or a
+ * whole floor in the commander view, they're too small to see.
  */
 export const SHADOW_NEAR = 12;
+/** The most units casting a shadow at once: the nearest (see SHADOW_NEAR), however close the desks are packed. */
+export const SHADOW_MAX = 6;
 
 function loadLook(): Look {
   try {
@@ -106,6 +111,20 @@ export function installUnits(ctx: Ctx, parts: Pick<Parts, 'views' | 'worlds'>) {
   const m4 = new THREE.Matrix4();
   const color = new THREE.Color();
   const live = new Set<Worker>();
+  /** This frame's units, and how far each is from where you're looking: for which cast shadows. */
+  const shaded: Unit[] = [];
+  const shadedAt: number[] = [];
+  const shadowScratch: number[] = [];
+
+  /**
+   * Shadows from the nearest units to where you're looking (SHADOW_NEAR, at most SHADOW_MAX); none in a wide
+   * view, in units lite, or with Icathos lite on (where nothing on the map casts one).
+   */
+  function shade(wide: boolean) {
+    const any = look === 'units' && !wide && !icathosLiteNow();
+    const cut = any ? nearCut(shadedAt, SHADOW_NEAR, SHADOW_MAX, shadowScratch) : 0;
+    for (let i = 0; i < shaded.length; i++) shaded[i].shadows = shadedAt[i] < cut;
+  }
 
   /** Whether `o` is still in the scene: a worker sent home stays, walking out, after it's off the floor's list. */
   const inScene = (o: THREE.Object3D) => {
@@ -117,7 +136,7 @@ export function installUnits(ctx: Ctx, parts: Pick<Parts, 'views' | 'worlds'>) {
    * Shows `w` as a unit this frame (or as itself, when it's off or acting out what a unit doesn't), posed
    * standing (at a kiosk, packing up to go) or sitting, and its glow as glow `n`: how many glows that makes.
    */
-  function show(w: Worker, standing: boolean, f: { dt: number; t: number; on: boolean; motion: 'full' | 'reduced' | 'lite'; focus: THREE.Vector3 }, n: number): number {
+  function show(w: Worker, standing: boolean, f: { dt: number; t: number; on: boolean; motion: 'full' | 'reduced' | 'lite'; focus: THREE.Vector3; wide: boolean }, n: number): number {
     let entry = units.get(w);
     // In a cell or up on its desk dancing, the classic worker acts it out.
     if (!f.on || w.jailed || w.dancing) {
@@ -139,11 +158,11 @@ export function installUnits(ctx: Ctx, parts: Pick<Parts, 'views' | 'worlds'>) {
     const { unit } = entry;
     w.body.visible = false;
     unit.scene.visible = true;
-    // A shadow near where you're looking (not in lite: see SHADOW_NEAR).
+    // Whether it casts a shadow is settled once every unit is placed (see shade).
     w.root.getWorldPosition(at);
-    unit.shadows = look === 'units' && Math.hypot(at.x - f.focus.x, at.z - f.focus.z) < SHADOW_NEAR;
+    shaded.push(unit);
+    shadedAt.push(Math.hypot(at.x - f.focus.x, at.z - f.focus.z));
     const walking = w.walking;
-    w.root.getWorldPosition(at);
     // Lite: a unit that isn't walking is posed a few times a second, not every frame.
     if (f.motion !== 'lite' || walking || f.t - entry.lastT >= LITE_EVERY || entry.lastT < 0) {
       const dt = entry.lastT < 0 ? f.dt : Math.min(0.25, Math.max(f.dt, f.t - entry.lastT));
@@ -165,9 +184,11 @@ export function installUnits(ctx: Ctx, parts: Pick<Parts, 'views' | 'worlds'>) {
 
   // After the workers have moved (see installWorkerViews), each unit is posed where its worker is.
   ctx.ticks.add('others', ({ dt, t }) => {
-    const f = { dt, t, on: look !== 'classic' && ready && !!material, motion: (look === 'lite' ? 'lite' : ctx.reduceMotion.matches ? 'reduced' : 'full') as 'full' | 'reduced' | 'lite', focus: ctx.view.focus(ctx.camera.position) };
+    const f = { dt, t, on: look !== 'classic' && ready && !!material, motion: (look === 'lite' ? 'lite' : ctx.reduceMotion.matches ? 'reduced' : 'full') as 'full' | 'reduced' | 'lite', focus: ctx.view.focus(ctx.camera.position), wide: wideView(ctx) };
     let n = 0;
     live.clear();
+    shaded.length = 0;
+    shadedAt.length = 0;
     for (const v of parts.views.workerViews.values()) {
       live.add(v.model);
       n = show(v.model, !!parts.worlds.plan().byId.get(v.deskId)?.station || !!v.model.leaving, f, n);
@@ -186,6 +207,7 @@ export function installUnits(ctx: Ctx, parts: Pick<Parts, 'views' | 'worlds'>) {
         units.delete(w);
       }
     }
+    shade(f.wide);
     glows.count = n;
     glows.instanceMatrix.needsUpdate = true;
     if (glows.instanceColor) glows.instanceColor.needsUpdate = true;
