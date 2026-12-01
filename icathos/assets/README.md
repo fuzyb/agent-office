@@ -32,9 +32,9 @@ scene.add(p, createTileField(mockupIslandCells()));
 | Factory | What | Triangles | Draws |
 | --- | --- | --- | --- |
 | `createRockTile('stone' \| 'stoneAlt')` | island tile: a block and a chamfered cut-stone slab, dark seams | 20 | 2 |
-| `createRockTile('moss')` | the mockup's moss tile: a ragged moss cap and tufts | 75 | 3 |
+| `createRockTile('moss')` | the mockup's moss tile: a ragged moss cap and tufts | 78 | 3 |
 | `createRockTile('cracked')` | a split slab, one half sunk | 33 | 2 |
-| `createTileField(cells)` | any set of tiles, instanced; no variant given means the mockup's pattern | 20 to 75 a tile | ≤ 8 |
+| `createTileField(cells)` | any set of tiles, instanced; no variant given means the mockup's pattern | 20 to 78 a tile | ≤ 8 |
 | `createRockChunk({ radius, depth })` | floating rock: flat top, jagged strata to a point (the island's underside, drifting shards) | 110 | 4 |
 | `createPillar({ height })` | carved pillar: stepped plinth, chamfered shaft, bands, capital, a cyan rune, moss | 231 | 5 |
 | `createPillar({ broken: true })` | snapped pillar: a jagged slanted break, fallen pieces, a violet rune | 194 | 5 |
