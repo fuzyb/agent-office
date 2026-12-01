@@ -6,7 +6,7 @@
  */
 import './ui.css';
 import { h } from '../../ui/dom';
-import { STATE, totals, type Island } from './layout';
+import { STATE, clearOf, totals, type Box, type Island } from './layout';
 
 /** How a floor's workers read, briefly: "3 workers · 1 needs you", "cloning 40%", "nobody here". */
 export function line(isl: Pick<Island, 'floor' | 'state'>): string {
@@ -81,9 +81,17 @@ export class ArchipelagoUi {
 
   /** Puts each label over its island: `at(i)` is where island i's label goes on screen (pixels), or null off it. */
   place(at: (i: number) => { x: number; y: number } | null) {
+    // What a label mustn't slide under: the floors panel, and the hint bar while it's showing.
+    const over: Box[] = [this.panel.getBoundingClientRect()];
+    const hint = document.getElementById('hint');
+    if (hint && !hint.classList.contains('hidden')) over.push(hint.getBoundingClientRect());
     this.labels.forEach((el, i) => {
       const p = at(i);
-      el.style.display = p ? '' : 'none';
+      // Centred over its spot and standing on it (as the transform below puts it).
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      const shown = !!p && clearOf({ left: p.x - w / 2, right: p.x + w / 2, top: p.y - h, bottom: p.y }, over);
+      el.style.visibility = shown ? '' : 'hidden';
       if (p) el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, -100%)`;
     });
   }
