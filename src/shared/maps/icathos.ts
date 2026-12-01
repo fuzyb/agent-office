@@ -24,6 +24,12 @@ const COMMAND: Rect = [-14, 14, -28, -3];
 const WEST: Rect = [-22, -2, 4, 27];
 const EAST: Rect = [2, 22, 4, 27];
 const ISLANDS = [COMMAND, WEST, EAST];
+/**
+ * How each island is turned. Its model (island.glb) has ruined walls along two edges, -x and -z as it
+ * comes: turned, they stand on each island's outer sides, off the walkways and clear of the walkable
+ * ground (the Command isle's north and west, the West isle's west and south, the East isle's east and south).
+ */
+const ISLAND_TURNS = [0, Math.PI / 2, Math.PI];
 /** The walkways overlap each island a little, so there's no seam to trip on. */
 const BRIDGES: Rect[] = [
   [-9.5, -6.5, -3.5, 4.5],
@@ -65,7 +71,7 @@ const BOARDS_Z = [-21, -15];
 const LECTERN_X = 10.4;
 
 const props: PropConfig[] = [
-  ...ISLANDS.map((r) => ({ kind: 'island', ...mid(r) })),
+  ...ISLANDS.map((r, i) => ({ kind: 'island', ...mid(r), rotY: ISLAND_TURNS[i] })),
   ...BRIDGES.map((r) => ({ kind: 'bridge', ...mid(r) })),
   ...voidsAround(BOUNDS, [...ISLANDS, ...BRIDGES]).map((r) => ({ kind: 'void', ...mid(r) })),
   // The arch workers come in by, at the back of the Command isle, facing in over it.
@@ -82,7 +88,7 @@ export const ICATHOS: MapConfig = {
   name: 'Icathos',
   icon: '🏝️',
   description:
-    'Floating islands of ancient ruins in deep space. Workers arrive through the ruin arch on the Command isle, where the obelisk beacon stands and the boards are, and cross the walkways to their desks on the West and East isles. (Blockout: grey placeholder shapes until the models arrive.)',
+    'Floating islands of ancient ruins in deep space. Workers arrive through the ruin arch on the Command isle, where the obelisk beacon stands and the boards are, and cross the walkways to their desks on the West and East isles. (Sandstone and rune-teal models by Higgsfield, for Sky.)',
   style: 'icathos',
   hall: { width: W, length: L, height: H },
   // Far enough in from the arch that the camera behind you is clear of it.
@@ -92,12 +98,11 @@ export const ICATHOS: MapConfig = {
   herald: { x: 3.6, z: -23, rotY: -0.5, name: 'Keeper of the Arch', says: 'Speak to me to summon a new worker', ask: 'What should they work on?', button: 'Summon them' },
   // In front of the obelisk, facing it.
   lineup: { x: 0, z: -13.6, rotY: Math.PI, step: [0, 1.3], count: 5 },
-  tables: [
-    { name: 'West isle, row 1', x: -16, z: 16, length: 8, seats: 4 },
-    { name: 'West isle, row 2', x: -8, z: 16, length: 8, seats: 4 },
-    { name: 'East isle, row 1', x: 8, z: 16, length: 8, seats: 4 },
-    { name: 'East isle, row 2', x: 16, z: 16, length: 8, seats: 4 },
-  ],
+  // Rows of desks, one side each (a desk's plinth is as deep as a two-sided table), the workers facing
+  // their isle's outer walls. Listed West, East, West…, so the first workers fill both isles.
+  tables: [0, 1, 2, 3].flatMap((row) =>
+    [-1, 1].map((side) => ({ name: `${side < 0 ? 'West' : 'East'} isle, row ${row + 1}`, x: side * (7 + row * 4), z: 16, length: 8, width: 2, seats: 4, sides: 'inner' as const })),
+  ),
   stations: {
     issues: { x: -LECTERN_X, z: BOARDS_Z[0], rotY: -Math.PI / 2 },
     queue: { x: -LECTERN_X, z: BOARDS_Z[1], rotY: -Math.PI / 2 },
@@ -113,8 +118,9 @@ export const ICATHOS: MapConfig = {
   },
   props,
   agents: { outfit: 'none', ageMinutes: 0 },
-  // Greys for the blockout; the plan's sandstone, cyan and navy come with the models (I3).
-  palette: { stone: '#9a9a9f', floor: '#7d7d84', trim: '#5c5c63', glow: '#2fd3e8', deck: '#1c1b29' },
+  // The plan's sandstone, cyan glow and navy space, for what's built in code (the obelisk, the walkways,
+  // boards and lecterns), to sit with the models' own textures.
+  palette: { stone: '#d8c39a', floor: '#a88a5e', trim: '#6e5a3e', glow: '#2fd3e8', deck: '#1c1b29' },
   dungeon: null,
   airlock: null,
   sendHome: null,

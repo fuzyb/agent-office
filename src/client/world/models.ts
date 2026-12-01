@@ -8,6 +8,10 @@ import dogPugUrl from '../models/dog-pug.glb?url';
 import dogPupUrl from '../models/dog-pup.glb?url';
 import dogPomeranianUrl from '../models/dog-pomeranian.glb?url';
 import dogShibaUrl from '../models/dog-shiba.glb?url';
+import icathosArchUrl from '../models/icathos/arch.glb?url';
+import icathosDeskUrl from '../models/icathos/desk.glb?url';
+import icathosIslandUrl from '../models/icathos/island.glb?url';
+import icathosPylonUrl from '../models/icathos/pylon.glb?url';
 import kitchenUrl from '../models/kitchen.glb?url';
 import loungeUrl from '../models/lounge.glb?url';
 import plantsUrl from '../models/plants.glb?url';
@@ -29,6 +33,11 @@ const MODELS = {
   kitchen: { url: kitchenUrl, preload: true },
   lounge: { url: loungeUrl, preload: true },
   plants: { url: plantsUrl, preload: true },
+  // Icathos's (world/icathos/assets.ts): loaded only on that map, its code-built shapes standing in meanwhile.
+  'icathos-island': { url: icathosIslandUrl, preload: false },
+  'icathos-desk': { url: icathosDeskUrl, preload: false },
+  'icathos-arch': { url: icathosArchUrl, preload: false },
+  'icathos-pylon': { url: icathosPylonUrl, preload: false },
   // Not made here: Sky's rigged worker from Meshy, fitted to the budgets (see models/icathos/README.md).
   'icathos-worker': { url: icathosWorkerUrl, preload: false },
 } satisfies Record<string, { url: string; preload: boolean }>;
