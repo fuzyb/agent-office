@@ -8,13 +8,21 @@
 // The overlay is `position: absolute; inset: 0` above the canvas and lets pointer events through
 // everywhere except on the panels themselves, so the map stays clickable between them.
 // Every number and state it shows comes from the snapshot it was given; nothing is invented.
+//
+// Layout (the mockup's command map): the top bar; the rundown and districts on the left; the unit
+// card on the right; the chat bar and team channel along the bottom.
+import { createChatBar } from './chatbar.js';
 import type { SyncStatus } from '../api/client.js';
 import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
 import type { WorkerId } from '../api/model.js';
+import type { Command, CommandResult } from '../api/protocol.js';
 import { districtViews } from './derive.js';
 import { h, setText } from './dom.js';
-import { shownSync } from './sync-view.js';
+import { createSyncGuard } from './sync-view.js';
+import { createLeftColumn } from './sidepanels.js';
+import { chiefOf, districtRows, unitView } from './side-view.js';
 import { createTopBar } from './topbar.js';
+import { createUnitCard } from './unitcard.js';
 import { usageViews } from './usage-view.js';
 
 export interface PanelsOptions {
@@ -30,6 +38,11 @@ export interface PanelsOptions {
   onDistrict?(id: string): void;
   /** Turn transitions off (the system setting already does; this is for ?motion=reduced). */
   reducedMotion?: boolean;
+  /**
+   * Sends a unit-card or chat command (Talk, Send home) and resolves with the contract's result.
+   * Without it, the panels have no command channel and those buttons say so.
+   */
+  onCommand?(command: Command): Promise<CommandResult>;
 }
 
 export interface Panels {
@@ -57,6 +70,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
   let status: SyncStatus = 'connecting';
   let selected: WorkerId | null = null;
   let district: string | null = null;
+  const guard = createSyncGuard();
 
   const topbar = createTopBar({
     onDistrict(id) {
@@ -69,15 +83,21 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
     updateUnavailable: UPDATE_UNAVAILABLE,
   });
 
+  const send = opts.onCommand ? (c: Command) => opts.onCommand!(c) : undefined;
+  const left = createLeftColumn();
+  const chat = createChatBar(send);
+  const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit') });
+
   const origin = h('div', { class: 'icp-origin', role: 'note', hidden: true });
-  const root = h('div', { class: 'icp-overlay', 'data-icathos-panels': '' }, topbar.el, origin);
+  const root = h('div', { class: 'icp-overlay', 'data-icathos-panels': '' }, topbar.el, origin, left.el, card.el, chat.el);
   root.classList.toggle('icp-reduced', Boolean(opts.reducedMotion));
   host.append(root);
 
   function render(): void {
     const t = now();
-    // Never "live" unless the store says exactly live and there is a snapshot (sync-view.ts).
-    const shown = shownSync(state, status);
+    // Never "live" unless the store says exactly live, there is a snapshot, and it doesn't go backwards
+    // within its epoch (sync-view.ts).
+    const shown = guard.shown(state, status);
     const districts = state ? districtViews(state) : [];
     if (!districts.some((d) => d.id === district)) district = districts[0]?.id ?? null;
     topbar.update({
@@ -85,6 +105,16 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       districts,
       selectedDistrict: district,
       usage: state ? usageViews(state.usage, t, tz) : null,
+    });
+    // The rundown, the team channel and the Approvals count are "not in the feed yet" (feed-labels.ts).
+    left.update(state !== null, state ? districtRows(state) : []);
+    const unit = state ? unitView(state, selected, t, tz) : null;
+    card.update(unit);
+    const chief = state ? chiefOf(state) : null;
+    chat.update({
+      chief: chief ? { id: chief.id, name: chief.name } : null,
+      unit: unit ? { id: unit.id, name: unit.name } : null,
+      ready: state !== null,
     });
     // Fixture data must say so on screen (api/README.md).
     const fixture = state?.origin.kind === 'fixture';
