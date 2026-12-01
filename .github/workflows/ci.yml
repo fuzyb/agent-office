@@ -16,6 +16,7 @@ on:
       - 'vite.config.ts'
       - 'install.sh'
       - '.github/workflows/ci.yml'
+      - 'icathos/**'
   push:
     branches: [main]
   workflow_dispatch:
