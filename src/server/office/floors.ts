@@ -81,7 +81,7 @@ export async function openFloors(ctx: Ctx, hookPort: number): Promise<FloorsOpen
     ledger: ctx.ledger,
     capacity: ctx.machine,
     prompts: ctx.prompts,
-    emit: ctx.toFloor,
+    emit: (floor, msg, droppable) => (ctx.toFloor(floor, msg, droppable), ctx.observer.see(floor.id, msg)),
     toast: ctx.toastFloor,
     termData: (workerId, data, viewers) => {
       const json = JSON.stringify({ t: 'term.data', workerId, data } satisfies ServerMsg);

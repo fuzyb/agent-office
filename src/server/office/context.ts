@@ -15,6 +15,8 @@ import type { CodeStack } from '../codestack.js';
 import type { ImageProxy } from '../decor.js';
 import type { Ledger } from '../usage.js';
 import type { PlanLimitsReader } from '../limits.js';
+import type { CodexLimitsReader } from '../codex-limits.js';
+import type { Observer } from '../observer.js';
 import type { Webhook } from '../webhook.js';
 import type { Machine } from '../machine.js';
 import type { Building, FloorDef } from '../building.js';
@@ -72,6 +74,10 @@ export interface BuildingServices {
   machine: Machine;
   /** Whose plan `c` sees: their own, on an account with its own Claude sign-in; else the office's. */
   limitsOf(c: Client): PlanLimitsReader;
+  /** The read-only feed Icathos reads (observer.ts, GET /api/observer). */
+  observer: Observer;
+  /** The office's Codex plan limits, read only while Icathos is watching (codex-limits.ts). */
+  codexLimits: CodexLimitsReader;
   /** Queues everywhere may be waiting for room under the worker limit: let them look again. */
   pumpQueues(except?: Floor): void;
 }
