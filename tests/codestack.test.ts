@@ -146,6 +146,16 @@ test("a floor that isn't a git repository says why, and the others still count",
   }
 });
 
+test('the card steps down under the "needs you" banner while it is up, as the toasts do', () => {
+  const css = (f: string) => readFileSync(path.join(import.meta.dirname, '../src/client/features', f), 'utf8');
+  const offset = (src: string, target: string) => src.match(new RegExp(`#hud:has\\(\\.needs-you:not\\(\\.hidden\\)\\) ${target} \\{ translate: 0 (\\d+)px; \\}`))?.[1];
+  const card = offset(css('codestack/ui.css'), '#codestack-card');
+  assert.ok(card, 'the card has a rule for the banner');
+  // The banner sits where the card does (top: 72px, centred); both go the same way under it.
+  assert.equal(card, offset(css('needsyou/ui.css'), '#toasts'));
+  assert.match(css('needsyou/ui.css'), /\.needs-you \{ position: absolute; top: 72px; left: 50%;/);
+});
+
 test('a snapshot rolls over to a new day from the last count of the day before', () => {
   const first = rollSnapshot(null, '2026-12-01', 1000);
   assert.deepEqual([first.start, first.last], [1000, 1000]);

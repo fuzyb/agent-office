@@ -16,6 +16,8 @@
   pointer-events: auto;
 }
 #codestack-card[hidden] { display: none; }
+/* Under the "needs you" banner while it's up (it sits in the same spot), as the toasts go (features/needsyou/ui.css). */
+#hud:has(.needs-you:not(.hidden)) #codestack-card { translate: 0 64px; }
 #codestack-card .cs-head {
   display: flex;
   align-items: baseline;
