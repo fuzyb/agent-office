@@ -11,7 +11,8 @@ obelisk and conduits, and its palette. A fixed orthographic camera reproduces th
 
 > **WORK IN PROGRESS: branch `icathos/scene-integration-wip`, no PR.** On this branch the Backend contract (#21, head
 > `69b7fa2`) is merged **locally only**, and the map reads its `ClientStore` over the contract's fixture backend
-> (`feed/source.ts`). The TEMPORARY mirror and fixture store of `icathos/scene-units` are gone here. It becomes
+> (`feed/source.ts`). Recovery is snapshot-only: the transport passes each `hello` on with `resume: null`, keeping
+> the ClientStore's own id (the Backend desk's policy). No API type is replaced. The TEMPORARY mirror and fixture store of `icathos/scene-units` are gone here. It becomes
 > a PR only after #21 and PR 2 merge.
 
 ## Layout

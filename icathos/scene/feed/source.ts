@@ -5,6 +5,11 @@
 // as `events`. Everything it serves says `origin.kind: 'fixture'`, and the map shows that label. No protocol of
 // the scene's own: resyncs, coverage of every gap seen, and frozen state are the ClientStore's.
 //
+// Recovery policy (the Backend desk's alignment answer): snapshot-only. The transport passes each hello on with
+// `resume: null`, keeping the ClientStore's own id, so the backend answers with a fresh snapshot that the store
+// accepts as the correlated reply. Epoch and seq, duplicates, and "never live while a gap is unresolved" stay the
+// ClientStore's. No API type is replaced or extended.
+//
 // Two scene-side additions, both fixture-only: replies arrive after a short delay (as over a real transport, and
 // so a resync is visible on screen), and a deterministic timeline drives the fake backend through its own driver
 // methods and commands (a worker sent home, one hired, state reports and messages), so units walk and states
@@ -23,6 +28,8 @@ export type ChangeKind = 'snapshot' | 'events' | 'status';
 export interface FeedSource {
   readonly store: ClientStore;
   readonly backend: FakeBackend;
+  /** Every message the transport sent to the backend, as sent (for tests). */
+  readonly sent: readonly ClientMessage[];
   /** Move the fixture on to `ms` after start: run the timeline and deliver replies that are due. */
   tick(ms: number): void;
   subscribe(fn: (state: ReadonlySnapshot | null, status: SyncStatus, kind: ChangeKind) => void): void;
@@ -71,10 +78,14 @@ export function createFeedSource(): FeedSource {
   const replies: { at: number; msg: ServerMessage }[] = [];
   let delivering: ChangeKind = 'status';
   let connected = false;
+  const sent: ClientMessage[] = [];
 
   const store: ClientStore = new ClientStore({
     send: (msg: ClientMessage) => {
-      const answer = handleClientMessage(backend, msg);
+      // snapshot-only recovery: ask for a fresh snapshot, keeping the store's hello id so its reply is correlated
+      const out: ClientMessage = msg.type === 'hello' ? { ...msg, resume: null } : msg;
+      sent.push(out);
+      const answer = handleClientMessage(backend, out);
       for (const m of answer) replies.push({ at: connected ? now + REPLY_DELAY_MS : now, msg: m });
     },
     onChange: (state, status) => {
@@ -99,6 +110,7 @@ export function createFeedSource(): FeedSource {
   return {
     store,
     backend,
+    sent,
     tick(ms) {
       if (!connected) {
         store.connect();

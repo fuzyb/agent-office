@@ -48,3 +48,20 @@ test('after a gap the map is not live until an answer covers what was seen, even
   assert.equal(f.store.status, 'live');
   assert.ok(!statuses.slice(statuses.indexOf('resyncing'), statuses.lastIndexOf('live')).includes('live'), 'never live in between');
 });
+
+test("recovery is snapshot-only: each hello goes out with resume: null and the store's own id, and the reply is correlated", () => {
+  const f = createFeedSource();
+  const received: string[] = [];
+  f.tick(0);
+  f.tick(5000);
+  f.injectGap();
+  const hello = f.sent.at(-1)!;
+  assert.equal(hello.type, 'hello');
+  if (hello.type !== 'hello') return;
+  assert.equal(hello.resume, null, 'a fresh snapshot is asked for');
+  assert.match(hello.id, /^h[0-9]+$/, "the ClientStore's own id is kept");
+  f.subscribe((_s, status) => received.push(status));
+  f.tick(5000 + REPLY_DELAY_MS);
+  assert.ok(f.sent.every((m) => m.type !== 'hello' || m.resume === null));
+  assert.equal(f.store.status, 'resyncing', 'the fresh snapshot is behind what was seen, so not live yet');
+});
