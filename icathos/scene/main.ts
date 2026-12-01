@@ -1,6 +1,7 @@
 // Icathos renderer entry. Imports nothing from the old office client (src/client): this is a new app.
 import './styles.css';
 import * as THREE from 'three';
+import { createHud } from '../board/hud.js';
 import { createFixtureFeed } from './feed/fixture.js';
 import { createFeedStore } from './feed/store.js';
 import { createClock, motionPreference } from './motion.js';
@@ -46,7 +47,15 @@ const store = createFeedStore();
 const fixture = createFixtureFeed();
 const select = (id: string | null) => {
   units.select(id);
+  renderHud();
 };
+// the time the HUD shows: the fixture's own clock while on sample data, so its readings age as they would
+const now = () => (store.state.snapshot?.fixture ? fixture.now(clock.now() * 1000) : Date.now());
+const hud = createHud(app, { now });
+let hudSecond = -1;
+function renderHud(): void {
+  if (store.state.snapshot) hud.render(store.state.snapshot, units.selected);
+}
 const overlay = createOverlay((id) => select(id));
 world.appendChild(overlay.element);
 const tag = document.createElement('div');
@@ -60,9 +69,12 @@ store.subscribe((state) => {
   units.sync(state.snapshot, clock.now(), opening);
   overlay.sync(state.snapshot);
   tag.hidden = !state.snapshot.fixture;
+  renderHud();
 });
 store.applySnapshot(fixture.snapshot());
 opening = false;
+// open on whoever needs you first, if anyone does
+select(store.state.snapshot?.units.find((u) => u.state === 'needs-you')?.id ?? null);
 
 // Clicking a unit on the map selects it.
 const raycaster = new THREE.Raycaster();
@@ -79,6 +91,11 @@ stage.onFrame((seconds, reduced) => {
   for (const e of fixture.due(seconds * 1000)) store.applyEvent(e);
   units.update(seconds, reduced);
   overlay.place((id) => units.anchor(id), (p) => stage.toScreen(p), units.selected);
+  // relative times ("4 min ago") and staleness move on once a second
+  if (Math.floor(seconds) !== hudSecond) {
+    hudSecond = Math.floor(seconds);
+    renderHud();
+  }
 });
 
 const frame = () => stage.render(clock.now(), motion.reduced);
