@@ -28,6 +28,7 @@ export const HELP_ROWS: readonly (readonly [string, string])[] = [
   ['X', 'Send a worker home (frees the desk)'],
   ['✏️', 'Name and role: the hire dialog (E or P at an empty desk) takes an optional worker name and a role. To change them later, press ✏️ in its terminal (E at the desk) or in the workers list. A name is only what it is called, and a role is only a label: its session, branch and permissions stay as they were'],
   ['L', 'Hang a big sign over the desk you face ("Operations", "Code cleanup"), or change or take down the one there'],
+  ['U', 'How workers look: the classic workers, Icathos units (hooded figures that sit and type, raise a hand when they need you, walk in and out, with their status glowing on their visor), or Icathos units in lite mode (cheaper to draw). Remembered in this browser'],
   ['🚧', 'Room to grow: E at the sign on the north wall past the gong knocks through into a back office with 2 more desks, and again for 2 more. The same sign walls a row back up'],
   ['F', 'Hang a picture from the web on a wall. Look at a picture and press E to move, edit or take it down'],
   ['Q', 'Put back the issue card in your hands (E at a note on the issues board, or ✋ Pick it up in an issue; then E at an empty desk, a worker or the queue board), or drop the basketball'],

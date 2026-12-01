@@ -40,6 +40,7 @@ import type { installSeating } from '../features/seating';
 import type { installSmoke } from '../features/smoke';
 import type { installTelescope } from '../features/telescope';
 import type { installTv } from '../features/tv';
+import type { installUnits } from '../features/units';
 import type { installVoice } from '../features/voice';
 import type { installWaiting } from '../features/waiting';
 import type { installWalking } from '../features/walking';
@@ -124,4 +125,6 @@ export interface Parts {
   emotes: Made<typeof installEmotes>;
   talk: Made<typeof installVoice>;
   hud: Made<typeof installHud>;
+  /** How workers look: the classic ones, or Icathos units (see features/units). */
+  units: Made<typeof installUnits>;
 }

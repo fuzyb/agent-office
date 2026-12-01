@@ -17,8 +17,8 @@ import { dressUp, growBeard, wearGarb } from './worker-dress';
 /** The little Claude worker that sits at a desk. Forward is +z. */
 export class Worker {
   readonly root = new THREE.Group();
-  private body = new THREE.Group();
-  /** Its moving parts, for what poses them from the other files here (a dance, a cell, a costume). */
+  readonly body = new THREE.Group(); // all it's drawn with but its name tag and bubble (hidden for an Icathos unit: features/units)
+  /** Its moving parts, for what poses them from the other files here. */
   private rig: WorkerRig;
   private bulb: THREE.MeshToonMaterial;
   private bulbMesh: THREE.Mesh;
@@ -45,11 +45,11 @@ export class Worker {
   /** Seconds left jumping for joy (its pull request just merged). */
   private cheerT = 0;
   /** Up on its desk dancing (a pull request merged): where, and how many seconds in. */
-  private dancing: Dancing | null = null;
+  dancing: Dancing | null = null;
   private pupils: THREE.Mesh[] = [];
   private feet: THREE.Mesh[] = [];
   /** Sent home: the box of its things in its arms, and how far into its waddle it is. */
-  private leaving: Leaving | null = null;
+  leaving: Leaving | null = null;
   /** On its way out (sent home) or in (called to a meeting): it waddles along instead of standing. */
   walking = false;
   /** What its latest tool call was (see setAction), and what it's acting out right now. */
@@ -89,7 +89,7 @@ export class Worker {
   private whiskers: Beard | null = null;
   private dirt: { part: THREE.Object3D; at: number }[] = [];
   /** Locked up in a dungeon (see setJailed): how thin it's got, whether it's starved to death yet, and how far it has rotted since. */
-  private jailed: { thin: number; dead: boolean; rot: number } | null = null;
+  jailed: { thin: number; dead: boolean; rot: number } | null = null;
   /** Which way it keeled over when it died, and what's left of it after: X for eyes, and its bones. */
   private fell = 1;
   private crosses: THREE.Object3D[] = [];
