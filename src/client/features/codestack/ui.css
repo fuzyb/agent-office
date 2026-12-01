@@ -1,0 +1,51 @@
+/* The code stack's card in the Commander view (features/codestack), in the Icathos design system: night-slate
+   panel, sandstone ink, rune teal. Up top in the middle, clear of the HUD's columns and the hint bar. */
+#codestack-card {
+  position: absolute;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 300px;
+  max-width: min(560px, calc(100vw - 680px));
+  background: color-mix(in srgb, #101b22 94%, transparent);
+  border: 1px solid #55798a;
+  border-radius: 12px;
+  color: #f2e8d5;
+  font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+}
+#codestack-card[hidden] { display: none; }
+#codestack-card .cs-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 12px;
+}
+#codestack-card .cs-head:hover { background: #16252e; }
+#codestack-card :focus-visible { outline: 2px solid #3fe0c9; outline-offset: 2px; }
+#codestack-card .cs-label { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #c8ba9f; }
+#codestack-card .cs-sum { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#codestack-card .cs-today { font-size: 12px; color: #9d9078; font-variant-numeric: tabular-nums; }
+#codestack-card .cs-today.up { color: #3fe0c9; }
+#codestack-card .cs-chev { margin-left: auto; color: #c8ba9f; }
+#codestack-card .cs-list { list-style: none; margin: 0; padding: 0 14px 10px; display: flex; flex-direction: column; gap: 4px; }
+#codestack-card .cs-list[hidden] { display: none; }
+#codestack-card .cs-floor { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-top: 1px solid #284050; font-size: 13px; }
+#codestack-card .cs-floor.here .cs-name { color: #3fe0c9; }
+#codestack-card .cs-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#codestack-card .cs-nums { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#codestack-card .cs-err { color: #9d9078; }
+@media (max-width: 1000px) {
+  #codestack-card { top: auto; bottom: 96px; max-width: calc(100vw - 24px); }
+}

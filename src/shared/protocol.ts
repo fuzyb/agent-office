@@ -18,6 +18,7 @@ import type { RooftopClientMsg, RooftopServerMsg } from './protocol/rooftop.js';
 import type { SettingsClientMsg, SettingsServerMsg } from './protocol/settings.js';
 import type { BallClientMsg, CabinetClientMsg, CarClientMsg, DecorClientMsg, DogClientMsg, JukeboxClientMsg, ToysServerMsg, WhiteboardClientMsg } from './protocol/toys.js';
 import type { UsageClientMsg, UsageServerMsg } from './protocol/usage.js';
+import type { CodeStackServerMsg } from './protocol/codestack.js';
 import type { WorkerClientMsg, WorkerServerMsg } from './protocol/workers.js';
 
 export * from './protocol/accounts.js';
@@ -35,6 +36,7 @@ export * from './protocol/rooftop.js';
 export * from './protocol/settings.js';
 export * from './protocol/toys.js';
 export * from './protocol/usage.js';
+export * from './protocol/codestack.js';
 export * from './protocol/workers.js';
 
 export type ClientMsg =
@@ -75,6 +77,7 @@ export type ServerMsg =
   | AccountsServerMsg
   | SettingsServerMsg
   | UsageServerMsg
+  | CodeStackServerMsg
   | ToysServerMsg
   | DispatchServerMsg
   | QaServerMsg
