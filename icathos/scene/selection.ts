@@ -25,6 +25,11 @@ export interface SelectRequestDetail {
   unitId: string | null;
 }
 
+/** Ask the map to select a unit (or clear it with null): what a panel does, with no Scene import needed. */
+export function requestSelection(target: EventTarget, unitId: string | null): void {
+  target.dispatchEvent(new CustomEvent<SelectRequestDetail>(SELECT_REQUEST_EVENT, { detail: { unitId }, bubbles: true }));
+}
+
 export interface Selection {
   readonly current: string | null;
   /** Change the selection (after the map has validated it) and announce it if it changed. */

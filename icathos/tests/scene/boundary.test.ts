@@ -48,6 +48,22 @@ test('the renderer and shell import nothing from src/client, nor anything outsid
   assert.deepEqual(bad, []);
 });
 
+test("the scene uses the Panels desk's panels only through their public entry, and the board not at all", () => {
+  const files = sources(path.join(icathos, 'scene'));
+  const panelsDir = path.join(icathos, 'panels');
+  const boardDir = path.join(icathos, 'board');
+  const rel = (p: string) => path.relative(icathos, p).split(path.sep).join('/');
+  const used: string[] = [];
+  for (const f of files) {
+    for (const s of specifiers(readFileSync(f, 'utf8'))) {
+      if (!s.startsWith('.')) continue;
+      const target = path.resolve(path.dirname(f), s);
+      if (target.startsWith(panelsDir + path.sep) || target.startsWith(boardDir + path.sep)) used.push(`${rel(f)} -> ${rel(target)}`);
+    }
+  }
+  assert.deepEqual(used.sort(), ['scene/app.ts -> panels/index.js', 'scene/connect.ts -> panels/index.js']);
+});
+
 test('the boundary check itself catches an old-client import', () => {
   assert.deepEqual(specifiers(`import { x } from '../../src/client/world/x.js';\nimport('../src/client/y');`), ['../../src/client/world/x.js', '../src/client/y']);
   assert.deepEqual(specifiers(`import type { A } from "three";\nexport { b } from './b.js';`), ['three', './b.js']);

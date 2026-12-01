@@ -1,9 +1,9 @@
-// Icathos renderer entry (the map on its own). Imports nothing from the old office client (src/client): this is
-// a new app. The overlay (the Panels desk's HUD) mounts above the scene in the same #app container; see mount.ts.
+// Icathos renderer entry: the one app page, the map with the Panels desk's HUD over it (app.ts). Imports nothing
+// from the old office client (src/client): this is a new app.
 import './styles.css';
-import { mountScene } from './mount.js';
+import { mountApp } from './app.js';
 
 const app = document.getElementById('app');
 if (!app) throw new Error('icathos: #app is missing');
 
-mountScene(app, { testHooks: true });
+mountApp(app, { testHooks: true });

@@ -1,0 +1,41 @@
+// The wiring between the map and the Panels desk's HUD on the one app page (app.ts mounts both; this connects
+// them). It takes the panels' own interface by type only, so it runs in Node tests with the real feed and the real
+// selection seam, and a stand-in for the panels.
+//   - data: the panels read the same ClientStore as the map (feed/source.ts). Every change the store reports,
+//     snapshots, events and sync status alike, goes to `panels.update(state, status)`, starting with the state
+//     at mount. The panels never get a status the store didn't give.
+//   - selection: a unit clicked on the map (or its label) fires `icathos:selection` (selection.ts), and that
+//     event is what the panels' `select(id)` (the unit card) gets.
+//   - time: the panels age readings by the feed's own clock, refreshed when it crosses a second.
+//   - reduced motion: the panels follow the scene's setting (the system's, or ?motion=).
+import type { Panels } from '../panels/index.js';
+import type { SceneHandle } from './mount.js';
+import { SELECTION_EVENT, type SelectionDetail } from './selection.js';
+
+/** What the wiring uses of the panels (their own interface, narrowed so a Node test can pass a stand-in). */
+export type PanelsSeam = Pick<Panels, 'update' | 'select' | 'refresh' | 'setReducedMotion'>;
+/** What the wiring uses of the scene. */
+export type SceneSeam = Pick<SceneHandle, 'feed' | 'selection' | 'motion' | 'onFrame'>;
+
+/** Wire mounted panels to a mounted scene. `container` is the element both are mounted in. */
+export function connectPanels(container: EventTarget, scene: SceneSeam, panels: PanelsSeam): void {
+  // one feed: whatever the map's ClientStore says, the panels hear too
+  panels.update(scene.feed.store.state, scene.feed.store.status);
+  scene.feed.subscribe((state, status) => panels.update(state, status));
+
+  // the map's selection, through the same DOM event anyone else reads
+  panels.select(scene.selection.current);
+  container.addEventListener(SELECTION_EVENT, (e) => panels.select((e as CustomEvent<SelectionDetail>).detail.unitId));
+
+  // the feed's clock: re-render ages and stale marks when it crosses a second (not on every frame)
+  let second = Math.floor(scene.feed.now() / 1000);
+  scene.onFrame(() => {
+    const s = Math.floor(scene.feed.now() / 1000);
+    if (s === second) return;
+    second = s;
+    panels.refresh();
+  });
+
+  panels.setReducedMotion(scene.motion.reduced);
+  scene.motion.onChange((reduced) => panels.setReducedMotion(reduced));
+}

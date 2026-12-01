@@ -32,6 +32,8 @@ export interface FeedSource {
   readonly sent: readonly ClientMessage[];
   /** Move the fixture on to `ms` after start: run the timeline and deliver replies that are due. */
   tick(ms: number): void;
+  /** The fixture's clock (epoch ms): the time the fake backend stamps its readings and events with. */
+  now(): number;
   subscribe(fn: (state: ReadonlySnapshot | null, status: SyncStatus, kind: ChangeKind) => void): void;
   /** Test hook: a push from `ahead` positions on (2 = one event missed), as a dropped message would cause. */
   injectGap(ahead?: number): void;
@@ -120,6 +122,9 @@ export function createFeedSource(): FeedSource {
       now = ms;
       while (next < TIMELINE.length && TIMELINE[next].at <= ms) TIMELINE[next++].run(backend);
       flush();
+    },
+    now() {
+      return FIXTURE_NOW + now;
     },
     subscribe(fn) {
       listeners.push(fn);
