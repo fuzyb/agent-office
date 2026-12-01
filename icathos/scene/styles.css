@@ -27,6 +27,14 @@ body {
   overflow: hidden;
 }
 
+/* The scene's own layer: at the bottom of its container, under any DOM overlay mounted after it. */
+.ic-scene {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+}
+
 .ic-sky {
   position: absolute;
   inset: 0;

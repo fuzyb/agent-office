@@ -24,6 +24,8 @@ export interface UnitsLayer {
   update(now: number, reducedMotion: boolean): void;
   select(id: string | null): void;
   readonly selected: string | null;
+  /** Whether a unit can be selected: on the map and not walking out. */
+  canSelect(id: string): boolean;
   /** The unit under a normalised device point, if any. */
   pick(raycaster: THREE.Raycaster): string | null;
   /** World position of a unit's head (for its label and speech bubble). */
@@ -102,8 +104,12 @@ export function createUnitsLayer(stations: StationVisual[]): UnitsLayer {
       }
       refreshStations();
     },
+    canSelect(id) {
+      const t = tracked.get(id);
+      return Boolean(t && !t.walk?.leaving);
+    },
     select(id) {
-      selected = id && tracked.has(id) && !tracked.get(id)!.walk?.leaving ? id : null;
+      selected = id && layer.canSelect(id) ? id : null;
       for (const [k, t] of tracked) t.mesh.setSelected(k === selected);
     },
     pick(raycaster) {

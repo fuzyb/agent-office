@@ -25,6 +25,8 @@ obelisk and conduits, and its palette. A fixed orthographic camera reproduces th
 | `paths.ts`, `walk.ts` | A* routes round the ruins; where each unit is over time: walking in from the gate, across, or out (pure). |
 | `world/unit-mesh.ts`, `world/units.ts` | The hooded units, kept in step with the feed; each station shows its unit's state once the unit is there. |
 | `overlay.ts` | Unit names (buttons, so units can be chosen by keyboard) and the selected unit's speech bubble. |
+| `mount.ts` | `mountScene(container)`: the scene layer at the bottom of a container, under any DOM overlay. |
+| `selection.ts` | The selection seam: `icathos:selection` and `icathos:select-request` DOM events (pure, tested). |
 | `world/shade.ts`, `world/mesh.ts`, `world/glow.ts` | Baked flat shading in the mockup's light; geometry helpers; glows. |
 | `motion.ts` | Reduced motion (system setting or `?motion=reduced`) and the clock (`?clock=manual` for tests). |
 | `sky.ts` | The mockup's night sky and stars, behind the canvas. |
@@ -32,7 +34,7 @@ obelisk and conduits, and its palette. A fixed orthographic camera reproduces th
 ## Commands (from the repository root)
 
 ```sh
-npx tsc -p icathos/scene/tsconfig.json                       # typecheck (scene, board and their tests)
+npx tsc -p icathos/scene/tsconfig.json                       # typecheck (the scene and its tests)
 node --import tsx --test icathos/tests/scene/*.test.ts       # tests
 npx vite build --config icathos/scene/vite.config.ts         # build to icathos/dist/renderer
 npx vite --config icathos/scene/vite.config.ts               # dev server on 127.0.0.1:4790 (ICATHOS_PORT to change)
@@ -44,6 +46,21 @@ The screenshots use the system Chrome (`ICATHOS_CHROME` to point elsewhere) with
 (SwiftShader), a manual clock, and fixed times, so the same build gives the same pictures. The recording
 steps the same manual clock and screenshots the page at 15 fps, then plays the frames into a canvas that
 MediaRecorder encodes: it can only ever contain the page.
+
+## Mounting under an overlay, and selection
+
+`mountScene(container)` adds `<div class="ic-scene">` (z-index 0) as the container's first child: the sky, the
+WebGL canvas, the unit labels and the fixture badge. An overlay (the Panels desk's HUD) is added after it in the
+same container, with `pointer-events: none` except on its own panels, so clicks fall through to the map.
+
+Selection needs no Scene import. Both events are dispatched on the container, and they bubble:
+
+| Event | Direction | `detail` |
+| --- | --- | --- |
+| `icathos:selection` | map → everyone | `{ unitId: string | null, source: 'map' | 'label' | 'request' | 'opening' | 'left' }`, on every change, including the selected unit leaving (`null`) |
+| `icathos:select-request` | anyone → map | `{ unitId: string | null }`. The map selects only a unit that is on it and not walking out, then announces it. |
+
+Unit ids are the feed's worker ids.
 
 ## Rules
 
