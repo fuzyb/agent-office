@@ -10,9 +10,14 @@ import { test } from 'node:test';
 const icathos = path.resolve(import.meta.dirname, '../..');
 const panels = path.join(icathos, 'panels');
 
+// panels/tray/ (#31) is a self-contained module with its own tsconfig and tests, like board/; it is
+// checked there, so these tests cover the HUD panels' own files only.
+const OWN_MODULES = new Set([path.join(panels, 'tray')]);
+
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((e) => {
     const p = path.join(dir, e);
+    if (OWN_MODULES.has(p)) return [];
     return statSync(p).isDirectory() ? sources(p) : e.endsWith('.ts') ? [p] : [];
   });
 }

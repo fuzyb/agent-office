@@ -10,5 +10,5 @@
     "noUnusedParameters": true
   },
   "include": ["./**/*.ts", "../tests/panels/**/*.ts"],
-  "exclude": ["../tests/panels/board*.ts"]
+  "exclude": ["../tests/panels/board*.ts", "../tests/panels/tray*.ts"]
 }
