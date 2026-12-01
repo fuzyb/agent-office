@@ -17,6 +17,8 @@ import { shownRole } from '../../../shared/worker-identity';
 import type { Ctx } from '../../core/context';
 import type { Parts } from '../../core/parts';
 import { store } from '../../state';
+import { HUD_KEY } from '../../core/looks';
+import { DEFAULT_MAP } from '../../../shared/maps';
 import { $, h, timeAgo } from '../../ui/dom';
 import { fmtReset } from '../../ui/limits';
 import { engineLabel, providerUsageState, resolvedProvider } from '../../ui/provider';
@@ -29,7 +31,7 @@ import { onSelect, pickedWorker, selectWorker } from './selection';
 export type IcathosHudParts = Pick<Parts, 'worlds'>;
 
 /** This browser's choice to show the HUD or not; until it makes one, it's shown on the Icathos map. */
-const SHOWN_KEY = 'agent-office.icathos.hud';
+const SHOWN_KEY = HUD_KEY;
 /** Which of its panels this browser folded away. */
 const FOLDED_KEY = 'agent-office.icathos.hud.folded';
 
@@ -111,7 +113,7 @@ export function installIcathosHud(ctx: Ctx, parts: IcathosHudParts) {
   /** Shown or not: this browser's choice, else on the Icathos map only. */
   const wantShown = () => {
     const saved = load(SHOWN_KEY);
-    return saved === null ? store.map.pick === 'icathos' : saved === '1';
+    return saved === null ? store.map.pick === DEFAULT_MAP : saved === '1';
   };
   let shown = false;
   function apply() {

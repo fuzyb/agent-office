@@ -5,7 +5,8 @@ import { store, type NeedsYouSound, type Settings, type ViewMode } from '../stat
 import { askNotifyPermission, notifyPermission, type DesktopNotifier } from '../notify';
 import type { ThemePick, WebhookKind } from '../../shared/protocol';
 import { THEME_PICKS } from '../../shared/theme';
-import { mapChoices } from '../../shared/maps';
+import { DEFAULT_MAP, OFFICE_MAP, mapChoices } from '../../shared/maps';
+import { followTheMap } from '../core/looks';
 import { dogSetting } from './settings-dog';
 import { h, openModal, timeAgo } from './dom';
 import { agentFields, choiceLabel, officeChoice } from './provider';
@@ -166,7 +167,20 @@ export function openSettings(net: Net, settings: Settings, onChange: (s: Setting
   const mapRow = h('div.seg', { role: 'radiogroup', 'aria-label': 'Map' });
   const mapNote = h('p.setting-note');
   const mapBad = h('p.setting-note.bad', { style: 'white-space: pre-line' });
+  // One click between Icathos (the default) and the classic office: the map for everyone, and this browser's
+  // own look and HUD back to following it (core/looks.ts), so classic is the classic workers and no HUD.
+  const mapSwitch = h('button.btn', {
+    type: 'button',
+    id: 'map-switch',
+    onclick: () => {
+      followTheMap();
+      net.send({ t: 'map.set', map: store.map.pick === OFFICE_MAP ? DEFAULT_MAP : OFFICE_MAP });
+    },
+  });
   const paintMap = () => {
+    const classic = store.map.pick === OFFICE_MAP;
+    mapSwitch.textContent = classic ? '🔷 Switch to Icathos' : '↩️ Back to classic';
+    mapSwitch.title = classic ? 'Icathos for everyone in the building, with its units and HUD here' : 'The classic office for everyone in the building, with the classic workers here';
     const { pick, by, at, custom } = store.map;
     const choices = mapChoices(custom);
     mapRow.replaceChildren(
@@ -460,7 +474,7 @@ export function openSettings(net: Net, settings: Settings, onChange: (s: Setting
       setting('Team notifications (Slack / Discord)', 'office', h('div.webhook', {}, hookInput, hookSave), hookActions, hookStatus),
     ],
     building: [
-      setting('Map', 'office', mapRow, mapNote, mapBad),
+      setting('Map', 'office', mapRow, h('div.seg', { style: 'margin-top:8px' }, mapSwitch), mapNote, mapBad),
       setting('Holiday theme', 'office', themeRow, themeNote),
       ...(sky ? [sky.section] : []),
       dogSection,
