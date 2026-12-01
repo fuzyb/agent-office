@@ -133,6 +133,8 @@ export class Laptop {
   private placeholder = 'booting…';
   /** Anything else of its own to free (the tome's page). */
   private owned: THREE.Material[] = [];
+  /** The terminal's picture on the lid: hidden while it isn't drawn (see update's `shown`). */
+  private screen: THREE.Mesh;
 
   /** `tome`: a leather-bound book whose inside page shows the terminal, for the castle; it opens and shuts like the laptop. */
   constructor(style: 'laptop' | 'tome' = 'laptop') {
@@ -150,6 +152,7 @@ export class Laptop {
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.46), new THREE.MeshBasicMaterial({ map: this.texture, toneMapped: false }));
     screen.position.set(0, 0.25, 0.014);
     this.lid.add(screen);
+    this.screen = screen;
     if (style === 'tome') {
       const leather = toon('#5a2a17');
       const gold = toon('#d9ab2e');
@@ -201,9 +204,17 @@ export class Laptop {
     this.drawnVersion = -2;
   }
 
-  /** `distance` to the camera throttles repaints: far-away laptops refresh rarely. */
-  update(dt: number, screen: ScreenState | undefined, distance = 0) {
+  /**
+   * `distance` to the camera throttles repaints: far-away laptops refresh rarely. `shown` false: the
+   * screen isn't drawn at all (or painted) until it's shown again, when it's painted straight away.
+   */
+  update(dt: number, screen: ScreenState | undefined, distance = 0, shown = true) {
     if (this.openT < 1) this.setLid(Math.min(1, this.openT + dt * 1.6));
+    if (this.screen.visible !== shown) {
+      this.screen.visible = shown;
+      if (shown) this.drawnVersion = -2;
+    }
+    if (!shown) return;
     const version = screen ? screen.version : -1;
     const now = performance.now();
     const every = distance < 6 ? 150 : distance < 14 ? 600 : 2000;
