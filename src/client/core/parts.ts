@@ -16,6 +16,7 @@ import type { Confetti } from '../world/confetti';
 import type { Hands } from '../world/hands';
 import type { Smoke } from '../world/smoke';
 import type { installArcade } from '../features/arcade';
+import type { installArchipelago } from '../features/archipelago';
 import type { installBar } from '../features/bar';
 import type { installBarGames } from '../features/bargames';
 import type { installBasketball } from '../features/basketball';
@@ -32,6 +33,7 @@ import type { installEmotes } from '../features/emotes';
 import type { installGolf } from '../features/golf';
 import type { installGallery, installHanging } from '../features/hanging';
 import type { installHud } from '../features/hud';
+import type { installIcathosHud } from '../features/icathos-hud';
 import type { installJukebox } from '../features/jukebox';
 import type { installMeeting } from '../features/meeting';
 import type { installNeedsYou } from '../features/needsyou';
@@ -41,6 +43,7 @@ import type { installSeating } from '../features/seating';
 import type { installSmoke } from '../features/smoke';
 import type { installTelescope } from '../features/telescope';
 import type { installTv } from '../features/tv';
+import type { installUnits } from '../features/units';
 import type { installVoice } from '../features/voice';
 import type { installWaiting } from '../features/waiting';
 import type { installWalking } from '../features/walking';
@@ -124,7 +127,12 @@ export interface Parts {
   seating: Made<typeof installSeating>;
   emotes: Made<typeof installEmotes>;
   talk: Made<typeof installVoice>;
+  icathosHud: Made<typeof installIcathosHud>;
   hud: Made<typeof installHud>;
   /** The commander view: the angled top-down camera C switches to (see features/commander). */
   commander: Made<typeof installCommander>;
+  /** How workers look: the classic ones, or Icathos units (see features/units). */
+  units: Made<typeof installUnits>;
+  /** Every floor at once, as islands, from the commander view (see features/archipelago). */
+  archipelago: Made<typeof installArchipelago>;
 }

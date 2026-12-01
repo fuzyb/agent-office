@@ -25,6 +25,16 @@ function fixture(t: { after(fn: () => void): void }, git: boolean) {
   put('ignored/secret.md', '# ignored\n');
   put('pic.png', 'not really a png');
   writeFileSync(path.join(root, 'outside.md'), '# outside\n');
+  if (!git) {
+    // Not in a git checkout means not in one at all: git looks no higher than the fixture, even when
+    // the temp folder is inside a checkout (a test run's TEMP set to a folder in the repo, say).
+    const was = process.env.GIT_CEILING_DIRECTORIES;
+    process.env.GIT_CEILING_DIRECTORIES = root;
+    t.after(() => {
+      if (was === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
+      else process.env.GIT_CEILING_DIRECTORIES = was;
+    });
+  }
   if (git) {
     const g = (...args: string[]) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' });
     g('init', '-q', '-b', 'main');

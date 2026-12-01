@@ -17,6 +17,7 @@ Back to the [README](../README.md).
 | L | Hang a big sign over the desk you face (*Operations*, *Code cleanup*), in one of seven colors; again to change it or take it down |
 | O | Open a pull request for a worker on its own branch, or see the one it has (a worker across several projects gets one in each) |
 | N | Go to the worker that has waited longest on someone; again for the next one |
+| U | How workers look, round and round: the classic workers; **Icathos units** (hooded figures that sit at their desks and type, rest, raise a hand when they need you, stand at the board agents' kiosks and walk in and out, their status glowing on their visor); or Icathos units in **lite** mode (no shadows from them, poses updated a few times a second, no easing). Remembered in this browser. With *reduce motion* asked for by your system, they don't bob, wave or breathe |
 | F | Hang a picture from the web on a wall (scroll to size it, click to hang it) |
 | Q | Put back the issue card you're carrying, or drop the basketball |
 | H | These controls; in a car, honk the horn |
@@ -49,9 +50,20 @@ On a phone, use the 2D view at `/lite` instead: a terminal there has a row of ke
 | Space / Home | Centre on what's selected, or on you |
 | [ / ] | Lower or raise the cutaway: everything higher than this over your floor (2.6 m to start; the ceiling, the roof, the floors above) is left out, so you see into the room. Raised past 12 m, nothing is cut |
 | Z | Lite mode, remembered in this browser: shadows held still, one pixel per screen pixel and no easing, for slower computers |
+| F | **All floors**: every floor of the building at once, each an island (see below). The wheel turned out past the farthest it zooms brings it up too |
 | C / Esc | Back to walking about |
 
 Your character stays put while you look about; N, T, H, Tab, voice and the emotes work as usual. With *reduce motion* asked for by your system, the view doesn't ease or pulse. The view is drawn without the toon outlines, which would otherwise show the ceiling it cuts away.
+
+### All floors
+
+**F** in the commander view (or the wheel turned out past the farthest it zooms) shows every floor of the building at once, the way a strategy game shows its whole map: each project an island, floating in the dark, joined by dotted bridges of light.
+
+- **Each island:** a figure for each of its workers, red for those waiting on you, cyan for those at work. Its beacon's crystal is the floor's state: red when someone is waiting on you, cyan at work, lavender with workers resting, grey when it's empty or still being cloned.
+- **The labels and the floors panel** say the same in words, every number the office's own: how many workers, how many at work, how many waiting on you, for each floor and for the whole building.
+- **The floor you're on** has a lavender ring round it.
+- **Going to a floor:** click its island, its label or its row. The view flies down to it and you're there, standing where you were. With *reduce motion* asked for, you go straight there.
+- **Back:** F, Esc or the wheel turned in goes back to the floor you're on. C leaves the commander view altogether.
 
 ## In a terminal
 
