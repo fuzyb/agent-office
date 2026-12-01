@@ -7,10 +7,13 @@
 //   strict-mode code), and nothing the store was handed can change it later.
 // - A duplicate or old event is ignored. A gap or an epoch change starts a resync: a `hello`
 //   with a fresh id and the last good position.
-// - The store remembers the highest stream position it has SEEN (from any push, applied or
-//   not). It becomes `live` only when the answer to its outstanding hello (`resumed` or
-//   `snapshot` echoing its id) has been applied AND the resulting state covers that position.
-//   An answer computed before a later gap therefore cannot end the resync: the store asks again.
+// - While a hello is outstanding, the store remembers the highest stream position it SEES in
+//   pushes that its state has not reached. It becomes `live` only when the answer to that hello
+//   (`resumed` or `snapshot` echoing its id) has been applied AND the resulting state covers that
+//   position. An answer computed before a later gap therefore cannot end the resync: the store
+//   asks again. The position is forgotten as soon as the state reaches it, and when a new hello
+//   is sent (its answer covers everything seen before it), so a stale position can never block a
+//   reconnect, for example to a restarted office.
 // - An answer never replaces newer state already applied (a `snapshot` older than the current
 //   state of the same epoch is not applied).
 // - No request storm: at most one hello is outstanding; an answer that does not cover what was
@@ -129,6 +132,8 @@ export class ClientStore {
     }
     const advanced = next !== this._state;
     this._state = next;
+    // A position the state has now reached no longer holds anything back.
+    if (this.seen && this.covered()) this.seen = null;
     if (advanced) this.changed();
     if (!ok && push && this.pending === null) {
       // A new gap is new evidence: it starts a fresh, bounded resync.
@@ -158,6 +163,10 @@ export class ClientStore {
   }
 
   private request(status: SyncStatus): void {
+    // Everything seen so far is covered by this hello's answer: the server emitted those positions
+    // before it receives the hello, or it has restarted since and they are obsolete. Only
+    // positions seen while this hello is outstanding can hold the resync back.
+    this.seen = null;
     this.pending = `h${this.nextId++}`;
     this._requests++;
     this._status = status;

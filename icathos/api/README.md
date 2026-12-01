@@ -14,8 +14,11 @@ shape, ask the Backend desk through the Chief, so every side moves in one review
 - **Resync.** When a client (re)connects, or finds a gap, it sends `hello` with a fresh `id` and its last
   `{epoch, seq}`.
   - The server answers with `resumed` (the missed events, possibly none) or `snapshot`, either way echoing `id`.
-  - `ClientStore` remembers the highest position it has seen in any push. It goes `live` only when the answer
-    to *its outstanding* hello has been applied **and** the state covers that position.
+  - While a hello is outstanding, `ClientStore` remembers the highest pushed position it has seen but not
+    reached. It goes `live` only when the answer to *that* hello has been applied **and** the state covers that
+    position.
+  - The position is forgotten once the state reaches it, and when a new hello is sent. A stale position can't
+    block a later reconnect, including one to a restarted office.
   - Ordinary pushes, duplicates and answers to older hellos never end a resync.
   - An answer computed before a later gap leads to one follow-up hello instead of a false `live`.
   - An older snapshot never replaces newer applied state.

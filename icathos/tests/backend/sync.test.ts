@@ -331,12 +331,86 @@ test('no request storm: one hello outstanding; follow-ups are bounded; new evide
     type: 'events',
     events: [{ epoch: 'nowhere', seq, at: b.snapshot().generatedAt, event: { type: 'worker.message', workerId: 'fx-chief', text: 'x' } }],
   });
-  for (let i = 1; i <= 20; i++) h.store.receive(bogus(i));
+  let n = 0;
+  for (let i = 0; i < 20; i++) h.store.receive(bogus(++n));
   assert.equal(h.store.requests - base, 1, '20 gapped pushes, one hello');
-  for (let i = 0; i < 10 && h.outbox.length > 0; i++) { h.answer(); h.deliver(); }
+  // Each answer is overtaken by more uncovered evidence seen while the hello is outstanding.
+  for (let i = 0; i < 10 && h.outbox.length > 0; i++) {
+    const held = hold(b, h.outbox);
+    h.store.receive(bogus(++n));
+    for (const m of held) h.store.receive(m);
+  }
   assert.equal(h.store.requests - base, 1 + 3, 'the first hello plus maxFollowUps (3) follow-ups, then it waits');
   assert.equal(h.outbox.length, 0);
   assert.equal(h.store.status, 'resyncing', 'never claims live without covering what it saw');
-  h.store.receive(bogus(21));
+  h.store.receive(bogus(++n));
   assert.equal(h.store.requests - base, 5, 'a new gapped push is new evidence: one more hello');
+  // Evidence seen BEFORE a hello is covered by its answer (or obsolete): with nothing new while it is
+  // outstanding, the answer settles the store, so a vanished epoch cannot block it for good.
+  h.answer(); h.deliver();
+  assert.equal(h.store.status, 'live');
+  assert.deepEqual(h.store.state, b.snapshot());
+});
+
+// ── Review 21 round 3: a position the state has reached must not block a later reconnect ──
+
+test('REGRESSION (review 21 r3): live pushes applied, office restarts, connect(): live after ONE hello, no follow-ups', () => {
+  const first = createFixtureBackend();
+  const h = harness(first);
+  h.store.connect(); h.answer(); h.deliver();
+  first.report('fx-builder', 'done');
+  first.say('fx-builder', 'Pushed');
+  h.deliver();                                // two live pushes applied
+  assert.equal(h.store.status, 'live');
+  assert.equal(h.store.state!.seq, 4);
+
+  // The connection drops and the office restarts with a new epoch; nothing has been pushed yet.
+  const second = new FakeBackend({ epoch: 'fixture-epoch-2', now: () => Date.parse('2026-12-01T17:31:00Z'), timeZone: 'America/New_York' });
+  const before = h.store.requests;
+  h.store.connect();
+  for (const m of handleClientMessage(second, h.outbox.shift())) h.store.receive(m);
+  assert.equal(h.store.status, 'live');
+  assert.equal(h.store.requests - before, 1, 'exactly one hello, no follow-ups');
+  assert.equal(h.outbox.length, 0);
+  assert.deepEqual(h.store.state, second.snapshot());
+
+  // Later epoch-2 pushes are followed normally.
+  const pushed: ReadonlyEnvelope[] = [];
+  second.subscribe((env) => pushed.push(env));
+  usageBump(second, 5);
+  h.store.receive({ type: 'events', events: pushed });
+  assert.equal(h.store.status, 'live');
+  assert.deepEqual(h.store.state, second.snapshot());
+});
+
+test('an unapplied old-epoch gap seen before a restart does not block the reconnect either', () => {
+  const first = createFixtureBackend();
+  const h = harness(first);
+  h.store.connect(); h.answer(); h.deliver();
+  first.report('fx-builder', 'done');          // seq 3, lost
+  first.report('fx-chief', 'needs-you');       // seq 4, seen (gap) while live
+  const [, e4] = pushes(h.inbox); h.drop();
+  h.store.receive({ type: 'events', events: [e4] });
+  assert.equal(h.store.status, 'resyncing');
+  h.outbox.length = 0;                         // that resync's hello is lost with the connection
+
+  const second = new FakeBackend({ epoch: 'fixture-epoch-2', now: () => Date.parse('2026-12-01T17:31:00Z'), timeZone: 'America/New_York' });
+  const before = h.store.requests;
+  h.store.connect();
+  for (const m of handleClientMessage(second, h.outbox.shift())) h.store.receive(m);
+  assert.equal(h.store.status, 'live', 'the old epoch is gone; the new snapshot is the whole truth');
+  assert.equal(h.store.requests - before, 1);
+  assert.deepEqual(h.store.state, second.snapshot());
+});
+
+test('same-epoch reconnect after applied pushes is live after one hello (control)', () => {
+  const b = createFixtureBackend();
+  const h = harness(b);
+  h.store.connect(); h.answer(); h.deliver();
+  b.report('fx-builder', 'done'); h.deliver();
+  const before = h.store.requests;
+  h.store.connect(); h.answer(); h.deliver();
+  assert.equal(h.store.status, 'live');
+  assert.equal(h.store.requests - before, 1);
+  assert.deepEqual(h.store.state, b.snapshot());
 });
