@@ -152,6 +152,22 @@ export async function run(out: string, port: number): Promise<{ failures: string
       await page.close();
     }
 
+    // A late reply: the store says "live", but the snapshot is older (lower seq, same epoch) than one
+    // already shown. The panels show "Resyncing · not live" until the feed catches up again.
+    {
+      const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+      await open(page, port);
+      await page.evaluate('window.__icathosPanels.deliverAt(10)');
+      const ahead = await readTopBar(page);
+      await page.evaluate('window.__icathosPanels.deliverAt(8)');
+      const late = await readTopBar(page);
+      await page.evaluate('window.__icathosPanels.deliverAt(11)');
+      const caught = await readTopBar(page);
+      results.lateReply = { ahead: ahead.conn, late: late.conn, caught: caught.conn };
+      check(failures, ahead.conn === '' && late.conn === 'Resyncing · not live' && caught.conn === '', `a late (older seq) "live" reply is not shown as live (${JSON.stringify(results.lateReply)})`);
+      await page.close();
+    }
+
     // "today" never shows a false 0%: a server "today 0%" whose last weekly reading is from before midnight reads unknown.
     {
       const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });

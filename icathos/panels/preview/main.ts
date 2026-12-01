@@ -30,6 +30,8 @@ declare global {
       select(id: string | null): void;
       /** Commands the panels asked to send (the preview refuses them all). */
       sent(): Command[];
+      /** Deliver the snapshot again at another `seq` with the status "live", as a late reply would. */
+      deliverAt(seq: number): void;
     };
   }
 }
@@ -88,4 +90,9 @@ window.__icathosPanels = {
   snapshot: () => snap,
   select: (id) => panels.select(id),
   sent: () => sent.slice(),
+  deliverAt(seq) {
+    snap = deepFreeze({ ...snap, seq });
+    status = 'live';
+    panels.update(snap, 'live');
+  },
 };

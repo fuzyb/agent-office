@@ -15,7 +15,7 @@ import { createChatBar } from './chatbar.js';
 import type { Command, CommandResult, Snapshot, SyncStatus, WorkerId } from './contract.js';
 import { districtViews } from './derive.js';
 import { h, setText } from './dom.js';
-import { shownSync } from './sync-view.js';
+import { createSyncGuard } from './sync-view.js';
 import { createLeftColumn } from './sidepanels.js';
 import { chiefOf, districtRows, unitView } from './side-view.js';
 import { createTopBar } from './topbar.js';
@@ -66,6 +66,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
   let status: SyncStatus = 'connecting';
   let selected: WorkerId | null = null;
   let district: string | null = null;
+  const guard = createSyncGuard();
 
   const topbar = createTopBar({
     onDistrict(id) {
@@ -89,8 +90,9 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
 
   function render(): void {
     const t = now();
-    // Never "live" unless the store says exactly live and there is a snapshot (sync-view.ts).
-    const shown = shownSync(state, status);
+    // Never "live" unless the store says exactly live, there is a snapshot, and it doesn't go backwards
+    // within its epoch (sync-view.ts).
+    const shown = guard.shown(state, status);
     const districts = state ? districtViews(state) : [];
     if (!districts.some((d) => d.id === district)) district = districts[0]?.id ?? null;
     topbar.update({

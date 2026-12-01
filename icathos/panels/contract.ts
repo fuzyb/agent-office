@@ -77,6 +77,8 @@ export interface ProviderUsage {
 }
 
 export interface Snapshot {
+  readonly epoch: string;
+  readonly seq: number;
   readonly origin: { readonly kind: 'fixture' | 'live'; readonly label: string };
   readonly workers: readonly Worker[];
   readonly tasks: readonly Task[];

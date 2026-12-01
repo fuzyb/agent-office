@@ -9,7 +9,11 @@ import type { ProviderUsage, Snapshot } from '../../panels/contract.js';
 import { approvalItems, districtViews } from '../../panels/derive.js';
 import { FIXTURE_NOW, FIXTURE_SNAPSHOT } from '../../panels/fixture-snapshot.js';
 import { deepFreeze } from '../../panels/freeze.js';
-import { providerView, todayStatus, usageViews } from '../../panels/usage-view.js';
+import { describeToday } from '../../panels/api-usage.js';
+import { providerView, usageViews } from '../../panels/usage-view.js';
+
+/** The contract's helper, as the panels call it for one provider. */
+const todayStatus = (u: ProviderUsage, now: number) => describeToday(u.today, now, u.staleAfterMs);
 
 const TZ = 'America/New_York';
 const DAY_START = '2026-12-01T05:00:00.000Z'; // midnight in New York on the fixture's day
