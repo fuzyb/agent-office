@@ -1,0 +1,228 @@
+{
+ "apple-touch-icon.png": {
+  "size": "180x180",
+  "colorType": "RGBA",
+  "bytes": 51853,
+  "cornersAlpha": [
+   255,
+   255,
+   255,
+   255
+  ],
+  "centreAlpha": 255
+ },
+ "favicon.ico": {
+  "type": "icon",
+  "count": 3,
+  "bytes": 9610,
+  "entries": [
+   {
+    "entry": "16x16",
+    "bpp": 32,
+    "embedded": "16x16",
+    "match": true,
+    "cornerAlpha": 0,
+    "centreAlpha": 255
+   },
+   {
+    "entry": "32x32",
+    "bpp": 32,
+    "embedded": "32x32",
+    "match": true,
+    "cornerAlpha": 0,
+    "centreAlpha": 255
+   },
+   {
+    "entry": "48x48",
+    "bpp": 32,
+    "embedded": "48x48",
+    "match": true,
+    "cornerAlpha": 0,
+    "centreAlpha": 255
+   }
+  ]
+ },
+ "icathos-128.png": {
+  "size": "128x128",
+  "colorType": "RGBA",
+  "bytes": 29262,
+  "cornersAlpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "centreAlpha": 255
+ },
+ "icathos-16.png": {
+  "size": "16x16",
+  "colorType": "RGBA",
+  "bytes": 968,
+  "cornersAlpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "centreAlpha": 255
+ },
+ "icathos-24.png": {
+  "size": "24x24",
+  "colorType": "RGBA",
+  "bytes": 1854,
+  "cornersAlpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "centreAlpha": 255
+ },
+ "icathos-256.png": {
+  "size": "256x256",
+  "colorType": "RGBA",
+  "bytes": 95767,
+  "cornersAlpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "centreAlpha": 255
+ },
+ "icathos-32.png": {
+  "size": "32x32",
+  "colorType": "RGBA",
+  "bytes": 2874,
+  "cornersAlpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "centreAlpha": 255
+ },
+ "icathos-48.png": {
+  "size": "48x48",
+  "colorType": "RGBA",
+  "bytes": 5714,
+  "cornersAlpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "centreAlpha": 255
+ },
+ "icathos-512.png": {
+  "size": "512x512",
+  "colorType": "RGBA",
+  "bytes": 320873,
+  "cornersAlpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "centreAlpha": 255
+ },
+ "icathos-64.png": {
+  "size": "64x64",
+  "colorType": "RGBA",
+  "bytes": 9070,
+  "cornersAlpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "centreAlpha": 255
+ },
+ "icathos-logo-small.png": {
+  "size": "200x61",
+  "colorType": "RGBA",
+  "bytes": 19612,
+  "cornersAlpha": [
+   255,
+   255,
+   255,
+   255
+  ],
+  "centreAlpha": 255
+ },
+ "icathos-logo.png": {
+  "size": "640x194",
+  "colorType": "RGBA",
+  "bytes": 180384,
+  "cornersAlpha": [
+   255,
+   255,
+   255,
+   255
+  ],
+  "centreAlpha": 255
+ },
+ "icathos.ico": {
+  "type": "icon",
+  "count": 7,
+  "bytes": 145627,
+  "entries": [
+   {
+    "entry": "16x16",
+    "bpp": 32,
+    "embedded": "16x16",
+    "match": true,
+    "cornerAlpha": 0,
+    "centreAlpha": 255
+   },
+   {
+    "entry": "24x24",
+    "bpp": 32,
+    "embedded": "24x24",
+    "match": true,
+    "cornerAlpha": 0,
+    "centreAlpha": 255
+   },
+   {
+    "entry": "32x32",
+    "bpp": 32,
+    "embedded": "32x32",
+    "match": true,
+    "cornerAlpha": 0,
+    "centreAlpha": 255
+   },
+   {
+    "entry": "48x48",
+    "bpp": 32,
+    "embedded": "48x48",
+    "match": true,
+    "cornerAlpha": 0,
+    "centreAlpha": 255
+   },
+   {
+    "entry": "64x64",
+    "bpp": 32,
+    "embedded": "64x64",
+    "match": true,
+    "cornerAlpha": 0,
+    "centreAlpha": 255
+   },
+   {
+    "entry": "128x128",
+    "bpp": 32,
+    "embedded": "128x128",
+    "match": true,
+    "cornerAlpha": 0,
+    "centreAlpha": 255
+   },
+   {
+    "entry": "256x256",
+    "bpp": 32,
+    "embedded": "256x256",
+    "match": true,
+    "cornerAlpha": 0,
+    "centreAlpha": 255
+   }
+  ]
+ }
+}

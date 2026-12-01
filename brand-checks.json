@@ -1,0 +1,103 @@
+{
+ "checks": {
+  "icons served without signing in": {
+   "ok": true,
+   "detail": {
+    "favicon.ico": "200 image/x-icon",
+    "icathos-32.png": "200 image/png",
+    "icathos-256.png": "200 image/png",
+    "apple-touch-icon.png": "200 image/png",
+    "icathos-logo.png": "200 image/png",
+    "icathos.ico": "200 image/x-icon"
+   }
+  },
+  "login page links the Icathos icons": {
+   "ok": true,
+   "detail": [
+    "/assets/icathos-v1/favicon.ico",
+    "/assets/icathos-v1/icathos-32.png",
+    "/assets/icathos-v1/icathos-256.png",
+    "/assets/icathos-v1/apple-touch-icon.png"
+   ]
+  },
+  "loading screen shows the logo": {
+   "ok": true,
+   "detail": {
+    "shown": true,
+    "drawn": [
+     200,
+     61
+    ]
+   }
+  },
+  "office page resolves its favicon": {
+   "ok": true,
+   "detail": {
+    "links": [
+     {
+      "rel": "icon",
+      "sizes": "16x16 32x32 48x48",
+      "href": "/assets/icathos-v1/favicon.ico"
+     },
+     {
+      "rel": "icon",
+      "sizes": "32x32",
+      "href": "/assets/icathos-v1/icathos-32.png"
+     },
+     {
+      "rel": "icon",
+      "sizes": "256x256",
+      "href": "/assets/icathos-v1/icathos-256.png"
+     },
+     {
+      "rel": "apple-touch-icon",
+      "sizes": "180x180",
+      "href": "/assets/icathos-v1/apple-touch-icon.png"
+     }
+    ],
+    "first": "200 image/x-icon 9610 bytes"
+   }
+  },
+  "Commander title has the logo": {
+   "ok": true,
+   "detail": {
+    "text": "Commander",
+    "logo": true,
+    "box": [
+     66,
+     20
+    ]
+   }
+  },
+  "no page errors": {
+   "ok": true,
+   "detail": []
+  }
+ },
+ "errors": [],
+ "favicon": {
+  "links": [
+   {
+    "rel": "icon",
+    "sizes": "16x16 32x32 48x48",
+    "href": "/assets/icathos-v1/favicon.ico"
+   },
+   {
+    "rel": "icon",
+    "sizes": "32x32",
+    "href": "/assets/icathos-v1/icathos-32.png"
+   },
+   {
+    "rel": "icon",
+    "sizes": "256x256",
+    "href": "/assets/icathos-v1/icathos-256.png"
+   },
+   {
+    "rel": "apple-touch-icon",
+    "sizes": "180x180",
+    "href": "/assets/icathos-v1/apple-touch-icon.png"
+   }
+  ],
+  "first": "200 image/x-icon 9610 bytes"
+ }
+}
