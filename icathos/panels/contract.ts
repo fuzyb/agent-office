@@ -1,11 +1,11 @@
-// TEMPORARY: mirrors icathos/api (#21), delete when #21 merges.
+// TEMPORARY read-only mirror of icathos/api (#21) at 07de8e8; deleted when #21 merges.
 //
-// The panels consume icathos/api/ and never redefine it. #21 isn't merged, so icathos/api/ doesn't
-// exist on main yet. Until it does, this file declares ONLY the fields the panels read, with the same
-// names and types as #21's corrected head 07de8e8e48307628f16c8d834ecd77b652f6370b (unapproved; its
-// delta review is in progress). It has no logic.
-// When #21 merges: delete this file and import these types from icathos/api/ (model.js, client.js)
-// instead. Never add a field the contract lacks; contract needs go to the Claude Chief.
+// #21 is frozen at 07de8e8e48307628f16c8d834ecd77b652f6370b and still UNAPPROVED until its two
+// reviews pass; its icathos/api/README.md is the canonical spec. The panels consume icathos/api/ and
+// never redefine it, but it isn't on main yet. Until it is, this file declares ONLY the fields the
+// panels read, read-only, with the same names and types as #21 at 07de8e8, and nothing else: no
+// logic, no values, no old shapes. When #21 merges, this file is deleted and the panels import these
+// types from icathos/api/ (model.js, client.js). Contract requests go through the Claude Chief.
 
 export type WorkerId = string;
 export type TaskId = string;

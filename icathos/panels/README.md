@@ -78,17 +78,20 @@ panels.select(workerId);
 | Districts | the `district` ids on workers and tasks, most workers in a Stage 2 state first |
 | Approvals count | tasks in Ready to merge, tasks with a `needs-owner` blocker, and workers with a `needs-owner` blocker whose task isn't already counted |
 
-## The contract shim (TEMPORARY: mirrors icathos/api (#21), delete when #21 merges)
+## The contract shim (TEMPORARY read-only mirror of #21 at 07de8e8; deleted when #21 merges)
 
-The panels consume `icathos/api/` and never redefine it. The Backend desk's contract (#21) isn't on
-`main` yet, so `contract.ts` stands in for it under the owner's rule:
-- **minimal:** it declares only the fields the panels read, with the names and types of #21's
-  corrected head `07de8e8` (unapproved material; its delta review is in progress);
-- **marked:** its first line is "TEMPORARY: mirrors icathos/api (#21), delete when #21 merges";
-- **no logic:** types and interfaces only.
+The panels consume `icathos/api/` and never redefine it. The Backend desk's contract (#21) is frozen
+at `07de8e8e48307628f16c8d834ecd77b652f6370b` and is still unapproved until its two reviews pass. Its
+`icathos/api/README.md` is the canonical spec. It isn't on `main` yet, so `contract.ts` stands in for
+it under the owner's rule:
+- **minimal and read-only:** it declares only the fields the panels read, all `readonly`, with the
+  names and types of #21 at `07de8e8`, and none of the old shapes;
+- **marked:** its first line is "TEMPORARY read-only mirror of icathos/api (#21) at 07de8e8; deleted
+  when #21 merges";
+- **no logic beyond reading:** types and interfaces only.
 
-`tests/panels/shim.test.ts` enforces all three: the marker, no functions or values, and no declared
-field that the panels don't read.
+`tests/panels/shim.test.ts` enforces this: the marker and the full head, every field and array
+`readonly`, no functions or values, and no declared field that the panels don't read.
 
 The shim holds no logic, so until #21 merges the panels follow the contract's two display rules in
 their own code, in `usage-view.ts`:
