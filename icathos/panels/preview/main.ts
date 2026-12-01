@@ -1,0 +1,69 @@
+// The panels' stand-alone preview, on FIXTURE data: the snapshot the Backend desk's fixture backend
+// serves (see ../fixture-snapshot.ts). Used for development and the deterministic screenshots.
+//
+//   ?clock=manual      the clock stays at the fixture's "now" until the test hook moves it
+//   ?motion=reduced    transitions off
+//   ?status=connecting show the panels before the first snapshot
+//   ?status=resyncing  show the last synced snapshot while not live
+//
+// Every snapshot handed to the panels is deep-frozen, so a panel that wrote to one would throw
+// (modules run in strict mode) and the screenshot checks would catch the error.
+import './preview.css';
+import { mountPanels } from '../index.js';
+import type { ProviderUsage, Snapshot, SyncStatus } from '../contract.js';
+import { deepFreeze } from '../freeze.js';
+import { FIXTURE_NOW, FIXTURE_SNAPSHOT } from '../fixture-snapshot.js';
+
+declare global {
+  interface Window {
+    __icathosPanels?: {
+      ready: boolean;
+      /** Move the manual clock on. */
+      advance(ms: number): void;
+      /** Replace one provider's usage, the way a `usage.updated` event would (fixture driver). */
+      setUsage(usage: ProviderUsage): void;
+      /** The sync status a ClientStore would report. */
+      setStatus(status: SyncStatus): void;
+      /** The current (frozen) snapshot; clone it before changing anything. */
+      snapshot(): Snapshot;
+    };
+  }
+}
+
+const params = new URLSearchParams(location.search);
+const manual = params.get('clock') === 'manual';
+const start = Date.now();
+let offset = 0;
+const now = () => (manual ? FIXTURE_NOW + offset : FIXTURE_NOW + (Date.now() - start));
+
+const app = document.getElementById('app');
+if (!app) throw new Error('icathos panels preview: #app is missing');
+
+const reduced = params.get('motion') === 'reduced' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const panels = mountPanels(app, { now, timeZone: 'America/New_York', tickMs: manual ? 0 : 30_000, reducedMotion: reduced });
+
+let snap: Snapshot = deepFreeze(structuredClone(FIXTURE_SNAPSHOT));
+const asked = params.get('status');
+let status: SyncStatus = asked === 'connecting' || asked === 'resyncing' ? asked : 'live';
+panels.update(status === 'connecting' ? null : snap, status);
+
+window.__icathosPanels = {
+  ready: true,
+  advance(ms) {
+    offset += ms;
+    panels.refresh();
+  },
+  setUsage(usage) {
+    snap = deepFreeze({
+      ...snap,
+      seq: snap.seq + 1,
+      usage: [...snap.usage.filter((u) => u.provider !== usage.provider), structuredClone(usage)].sort((a, b) => (a.provider < b.provider ? -1 : 1)),
+    });
+    panels.update(snap, status);
+  },
+  setStatus(s) {
+    status = s;
+    panels.update(s === 'connecting' ? null : snap, s);
+  },
+  snapshot: () => snap,
+};

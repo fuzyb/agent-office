@@ -1,0 +1,32 @@
+/* The panels' stand-alone preview. The world is the Scene desk's; here a plain night backdrop
+   (the mockup's sky gradient) stands where the scene canvas will be. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #080a14;
+  overflow: hidden;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+.pv-scene {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 70% 70% at 50% 40%, #1a1f3d 0%, #070912 100%);
+}
+
+.pv-scene::after {
+  content: 'Scene canvas (Scene desk) mounts under the panels here';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font: 12px 'Segoe UI', system-ui, sans-serif;
+  color: #3a3f5c;
+  letter-spacing: 0.06em;
+}
