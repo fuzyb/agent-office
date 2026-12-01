@@ -13,11 +13,11 @@
 // card on the right; the chat bar and team channel along the bottom.
 import { createChatBar } from './chatbar.js';
 import type { Command, CommandResult, Snapshot, SyncStatus, WorkerId } from './contract.js';
-import { approvalItems, districtViews } from './derive.js';
+import { districtViews } from './derive.js';
 import { h, setText } from './dom.js';
 import { shownSync } from './sync-view.js';
 import { createLeftColumn } from './sidepanels.js';
-import { chiefOf, channelLines, districtRows, rundownView, unitView } from './side-view.js';
+import { chiefOf, districtRows, unitView } from './side-view.js';
 import { createTopBar } from './topbar.js';
 import { createUnitCard } from './unitcard.js';
 import { usageViews } from './usage-view.js';
@@ -57,7 +57,7 @@ export interface Panels {
 }
 
 export const UPDATE_UNAVAILABLE = 'Update & restart is not available yet: the API has no update command until Stage 4.';
-export const APPROVALS_UNAVAILABLE = 'The Approvals tray screen is not built yet; it comes in a following panels PR. The count is live.';
+export const APPROVALS_UNAVAILABLE = "Approvals aren't in the feed yet, so there is no count and no tray to open.";
 
 export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels {
   const now = opts.now ?? (() => Date.now());
@@ -73,7 +73,6 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       render();
       opts.onDistrict?.(id);
     },
-    onApprovals() {},
     approvalsUnavailable: APPROVALS_UNAVAILABLE,
     updateUnavailable: UPDATE_UNAVAILABLE,
   });
@@ -99,16 +98,15 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       districts,
       selectedDistrict: district,
       usage: state ? usageViews(state.usage, t, tz) : null,
-      approvals: state ? approvalItems(state).length : null,
     });
-    left.update(state ? rundownView(state, t, tz) : null, state ? districtRows(state) : []);
+    // The rundown, the team channel and the Approvals count are "not in the feed yet" (feed-labels.ts).
+    left.update(state !== null, state ? districtRows(state) : []);
     const unit = state ? unitView(state, selected, t, tz) : null;
     card.update(unit);
     const chief = state ? chiefOf(state) : null;
     chat.update({
       chief: chief ? { id: chief.id, name: chief.name } : null,
       unit: unit ? { id: unit.id, name: unit.name } : null,
-      channel: state ? channelLines(state) : [],
       ready: state !== null,
     });
     // Fixture data must say so on screen (api/README.md).

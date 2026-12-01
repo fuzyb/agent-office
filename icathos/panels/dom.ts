@@ -51,24 +51,26 @@ export function uid(prefix: string): string {
 }
 
 /**
- * Make a button "not available yet": it stays focusable (so keyboard and screen-reader users can
- * reach the reason), says why in a described-by note and tooltip, and ignores activation.
+ * Make a command button "not available yet" (the Chiefs' rule: a command known to be unavailable is
+ * disabled, with its reason, and can't be clicked). The button gets the native `disabled` attribute,
+ * so it takes no clicks, key presses or focus. Its reason goes in the tooltip and in `note`, which the
+ * button points to with aria-describedby; panels with room show that note as visible text.
  */
 export function markUnavailable(btn: HTMLButtonElement, reason: string | null, note: HTMLElement): void {
   if (reason) {
-    btn.setAttribute('aria-disabled', 'true');
+    btn.disabled = true;
     btn.title = reason;
     note.textContent = reason;
     btn.setAttribute('aria-describedby', note.id);
   } else {
-    btn.removeAttribute('aria-disabled');
+    btn.disabled = false;
     btn.removeAttribute('title');
     btn.removeAttribute('aria-describedby');
     note.textContent = '';
   }
 }
 
-/** True when a button was marked unavailable; click handlers return early on it. */
-export function isUnavailable(btn: HTMLElement): boolean {
-  return btn.getAttribute('aria-disabled') === 'true';
+/** True when a button was marked unavailable; click handlers also return early on it. */
+export function isUnavailable(btn: HTMLButtonElement): boolean {
+  return btn.disabled;
 }

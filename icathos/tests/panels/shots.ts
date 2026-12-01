@@ -51,7 +51,8 @@ interface TopBarRead {
   codex: UsageRead;
   approvals: string;
   approvalsCount: string;
-  update: { disabled: string | null; why: string };
+  approvalsDisabled: boolean;
+  update: { disabled: boolean; why: string };
   origin: string | null;
   conn: string;
   pointerEvents: string;
@@ -77,7 +78,8 @@ const READ_TOP_BAR = `(() => {
     codex: usage('codex'),
     approvals: q('.icp-approvals').getAttribute('aria-label'),
     approvalsCount: q('.icp-count').textContent,
-    update: { disabled: q('.icp-update').getAttribute('aria-disabled'), why: q('.icp-update').title },
+    approvalsDisabled: q('.icp-approvals').disabled,
+    update: { disabled: q('.icp-update').disabled, why: q('.icp-update').title },
     origin: q('.icp-origin').hidden ? null : q('.icp-origin').textContent,
     conn: q('.icp-conn').textContent,
     pointerEvents: getComputedStyle(q('.icp-overlay')).pointerEvents,
@@ -124,18 +126,18 @@ export async function run(out: string, port: number): Promise<{ failures: string
     check(failures, live.claude.meterNow === '34', 'claude meter 34');
     check(failures, live.codex.text === 'Codex · session unknown weekly unknown today unknown', `codex: ${live.codex.text}`);
     check(failures, live.codex.meterNow === null && live.codex.session === 'unknown' && live.codex.today === 'unknown', 'codex meter has no value');
-    check(failures, live.approvalsCount === '1' && live.approvals === 'Approvals: 1 waiting for you', `approvals ${live.approvals}`);
-    check(failures, live.update.disabled === 'true' && /no update command/.test(live.update.why ?? ''), 'update disabled with its reason');
+    // Approvals aren't in the feed yet: no count, the agreed label, and the button is disabled.
+    check(failures, live.approvalsCount === 'not in the feed yet' && live.approvals === 'Approvals: not in the feed yet' && live.approvalsDisabled === true, `approvals ${live.approvals} / disabled ${live.approvalsDisabled}`);
+    check(failures, live.update.disabled === true && /no update command/.test(live.update.why ?? ''), 'update disabled with its reason');
     check(failures, live.origin === 'FIXTURE: sample data, not live workers', `origin badge ${live.origin}`);
     check(failures, live.pointerEvents === 'none', 'the overlay lets clicks through to the canvas');
     const connecting = (results['panels-main-1366x768-connecting'] as { bar: Awaited<ReturnType<typeof readTopBar>> }).bar;
-    check(failures, connecting.conn === 'Connecting… · not live' && connecting.approvalsCount === '…' && connecting.claude.text.includes('…') && connecting.origin === null, `connecting shows no figures and says not live (${connecting.conn})`);
+    check(failures, connecting.conn === 'Connecting… · not live' && connecting.claude.text.includes('…') && connecting.origin === null, `connecting shows no figures and says not live (${connecting.conn})`);
     check(failures, live.conn === '', 'live shows no connection badge');
     // Resyncing: the last synced figures stay, dimmed, and the bar says plainly it is not live.
     const resync = (results['panels-main-1366x768-resyncing'] as { bar: Awaited<ReturnType<typeof readTopBar>> }).bar;
     check(failures, resync.conn === 'Resyncing · not live', `resyncing badge (${resync.conn})`);
     check(failures, resync.claude.text === live.claude.text, 'resyncing keeps the last synced figures');
-    check(failures, /not live/.test(resync.approvals), `approvals says not live while resyncing (${resync.approvals})`);
 
     // Fail closed: a status the panels don't know (a later API's, or a bug's) is never shown as live.
     {
@@ -146,7 +148,7 @@ export async function run(out: string, port: number): Promise<{ failures: string
       const dimmed = await page.evaluate(() => document.querySelector('.icp-topbar')!.getAttribute('data-status'));
       const overlay = await page.evaluate(() => (document.querySelector('.icp-overlay') as HTMLElement).dataset.status);
       results.unknownStatus = { conn: odd.conn, dimmed, overlay };
-      check(failures, odd.conn === 'Resyncing · not live' && dimmed === 'resyncing' && overlay === 'resyncing' && /not live/.test(odd.approvals), `an unknown status shows "Resyncing · not live" and dims the side panels (${odd.conn}, ${dimmed}, ${overlay})`);
+      check(failures, odd.conn === 'Resyncing · not live' && dimmed === 'resyncing' && overlay === 'resyncing', `an unknown status shows "Resyncing · not live" and dims the side panels (${odd.conn}, ${dimmed}, ${overlay})`);
       await page.close();
     }
 
@@ -182,7 +184,9 @@ export async function run(out: string, port: number): Promise<{ failures: string
       await page.close();
     }
 
-    // Keyboard: Tab reaches the districts, both usage groups, Approvals and Update, in that order, with a visible focus ring.
+    // Keyboard: Tab reaches the districts, both usage groups, then the unit card's available commands,
+    // with a visible focus ring. Disabled commands (Approvals, Update, Assign, Pause) are skipped: they
+    // can't be clicked or focused, and their reasons are shown as text.
     {
       const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
       await open(page, port);
@@ -192,21 +196,27 @@ export async function run(out: string, port: number): Promise<{ failures: string
         order.push(await page.evaluate(() => {
           const a = document.activeElement as HTMLElement;
           const ring = getComputedStyle(a).outlineStyle !== 'none';
-          return `${a.dataset.district ?? a.dataset.provider ?? a.className}${ring ? '' : ' (no ring)'}`;
+          return `${a.dataset.district ?? a.dataset.provider ?? a.dataset.action ?? a.className}${ring ? '' : ' (no ring)'}`;
         }));
       }
       results.keyboard = order;
-      check(failures, JSON.stringify(order) === JSON.stringify(['icathos', 'galexii', 'claude', 'codex', 'icp-approvals', 'icp-update']), `tab order ${JSON.stringify(order)}`);
-      await page.keyboard.press('Shift+Tab');
-      await page.keyboard.press('Enter'); // Approvals is marked unavailable: nothing happens, no error
+      check(failures, JSON.stringify(order) === JSON.stringify(['icathos', 'galexii', 'claude', 'codex', 'talk', 'home']), `tab order ${JSON.stringify(order)}`);
+      // Back to the Codex usage group for the focus picture and the focus-survives-updates check.
+      for (let i = 0; i < 2; i++) await page.keyboard.press('Shift+Tab');
       await page.screenshot({ path: resolve(out, 'panels-main-1366x768-keyboard-focus.png'), clip: { x: 0, y: 0, width: 1366, height: 120 } });
       // Data changes don't steal focus.
       await page.evaluate(() => {
         const u = window.__icathosPanels!.snapshot().usage.find((x) => x.provider === 'claude')!;
         window.__icathosPanels!.setUsage({ ...u, session: { ...u.session, usedPct: 41 } });
       });
-      const still = await page.evaluate(() => (document.activeElement as HTMLElement).className);
-      check(failures, still === 'icp-approvals', `focus kept across an update (${still})`);
+      const still = await page.evaluate(() => (document.activeElement as HTMLElement).dataset.provider);
+      check(failures, still === 'codex', `focus kept across an update (${still})`);
+      // A disabled command can't be clicked: a forced click on Approvals or Update does nothing and throws nothing.
+      const errors: string[] = [];
+      page.on('pageerror', (e) => errors.push(String(e)));
+      await page.click('.icp-approvals', { force: true });
+      await page.click('.icp-update', { force: true });
+      check(failures, errors.length === 0, `clicking disabled top-bar commands raised errors: ${errors.join('; ')}`);
       await page.close();
     }
 

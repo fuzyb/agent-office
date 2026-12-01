@@ -1,67 +1,59 @@
-// The rundown, districts, unit card and team channel show only what the snapshot backs.
+// The districts, the unit card and the chat targets show only what the snapshot backs, with the
+// labels both Chiefs agreed for what the feed doesn't carry yet (feed-labels.ts).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Command, Snapshot, Task, Worker } from '../../panels/contract.js';
+import { DISTRICT_BAR_LABEL, LAST_MESSAGE_AGE, NOT_IN_FEED, providerUsageLabel } from '../../panels/feed-labels.js';
 import { FIXTURE_NOW, FIXTURE_SNAPSHOT } from '../../panels/fixture-snapshot.js';
 import { deepFreeze } from '../../panels/freeze.js';
-import { channelLines, chiefOf, districtRows, rundownView, shownState, unitView } from '../../panels/side-view.js';
+import { chiefOf, districtRows, shownState, unitView } from '../../panels/side-view.js';
 import { resultText } from '../../panels/unitcard.js';
 
 const TZ = 'America/New_York';
 const S: Snapshot = deepFreeze(structuredClone(FIXTURE_SNAPSHOT));
 const snap = (p: Partial<Snapshot>): Snapshot => deepFreeze({ ...structuredClone(FIXTURE_SNAPSHOT), ...p });
-const task = (id: string): Task => S.tasks.find((t) => t.id === id) as Task;
 const worker = (id: string): Worker => S.workers.find((w) => w.id === id) as Worker;
 
-test('the fixture rundown: 0 shipped today, 3 in progress, 0 blocked, 1 needs you, and why', () => {
-  const r = rundownView(S, FIXTURE_NOW, TZ);
-  assert.deepEqual([r.shippedToday, r.inProgress, r.blocked, r.needYou], [0, 3, 0, 1]);
-  assert.equal(r.asOf, 'As of 12:30 PM');
-  assert.equal(r.headline, 'Needs you: Needs your OK on a package (Codex Chief).');
+test('the agreed labels, word for word', () => {
+  assert.equal(NOT_IN_FEED, 'not in the feed yet');
+  assert.equal(DISTRICT_BAR_LABEL, 'tasks done / total');
+  assert.equal(LAST_MESSAGE_AGE, 'unknown');
+  assert.equal(providerUsageLabel('claude'), 'provider usage, shared by all Claude workers');
+  assert.equal(providerUsageLabel('codex'), 'provider usage, shared by all Codex workers');
 });
 
-test('rundown counts: done today only, blocked excludes the owner\'s items, the headline names the blocker', () => {
-  const doneToday: Task = { ...task('fx-t5'), id: 'x-done', column: 'done', updatedAt: '2026-12-01T14:00:00.000Z' };
-  const doneYesterday: Task = { ...task('fx-t5'), id: 'x-old', column: 'done', updatedAt: '2026-12-01T04:00:00.000Z' }; // 23:00 the day before in New York
-  const stuck: Task = { ...task('fx-t2'), id: 'x-stuck', blockers: [{ kind: 'environment', text: "Reviewer H's sandbox has no network" }] };
-  const r = rundownView(snap({ tasks: [...S.tasks, doneToday, doneYesterday, stuck] }), FIXTURE_NOW, TZ);
-  assert.equal(r.shippedToday, 1);
-  assert.equal(r.inProgress, 4);
-  assert.equal(r.blocked, 1);
-  assert.equal(r.needYou, 1);
-  assert.equal(r.headline, "Blocked: Reviewer H's sandbox has no network (Builder 2).");
-});
-
-test('nothing waiting reads as such', () => {
-  const r = rundownView(snap({ workers: [], tasks: [] }), FIXTURE_NOW, TZ);
-  assert.deepEqual([r.shippedToday, r.inProgress, r.blocked, r.needYou], [0, 0, 0, 0]);
-  assert.match(r.headline, /Nothing is blocked/);
-});
-
-test('districts: tasks done out of tasks listed; no milestone is claimed', () => {
+test('district bars are "tasks done / total", never milestone progress', () => {
   assert.deepEqual(districtRows(S), [
-    { id: 'icathos', name: 'Icathos', detail: '0 of 5 tasks done', pct: 0 },
-    { id: 'galexii', name: 'Galexii', detail: '0 of 1 task done', pct: 0 },
+    { id: 'icathos', name: 'Icathos', value: '0 / 5', label: 'tasks done / total', pct: 0 },
+    { id: 'galexii', name: 'Galexii', value: '0 / 1', label: 'tasks done / total', pct: 0 },
   ]);
+  const t: Task = { ...(S.tasks.find((x) => x.id === 'fx-t5') as Task), column: 'done' };
+  const oneDone = districtRows(snap({ tasks: S.tasks.map((x) => (x.id === 'fx-t5' ? t : x)) }));
+  assert.deepEqual([oneDone[0].value, oneDone[0].pct], ['1 / 5', 20]);
   const noTasks = districtRows(snap({ tasks: [] }));
-  assert.deepEqual(noTasks.map((d) => [d.detail, d.pct]), [['no tasks yet', null], ['no tasks yet', null]]);
+  assert.deepEqual(noTasks.map((d) => [d.value, d.pct]), [['no tasks yet', null], ['no tasks yet', null]]);
+  assert.doesNotMatch(JSON.stringify(districtRows(S)), /milestone/i);
 });
 
-test("the unit card for Builder 2: the mockup's card, from the snapshot", () => {
+test("the unit card for Builder 2: provider usage shared by all Claude workers, last message age unknown", () => {
   const u = unitView(S, 'fx-builder', FIXTURE_NOW, TZ)!;
   assert.equal(u.name, 'Builder 2');
   assert.equal(u.subtitle, 'Builder · Claude');
   assert.deepEqual([u.state, u.stateLabel], ['working', 'Working']);
   assert.deepEqual(u.task, { title: 'World scene: citadel tiles and ruins', linked: true, steps: '3 of 5 steps done · Lighting', pct: 60 });
   assert.equal(u.lastMessage, 'Ruins pass done, lighting next');
-  assert.equal(u.usage, 'Claude, all workers: session 34% · weekly 16% · today 5%');
+  assert.equal(u.lastMessageAge, 'unknown');
+  assert.equal(u.usageLabel, 'provider usage, shared by all Claude workers');
+  assert.equal(u.usage, 'session 34% · weekly 16% · today 5%');
+  assert.doesNotMatch(JSON.stringify(u), /this worker's usage/i);
 });
 
-test('a Codex unit shows its usage as unknown; a needs-you unit shows its blocker', () => {
+test('a Codex unit: provider usage shared by all Codex workers, unknown; a needs-you unit shows its blocker', () => {
   const u = unitView(S, 'fx-codex-chief', FIXTURE_NOW, TZ)!;
   assert.deepEqual([u.state, u.stateLabel], ['needs-you', 'Needs you']);
   assert.equal(u.blocker, 'Needs your OK on a package');
-  assert.equal(u.usage, 'Codex, all workers: session unknown · weekly unknown · today unknown');
+  assert.equal(u.usageLabel, 'provider usage, shared by all Codex workers');
+  assert.equal(u.usage, 'session unknown · weekly unknown · today unknown');
 });
 
 test('Stage 2: a paused (or idle, starting, unknown) worker reads "State unavailable", never "Paused"', () => {
@@ -69,7 +61,6 @@ test('Stage 2: a paused (or idle, starting, unknown) worker reads "State unavail
   const u = unitView(S, 'fx-paused', FIXTURE_NOW, TZ)!;
   assert.deepEqual([u.state, u.stateLabel], ['unavailable', 'State unavailable']);
   assert.equal(u.lastMessage, null, 'its own "Paused, work saved" is not shown');
-  // Everything shown (not the fixture's internal id, "fx-paused").
   const { id: _id, ...shown } = u;
   assert.doesNotMatch(JSON.stringify(shown), /paus/i);
 });
@@ -89,13 +80,6 @@ test('no task, a dangling task link, and unreported progress are each said plain
 test('an unknown or missing selection gives no card', () => {
   assert.equal(unitView(S, null, FIXTURE_NOW, TZ), null);
   assert.equal(unitView(S, 'nobody', FIXTURE_NOW, TZ), null);
-});
-
-test("the team channel: units' latest words, Stage 2 units only (no paused unit's message)", () => {
-  const lines = channelLines(S, 10);
-  assert.ok(lines.length === 5);
-  assert.ok(lines.every((l) => l.workerId !== 'fx-paused'));
-  assert.equal(channelLines(S).length, 3);
 });
 
 test('the Chief the chat bar talks to: the Claude Chief first', () => {

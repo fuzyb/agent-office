@@ -30,7 +30,6 @@ export interface Worker {
   readonly district: DistrictId | null;
   readonly taskId: TaskId | null;
   readonly state: WorkerState;
-  readonly stateSince: string;
   readonly stateSource: FactSource;
   readonly blocker: Blocker | null;
   readonly lastMessage: string | null;
@@ -50,7 +49,6 @@ export interface Task {
   readonly ownerWorkerId: WorkerId | null;
   readonly progress: Progress | null;
   readonly blockers: readonly Blocker[];
-  readonly updatedAt: string;
 }
 
 export interface UsageWindow {

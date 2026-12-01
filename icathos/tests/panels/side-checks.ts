@@ -1,5 +1,6 @@
 // Browser checks for the side panels (rundown, districts, unit card, chat bar, team channel), run by
-// shots.ts against the preview build. Each check reads the real DOM.
+// shots.ts against the preview build. Each check reads the real DOM. The labels are the ones both
+// Chiefs agreed for what the feed doesn't carry yet (panels/feed-labels.ts).
 import { resolve } from 'node:path';
 import type { Browser, Page } from 'playwright-core';
 
@@ -13,9 +14,10 @@ const READ_SIDE = `(() => {
   const btn = (a) => {
     const b = q('.icp-unit [data-action="' + a + '"]');
     const why = b.getAttribute('aria-describedby');
-    return { text: b.textContent, disabled: b.getAttribute('aria-disabled'), title: b.title, why: why ? document.getElementById(why).textContent : null };
+    return { text: b.textContent, disabled: b.disabled, title: b.title, why: why ? document.getElementById(why).textContent : null };
   };
   const card = q('.icp-unit');
+  const monospace = [...card.querySelectorAll('*')].some((e) => /mono|consolas|menlo|courier/i.test(getComputedStyle(e).fontFamily));
   return {
     rundown: t('.icp-rundown'),
     districts: [...document.querySelectorAll('.icp-district-row')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim()),
@@ -28,18 +30,23 @@ const READ_SIDE = `(() => {
       task: t('.icp-task'),
       steps: t('.icp-unit .icp-row-sub'),
       meter: q('.icp-unit-bar').getAttribute('aria-valuenow'),
-      term: t('.icp-term'),
+      lastLabel: t('.icp-last-label'),
+      last: t('.icp-last-text'),
+      usageLabel: t('.icp-usage-label'),
       usage: t('.icp-unit-usage'),
       blocker: q('.icp-blocker').hidden ? null : t('.icp-blocker'),
+      why: t('.icp-unit .icp-why'),
+      monospace,
       talk: btn('talk'), assign: btn('assign'), pause: btn('pause'), home: btn('home'),
       status: t('.icp-cmd-status'),
     },
     chat: {
-      targets: [...document.querySelectorAll('.icp-target')].map((b) => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? ' [on]' : '') + (b.getAttribute('aria-disabled') === 'true' ? ' [unavailable]' : '')),
+      targets: [...document.querySelectorAll('.icp-target')].map((b) => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? ' [on]' : '') + (b.disabled ? ' [disabled]' : '')),
       placeholder: q('.icp-input').placeholder,
       value: q('.icp-input').value,
-      send: q('.icp-send').getAttribute('aria-disabled'),
+      send: q('.icp-send').disabled,
       status: t('.icp-chat-status'),
+      why: t('.icp-chat .icp-why'),
     },
     channel: t('.icp-channel'),
     overlayText: q('.icp-overlay').innerText,
@@ -51,14 +58,17 @@ const RECTS = `(() => {
   return { top: r('.icp-topbar'), left: r('.icp-left'), unit: r('.icp-unit'), chat: r('.icp-chat'), channel: r('.icp-channel'), vw: innerWidth, vh: innerHeight };
 })()`;
 
+interface Btn { text: string; disabled: boolean; title: string; why: string | null }
+
 export interface SideRead {
   rundown: string;
   districts: string[];
-  card: Record<string, unknown> & {
-    state: string | null; name: string; pill: string; task: string; steps: string; term: string; usage: string; blocker: string | null; status: string | null; meter: string | null;
-    talk: { disabled: string | null }; assign: { disabled: string | null; why: string | null }; pause: { disabled: string | null; why: string | null; title: string }; home: { text: string; disabled: string | null; why: string | null };
+  card: {
+    state: string | null; name: string; sub: string; pill: string; pillTitle: string; task: string; steps: string; meter: string | null;
+    lastLabel: string; last: string; usageLabel: string; usage: string; blocker: string | null; why: string; monospace: boolean; status: string | null;
+    talk: Btn; assign: Btn; pause: Btn; home: Btn;
   };
-  chat: { targets: string[]; placeholder: string; value: string; send: string | null; status: string | null };
+  chat: { targets: string[]; placeholder: string; value: string; send: boolean; status: string | null; why: string };
   channel: string;
   overlayText: string;
 }
@@ -75,20 +85,30 @@ export async function sideChecks(browser: Browser, open: Open, out: string, chec
     await open(page);
     const s = await readSide(page);
     results.side = s;
-    check(s.rundown === 'Morning rundown As of 12:30 PM · counted from the snapshot 0 shipped today 3 in progress 0 blocked 1 need you Needs you: Needs your OK on a package (Codex Chief).', `rundown: ${s.rundown}`);
-    check(JSON.stringify(s.districts) === JSON.stringify(['Icathos 0% 0 of 5 tasks done', 'Galexii 0% 0 of 1 task done']), `districts: ${JSON.stringify(s.districts)}`);
+    // The rundown, the team channel and the Approvals count are "not in the feed yet": no figures.
+    check(/^Morning rundown not in the feed yet/.test(s.rundown) && !/\d/.test(s.rundown), `rundown: ${s.rundown}`);
+    check(s.channel === 'TEAM CHANNEL Worker-to-worker messages are not in the feed yet.', `channel: ${s.channel}`);
+    // District bars are "tasks done / total", never milestone progress.
+    check(JSON.stringify(s.districts) === JSON.stringify(['Icathos 0 / 5 tasks done / total', 'Galexii 0 / 1 tasks done / total']), `districts: ${JSON.stringify(s.districts)}`);
+    check(!/milestone/i.test(s.overlayText), 'no "milestone" anywhere');
     const c = s.card;
     check(c.name === 'Builder 2' && c.sub === 'Builder · Claude' && c.pill === 'Working' && c.state === 'working', `card head: ${c.name} / ${c.pill}`);
     check(c.task === 'World scene: citadel tiles and ruins' && c.steps === '3 of 5 steps done · Lighting 60%' && c.meter === '60', `card task: ${c.task} / ${c.steps} / ${c.meter}`);
-    check(c.term === '> Ruins pass done, lighting next', `card term: ${c.term}`);
-    check(c.usage === 'Claude, all workers: session 34% · weekly 16% · today 5%', `card usage: ${c.usage}`);
-    check(c.talk.disabled === null, 'Talk is available');
-    check(c.assign.disabled === 'true' && c.assign.why === 'Assign comes with the Task board.', `Assign unavailable with its reason (${c.assign.why})`);
-    check(c.pause.disabled === 'true' && c.pause.why === 'Pause comes later' && c.pause.title === 'Pause comes later', `Pause disabled: "Pause comes later" (${c.pause.why})`);
-    check(c.home.disabled === null && c.home.text === 'Send home', 'Send home is available (command channel present)');
-    check(JSON.stringify(s.chat.targets) === JSON.stringify(['Chief', 'Builder 2 [on]', 'District [unavailable]']), `chat targets: ${JSON.stringify(s.chat.targets)}`);
+    // The last message: the worker's words, its age unknown, and no raw log output on the card.
+    check(c.lastLabel === 'LAST MESSAGE · age unknown' && c.last === 'Ruins pass done, lighting next', `last message: ${c.lastLabel} / ${c.last}`);
+    check(!c.monospace && !/^>/.test(c.last), 'no raw log output on the card (no monospace, no prompt marks)');
+    // Usage: the provider's, shared by all its workers; never "this worker's usage".
+    check(c.usageLabel === 'PROVIDER USAGE, SHARED BY ALL CLAUDE WORKERS' && c.usage === 'session 34% · weekly 16% · today 5%', `card usage: ${c.usageLabel} / ${c.usage}`);
+    check(!/this worker'?s usage/i.test(s.overlayText), 'never "this worker\'s usage"');
+    // Commands known to be unavailable are disabled, with their reason shown.
+    check(c.talk.disabled === false, 'Talk is available');
+    check(c.assign.disabled === true && c.assign.why === 'Assign comes with the Task board.', `Assign disabled with its reason (${c.assign.why})`);
+    check(c.pause.disabled === true && c.pause.why === 'Pause comes later' && c.pause.title === 'Pause comes later', `Pause disabled: "Pause comes later" (${c.pause.why})`);
+    check(c.why === 'Assign comes with the Task board. Pause comes later', `the reasons are shown as text under the buttons: ${c.why}`);
+    check(c.home.disabled === false && c.home.text === 'Send home', 'Send home is available (command channel present)');
+    check(JSON.stringify(s.chat.targets) === JSON.stringify(['Chief', 'Builder 2 [on]', 'District [disabled]']), `chat targets: ${JSON.stringify(s.chat.targets)}`);
+    check(s.chat.why === "Talking to a whole district isn't in the API yet.", `the chat bar shows why District is disabled: ${s.chat.why}`);
     check(s.chat.placeholder === 'Message Builder 2…', `chat placeholder: ${s.chat.placeholder}`);
-    check(/^TEAM CHANNEL Direct messages aren't in the API yet/.test(s.channel) && !/Galexii R1/.test(s.channel), `channel: ${s.channel}`);
     check(!/paus/i.test(s.overlayText.replace(/Pause comes later|\bPause\b/g, '')), 'no "paused" state anywhere on the panels');
     check(/FIXTURE: sample data, not live workers/.test(s.overlayText), 'the fixture label is on screen');
 
@@ -110,8 +130,13 @@ export async function sideChecks(browser: Browser, open: Open, out: string, chec
     check(JSON.stringify(sent) === JSON.stringify([{ type: 'worker.talk', workerId: 'fx-builder', text: 'Status on the lighting pass?' }]), `talk command: ${JSON.stringify(sent)}`);
     await page.screenshot({ path: resolve(out, 'panels-main-1366x768-chat-refused.png') });
 
-    // 3. Pause does nothing; Send home asks to confirm, then shows the refusal.
-    await page.click('.icp-unit [data-action="pause"]', { force: true }); // aria-disabled: a real click must do nothing
+    // 3. Disabled commands can't be clicked: forced clicks on Pause, Assign and District do nothing.
+    //    Send home asks to confirm, then shows the refusal.
+    await page.click('.icp-unit [data-action="pause"]', { force: true });
+    await page.click('.icp-unit [data-action="assign"]', { force: true });
+    await page.click('.icp-target[data-target="district"]', { force: true });
+    const stillUnit = (await readSide(page)).chat.targets[1];
+    check(stillUnit === 'Builder 2 [on]', `a forced click on the disabled District target changes nothing (${stillUnit})`);
     await page.click('.icp-unit [data-action="home"]');
     const confirm = await readSide(page);
     check(confirm.card.home.text === 'Confirm' && /Press Confirm to send Builder 2 home/.test(confirm.card.status ?? ''), 'Send home asks to confirm');
@@ -119,7 +144,7 @@ export async function sideChecks(browser: Browser, open: Open, out: string, chec
     await page.waitForFunction(() => /Not sent/.test((document.querySelector('.icp-cmd-status') as HTMLElement).textContent ?? ''));
     const homed = await readSide(page);
     const sent2 = (await page.evaluate('window.__icathosPanels.sent()')) as { type: string }[];
-    check(sent2.map((c) => c.type).join(',') === 'worker.talk,worker.send-home', `pause sent nothing; send-home sent once (${sent2.map((c) => c.type)})`);
+    check(sent2.map((c) => c.type).join(',') === 'worker.talk,worker.send-home', `disabled commands sent nothing; send-home sent once (${sent2.map((c) => c.type)})`);
     check(homed.card.home.text === 'Send home', 'Send home resets after the result');
 
     // 4. Talk aims the chat at the unit and focuses the box.
@@ -131,18 +156,18 @@ export async function sideChecks(browser: Browser, open: Open, out: string, chec
     await page.close();
   }
 
-  // 5. Other units: needs you with its blocker; a Codex unit's unknown usage; a paused unit is "State unavailable".
+  // 5. Other units: needs you with its blocker; a Codex unit's usage; a paused unit is "State unavailable".
   {
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
     await open(page, 'select=fx-codex-chief');
     const s = await readSide(page);
     check(s.card.pill === 'Needs you' && s.card.blocker === 'Needs your OK on a package', `needs-you card: ${s.card.pill} / ${s.card.blocker}`);
-    check(s.card.usage === 'Codex, all workers: session unknown · weekly unknown · today unknown', `codex usage on the card: ${s.card.usage}`);
+    check(s.card.usageLabel === 'PROVIDER USAGE, SHARED BY ALL CODEX WORKERS' && s.card.usage === 'session unknown · weekly unknown · today unknown', `codex usage on the card: ${s.card.usageLabel} / ${s.card.usage}`);
     await page.screenshot({ path: resolve(out, 'panels-main-1366x768-needs-you.png') });
     await page.evaluate("window.__icathosPanels.select('fx-paused')");
     const p = await readSide(page);
     check(p.card.pill === 'State unavailable' && p.card.state === 'unavailable', `paused unit reads "State unavailable" (${p.card.pill})`);
-    check(!/paus/i.test(p.overlayText.replace(/Pause comes later|\bPause\b/g, '')), `"paused" hidden on a paused unit's card: ${p.card.term}`);
+    check(!/paus/i.test(p.overlayText.replace(/Pause comes later|\bPause\b/g, '')), `"paused" hidden on a paused unit's card: ${p.card.last}`);
     check(p.card.task === 'No task linked' && p.card.steps === 'No progress reported', 'no task and no progress said plainly');
     const width = await page.evaluate(() => (document.querySelector('.icp-unit-bar .icp-bar-fill') as HTMLElement).getBoundingClientRect().width);
     check(width === 0, `switching units jumps the bar to the new unit's progress, no slide from the last one (${width}px)`);
@@ -150,14 +175,14 @@ export async function sideChecks(browser: Browser, open: Open, out: string, chec
     await page.close();
   }
 
-  // 6. No command channel: Talk still aims the chat, but Send and Send home say why they can't.
+  // 6. No command channel: Talk still aims the chat, but Send and Send home are disabled, with the reason.
   {
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
     await open(page, 'commands=none');
     const s = await readSide(page);
     const why = 'Not connected to a backend yet, so commands cannot be sent.';
-    check(s.card.home.disabled === 'true' && s.card.home.why === why, 'Send home unavailable without a channel');
-    check(s.chat.send === 'true', 'Send unavailable without a channel');
+    check(s.card.home.disabled === true && s.card.home.why === why, 'Send home disabled without a channel');
+    check(s.chat.send === true && s.chat.why.includes(why), `Send disabled without a channel, reason shown (${s.chat.why})`);
     await page.close();
   }
 
@@ -168,7 +193,7 @@ export async function sideChecks(browser: Browser, open: Open, out: string, chec
     const empty = await page.evaluate(() => (document.querySelector('.icp-empty') as HTMLElement).hidden);
     const targets = (await readSide(page)).chat.targets;
     check(empty === false, 'the card asks to pick a unit when none is selected');
-    check(JSON.stringify(targets) === JSON.stringify(['Chief [on]', 'Unit [unavailable]', 'District [unavailable]']), `chat falls back to the Chief: ${JSON.stringify(targets)}`);
+    check(JSON.stringify(targets) === JSON.stringify(['Chief [on]', 'Unit [disabled]', 'District [disabled]']), `chat falls back to the Chief: ${JSON.stringify(targets)}`);
     await page.close();
   }
 }

@@ -1,11 +1,12 @@
 // The bottom row: the chat bar (talk to the Chief or the selected unit) and the team channel.
 //
 // The chat bar sends the contract's `worker.talk`. Talking to a whole district has no command yet,
-// so that target is unavailable with its reason. Every result, including a refusal such as `busy`,
-// is said under the bar; nothing is dropped silently. While a send is in flight, no second one starts.
-import type { Command, CommandResult, Provider, WorkerId } from './contract.js';
+// so that target is disabled, with its reason shown under the bar. Every result, including a refusal
+// such as `busy`, is said under the bar; nothing is dropped silently. While a send is in flight, no
+// second one starts. The team channel is "not in the feed yet" (feed-labels.ts).
+import type { Command, CommandResult, WorkerId } from './contract.js';
 import { h, isUnavailable, markUnavailable, setAttrs, setText, uid } from './dom.js';
-import type { ChannelLine } from './side-view.js';
+import { NOT_IN_FEED } from './feed-labels.js';
 import { NO_CHANNEL, resultText } from './unitcard.js';
 
 export const DISTRICT_TALK_UNAVAILABLE = "Talking to a whole district isn't in the API yet.";
@@ -16,8 +17,7 @@ export type ChatTarget = 'chief' | 'unit' | 'district';
 export interface ChatModel {
   chief: { id: WorkerId; name: string } | null;
   unit: { id: WorkerId; name: string } | null;
-  channel: ChannelLine[];
-  /** `null` before the first snapshot. */
+  /** False before the first snapshot. */
   ready: boolean;
 }
 
@@ -28,14 +28,13 @@ export interface ChatBar {
   aim(target: ChatTarget): void;
 }
 
-const CLOAK: Record<Provider, string> = { claude: 'icp-claude', codex: 'icp-codex' };
-
 export function createChatBar(onCommand?: (c: Command) => Promise<CommandResult>): ChatBar {
+  // Reasons for disabled targets and Send, shown as visible text under the bar (a disabled button takes no focus).
   const notes = {
-    chief: h('span', { class: 'icp-sr', id: uid('icp-chief-why') }),
-    unit: h('span', { class: 'icp-sr', id: uid('icp-unit-why') }),
-    district: h('span', { class: 'icp-sr', id: uid('icp-district-why') }),
-    send: h('span', { class: 'icp-sr', id: uid('icp-send-why') }),
+    chief: h('span', { class: 'icp-why-item', id: uid('icp-chief-why') }),
+    unit: h('span', { class: 'icp-why-item', id: uid('icp-unit-why') }),
+    district: h('span', { class: 'icp-why-item', id: uid('icp-district-why') }),
+    send: h('span', { class: 'icp-why-item', id: uid('icp-send-why') }),
   };
   const targets = {
     chief: h('button', { type: 'button', class: 'icp-target', 'data-target': 'chief' }, 'Chief'),
@@ -54,21 +53,17 @@ export function createChatBar(onCommand?: (c: Command) => Promise<CommandResult>
     { class: 'icp-glass icp-chat icp-interactive' },
     h('div', { class: 'icp-chat-row' }, h('div', { class: 'icp-targets', role: 'group', 'aria-label': 'Talk to' }, targets.chief, targets.unit, targets.district), h('label', { class: 'icp-sr', for: inputId }, 'Message'), input, send),
     status,
-    notes.chief,
-    notes.unit,
-    notes.district,
-    notes.send,
+    h('div', { class: 'icp-why' }, notes.chief, notes.unit, notes.district, notes.send),
   );
-  const lines = h('div', { class: 'icp-channel-lines' });
   const channel = h(
     'section',
-    { class: 'icp-glass icp-channel icp-interactive', 'aria-labelledby': 'icp-channel-h', tabindex: 0 },
+    { class: 'icp-glass icp-channel icp-interactive', 'aria-labelledby': 'icp-channel-h' },
     h('h2', { class: 'icp-label icp-channel-h', id: 'icp-channel-h' }, 'TEAM CHANNEL'),
-    lines,
+    h('div', { class: 'icp-channel-lines' }, h('div', { class: 'icp-not-in-feed' }, `Worker-to-worker messages are ${NOT_IN_FEED}.`)),
   );
   const el = h('div', { class: 'icp-bottom' }, chat, channel);
 
-  let model: ChatModel = { chief: null, unit: null, channel: [], ready: false };
+  let model: ChatModel = { chief: null, unit: null, ready: false };
   let target: ChatTarget = 'unit';
   let pending = false;
 
@@ -87,13 +82,6 @@ export function createChatBar(onCommand?: (c: Command) => Promise<CommandResult>
     const w = who();
     setAttrs(input, { placeholder: w ? `Message ${w.name}…` : 'Choose who to talk to', 'aria-describedby': status.id || null });
     input.disabled = !w;
-
-    lines.replaceChildren(
-      h('div', { class: 'icp-channel-note' }, "Direct messages aren't in the API yet · each unit's latest words"),
-      ...(model.channel.length
-        ? model.channel.map((l) => h('div', { class: 'icp-channel-line', 'data-worker': l.workerId }, h('span', { class: CLOAK[l.provider] }, l.name), `: ${l.text}`))
-        : [h('div', { class: 'icp-faint' }, model.ready ? 'No messages reported.' : '…')]),
-    );
   }
 
   for (const [k, b] of Object.entries(targets) as [ChatTarget, HTMLButtonElement][]) {

@@ -1,79 +1,37 @@
-// What the side panels show (the rundown, the districts, the unit card and the team channel), worked
-// out from the snapshot only. Pure, no DOM, never writes to the snapshot.
+// What the side panels show (the districts, the unit card, the chat targets), worked out from the
+// snapshot only. Pure, no DOM, never writes to the snapshot.
 //
-// The contract has no rundown, district, per-worker usage or team-channel model yet, so each view
-// shows only what the snapshot can back, and says plainly what isn't reported.
+// Until Backend adds the feeds, the panels use the labels both Chiefs agreed (feed-labels.ts): the
+// rundown, the team channel and the Approvals count are "not in the feed yet"; district bars are
+// "tasks done / total"; usage on the unit card is the provider's, shared by all its workers; a last
+// message's age is "unknown".
 import type { Provider, Snapshot, Task, Worker, WorkerId, WorkerState } from './contract.js';
-import { approvalItems, districtViews } from './derive.js';
-import { clockTime, localDate, titleCase } from './format.js';
+import { districtViews } from './derive.js';
+import { DISTRICT_BAR_LABEL, LAST_MESSAGE_AGE, providerUsageLabel } from './feed-labels.js';
+import { titleCase } from './format.js';
 import { isStage2State } from './stage.js';
 import { usageViews } from './usage-view.js';
-
-// ── Rundown ──────────────────────────────────────────────────────────────────
-
-export interface RundownView {
-  /** "As of 12:30 PM": when the figures were computed, on the owner's clock. */
-  asOf: string;
-  shippedToday: number;
-  inProgress: number;
-  blocked: number;
-  needYou: number;
-  /** One plain sentence about the most pressing thing, from the data. */
-  headline: string;
-}
-
-/** Things that are blocked on something other than the owner (the owner's are "need you"). */
-function blockedItems(s: Snapshot): { text: string; who: string | null }[] {
-  const out: { text: string; who: string | null }[] = [];
-  const seen = new Set<string>();
-  for (const t of s.tasks) {
-    const b = t.blockers.find((x) => x.kind !== 'needs-owner');
-    if (!b || t.column === 'done') continue;
-    seen.add(t.id);
-    out.push({ text: b.text, who: s.workers.find((w) => w.id === t.ownerWorkerId)?.name ?? null });
-  }
-  for (const w of s.workers) {
-    if (!w.blocker || w.blocker.kind === 'needs-owner' || (w.taskId && seen.has(w.taskId))) continue;
-    out.push({ text: w.blocker.text, who: w.name });
-  }
-  return out;
-}
-
-export function rundownView(s: Snapshot, nowMs: number, timeZone: string): RundownView {
-  const today = localDate(nowMs, timeZone);
-  const shippedToday = s.tasks.filter((t) => t.column === 'done' && Number.isFinite(Date.parse(t.updatedAt)) && localDate(Date.parse(t.updatedAt), timeZone) === today).length;
-  const inProgress = s.tasks.filter((t) => t.column === 'in-progress').length;
-  const blocked = blockedItems(s);
-  const approvals = approvalItems(s);
-  // "Need you": everything in the Approvals tray, plus any worker reporting needs-you that isn't in it.
-  const listed = new Set(approvals.map((a) => a.worker?.id).filter(Boolean));
-  const extraNeeds = s.workers.filter((w) => w.state === 'needs-you' && !listed.has(w.id));
-  const needYou = approvals.length + extraNeeds.length;
-  let headline: string;
-  if (blocked.length) headline = `Blocked: ${blocked[0].text}${blocked[0].who ? ` (${blocked[0].who})` : ''}.`;
-  else if (approvals.length) headline = `Needs you: ${approvals[0].reason}${approvals[0].worker ? ` (${approvals[0].worker.name})` : ''}.`;
-  else if (extraNeeds.length) headline = `${extraNeeds[0].name} needs you.`;
-  else headline = 'Nothing is blocked and nothing is waiting for you.';
-  return { asOf: `As of ${clockTime(nowMs, timeZone)}`, shippedToday, inProgress, blocked: blocked.length, needYou, headline };
-}
 
 // ── Districts panel ─────────────────────────────────────────────────────────
 
 export interface DistrictRow {
   id: string;
   name: string;
-  /** "2 of 5 tasks done", or "no tasks yet". */
-  detail: string;
+  /** "2 / 5" (tasks done / total), or "no tasks yet". */
+  value: string;
+  /** Always "tasks done / total": task completion, never milestone progress. */
+  label: string;
   /** 0..100, or null when the district has no tasks (an empty, hatched bar). */
   pct: number | null;
 }
 
-/** Tasks done out of tasks listed, per district. Milestones aren't in the contract yet, so none is claimed. */
+/** Tasks done out of all tasks, per district. Task completion only: no milestone is claimed. */
 export function districtRows(s: Snapshot): DistrictRow[] {
   return districtViews(s).map((d) => ({
     id: d.id,
     name: d.name,
-    detail: d.tasksTotal ? `${d.tasksDone} of ${d.tasksTotal} task${d.tasksTotal === 1 ? '' : 's'} done` : 'no tasks yet',
+    value: d.tasksTotal ? `${d.tasksDone} / ${d.tasksTotal}` : 'no tasks yet',
+    label: DISTRICT_BAR_LABEL,
     pct: d.tasksTotal ? Math.round((d.tasksDone / d.tasksTotal) * 100) : null,
   }));
 }
@@ -114,9 +72,13 @@ export interface UnitView {
     /** 0..100, or null when progress wasn't reported. */
     pct: number | null;
   };
-  /** The last thing the worker said, or null. */
+  /** The last thing the worker said, or null. Shown as a message, never as raw log output. */
   lastMessage: string | null;
-  /** Provider-level usage: the contract has no per-worker usage. */
+  /** Always "unknown": the feed has no timestamp on the last message yet. */
+  lastMessageAge: string;
+  /** "provider usage, shared by all Claude workers". Never "this worker's usage". */
+  usageLabel: string;
+  /** "session 34% · weekly 16% · today 5%". */
   usage: string;
 }
 
@@ -142,8 +104,8 @@ export function unitView(s: Snapshot, id: WorkerId | null, nowMs: number, timeZo
   }
   const u = usageViews(s.usage, nowMs, timeZone).find((v) => v.provider === w.provider);
   const usage = u
-    ? `${provider}, all workers: session ${u.session.value}${u.session.status === 'stale' ? ` (${u.session.note})` : ''} · weekly ${u.weekly.value} · today ${u.today.value}`
-    : `${provider}: unknown`;
+    ? `session ${u.session.value}${u.session.status === 'stale' ? ` (${u.session.note})` : ''} · weekly ${u.weekly.value} · today ${u.today.value}`
+    : 'unknown';
   return {
     id: w.id,
     name: w.name,
@@ -155,32 +117,12 @@ export function unitView(s: Snapshot, id: WorkerId | null, nowMs: number, timeZo
     blocker: w.blocker && state !== 'unavailable' ? w.blocker.text : null,
     task,
     // A unit whose state Stage 2 doesn't show keeps its words off the card too (they can describe
-    // that state, e.g. "Paused, work saved"); the team channel leaves them out for the same reason.
+    // that state, e.g. "Paused, work saved").
     lastMessage: state === 'unavailable' ? null : w.lastMessage,
+    lastMessageAge: LAST_MESSAGE_AGE,
+    usageLabel: providerUsageLabel(w.provider),
     usage,
   };
-}
-
-// ── Team channel ────────────────────────────────────────────────────────────
-
-export interface ChannelLine {
-  workerId: WorkerId;
-  name: string;
-  provider: Provider;
-  text: string;
-}
-
-/**
- * The contract has no worker-to-worker messages yet, so the channel shows each unit's latest
- * message (`lastMessage`), for units in a Stage 2 state, most recently changed first.
- */
-export function channelLines(s: Snapshot, max = 3): ChannelLine[] {
-  return s.workers
-    .filter((w) => w.lastMessage && isStage2State(w.state))
-    .slice()
-    .sort((a, b) => Date.parse(b.stateSince) - Date.parse(a.stateSince) || a.name.localeCompare(b.name))
-    .slice(0, max)
-    .map((w) => ({ workerId: w.id, name: w.name, provider: w.provider, text: w.lastMessage as string }));
 }
 
 // ── Chat targets ────────────────────────────────────────────────────────────

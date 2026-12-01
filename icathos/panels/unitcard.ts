@@ -1,14 +1,17 @@
 // The unit card: the selected unit's state, task, progress, last message and usage, plus Talk,
 // Assign, Pause and Send home. Built once and updated in place, so focus survives data changes.
 //
-// Buttons (Stage 2):
+// Buttons (Stage 2). A command known to be unavailable is disabled (it can't be clicked or focused),
+// with its reason shown as text under the buttons:
 // - Talk aims the chat bar at this unit (sending is the chat bar's `worker.talk`).
-// - Assign is unavailable: it comes with the Task board.
-// - Pause is unavailable: "Pause comes later" (Sky, #26 7320139175).
-// - Send home sends `worker.send-home` after a second, confirming press; unavailable without a
+// - Assign is disabled: it comes with the Task board.
+// - Pause is disabled: "Pause comes later" (Sky, #26 7320139175).
+// - Send home sends `worker.send-home` after a second, confirming press; disabled without a
 //   command channel. Every result, including a refusal, is said in the card's status line.
+// Usage is labelled as the provider's, shared by all its workers (feed-labels.ts).
 import type { Command, CommandResult } from './contract.js';
 import { h, isUnavailable, markUnavailable, setAttrs, setText, uid } from './dom.js';
+import { LAST_MESSAGE_AGE } from './feed-labels.js';
 import type { UnitView } from './side-view.js';
 import { PAUSE_UNAVAILABLE } from './stage.js';
 
@@ -49,12 +52,17 @@ export function createUnitCard(opts: UnitCardOptions): UnitCard {
   const pctText = h('span', {});
   const fill = h('div', { class: 'icp-bar-fill' });
   const bar = h('div', { class: 'icp-bar icp-unit-bar', role: 'meter', 'aria-label': 'Task progress', 'aria-valuemin': 0, 'aria-valuemax': 100 }, fill);
-  const term = h('div', { class: 'icp-term', 'aria-label': 'Last message' });
+  // The last message is shown as the worker's words, never as raw log output, and its age is unknown
+  // because the feed has no timestamp on it yet.
+  const lastText = h('p', { class: 'icp-last-text' });
+  const last = h('div', { class: 'icp-last' }, h('div', { class: 'icp-label icp-last-label' }, `LAST MESSAGE · age ${LAST_MESSAGE_AGE}`), lastText);
+  const usageLabel = h('div', { class: 'icp-label icp-usage-label' });
   const usage = h('div', { class: 'icp-unit-usage' });
   const media = h('div', { class: 'icp-media' }, 'No screenshot or recording reported yet');
   const status = h('div', { class: 'icp-cmd-status', role: 'status' });
 
-  const notes = { assign: h('span', { class: 'icp-sr', id: uid('icp-assign-why') }), pause: h('span', { class: 'icp-sr', id: uid('icp-pause-why') }), home: h('span', { class: 'icp-sr', id: uid('icp-home-why') }) };
+  // Reasons for the disabled buttons, shown as visible text under them (a disabled button takes no focus).
+  const notes = { assign: h('span', { class: 'icp-why-item', id: uid('icp-assign-why') }), pause: h('span', { class: 'icp-why-item', id: uid('icp-pause-why') }), home: h('span', { class: 'icp-why-item', id: uid('icp-home-why') }) };
   const talk = h('button', { type: 'button', class: 'icp-btn icp-btn-primary', 'data-action': 'talk' }, 'Talk');
   const assign = h('button', { type: 'button', class: 'icp-btn', 'data-action': 'assign' }, 'Assign');
   const pause = h('button', { type: 'button', class: 'icp-btn', 'data-action': 'pause' }, 'Pause');
@@ -72,13 +80,12 @@ export function createUnitCard(opts: UnitCardOptions): UnitCard {
     taskTitle,
     h('div', { class: 'icp-row icp-row-sub' }, stepsText, pctText),
     bar,
-    term,
+    last,
+    usageLabel,
     usage,
     media,
     h('div', { class: 'icp-actions' }, talk, assign, pause, home),
-    notes.assign,
-    notes.pause,
-    notes.home,
+    h('div', { class: 'icp-why' }, notes.assign, notes.pause, notes.home),
     status,
   );
   const empty = h('p', { class: 'icp-empty' }, 'No unit selected. Click a unit on the map to see its card.');
@@ -156,8 +163,9 @@ export function createUnitCard(opts: UnitCardOptions): UnitCard {
         fill.style.width = `${u.task.pct ?? 0}%`;
       }
       setAttrs(bar, { 'aria-valuenow': u.task.pct, 'aria-valuetext': u.task.steps, 'data-status': u.task.pct === null ? 'unknown' : 'fresh' });
-      setText(term, u.lastMessage ? `> ${u.lastMessage}` : 'No message reported yet.');
-      term.classList.toggle('icp-faint', !u.lastMessage);
+      setText(lastText, u.lastMessage ?? 'No message reported yet.');
+      lastText.classList.toggle('icp-faint', !u.lastMessage);
+      setText(usageLabel, u.usageLabel.toUpperCase());
       setText(usage, u.usage);
       setAttrs(talk, { 'aria-label': `Talk to ${u.name}` });
       if (!isUnavailable(home)) setAttrs(home, { 'aria-label': confirming ? `Confirm: send ${u.name} home` : `Send ${u.name} home` });
