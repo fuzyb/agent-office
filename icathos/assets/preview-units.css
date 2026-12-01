@@ -1,0 +1,13 @@
+/* Narrow cells (1366 and 1280 wide windows): keep each count on one line, and shorten swatch rows rather than
+   clipping their values. */
+.label .nums span { white-space: nowrap; }
+.label .nums { flex-wrap: wrap; row-gap: 0; }
+.sw { min-width: 0; }
+.sw code { flex: none; }
+.sw { overflow: hidden; }
+.cell.info { overflow: hidden; }
+@media (max-width: 1500px) {
+  .info { font-size: 11px; gap: 6px; padding: 12px; }
+  .sw { font-size: 10.5px; gap: 6px; }
+  .sw code { font-size: 9.5px; }
+}
