@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ICATHOS_SIZE } from '../../../shared/maps/icathos-props';
+import { loadModel, type ModelName } from '../models';
 import { toonUnique } from '../toon';
 import { lit } from '../station/kit';
 
 /*
- * What every repeated thing on an Icathos map looks like: ONE place per kind of thing, so the real
- * models (island, desk, arch, obelisk, pylon: see the build plan's asset table) replace the grey
- * placeholders here and nowhere else. The builder (./index.ts) only places them.
+ * What every repeated thing on an Icathos map looks like: ONE place per kind of thing. Each kind has a
+ * shape built in code (what's drawn at once, and all there is of the walkways and the obelisk), and
+ * the island, the desk, the arch and the pylon have a model too (MODELS below: src/client/models/icathos/,
+ * generated for Sky with Higgsfield), which takes its place once it has loaded. The builder (./index.ts)
+ * only places them.
  *
  * Each asset is a list of parts, one per material, in the asset's own frame: standing on y = 0 at
  * its spot, facing +z. The builder draws every copy of a part as one instanced mesh, so a kind of
@@ -163,3 +166,80 @@ export function pylon(m: IcathosMats): Part[] {
 /** Every kind of asset, by name: what the builder places, and what a model replaces. */
 export const ASSETS = { island, bridge, desk, arch, obelisk, pylon } as const;
 export type AssetKind = keyof typeof ASSETS;
+
+// ---- The models ---------------------------------------------------------------------------------------
+
+/**
+ * Where an island model's walkable ground is, in its own frame (as prep_icathos_glb.mjs left it, see
+ * the models' README): inside its walls on the -x and -z sides, to its edges on the others. It's
+ * stretched so that this is the island's ground, as the placeholder's 2 by 2 top is.
+ */
+export const ISLAND_GROUND = { minX: -0.386, maxX: 0.5, minZ: -0.331, maxZ: 0.474 } as const;
+/** How many meters a unit of the island model's height is (its walls stand about 4.6 m, its rock hangs 6.7 m). */
+export const ISLAND_HEIGHT = 14;
+
+/**
+ * A kind's model: which one (world/models.ts loads it, the first time it's asked for), how it sits in
+ * the asset's frame, whether it casts a shadow, how much it glows of itself (its texture as emissive
+ * light, for the crystal), and what of the code-built shape stays with it (the desk's stool).
+ */
+export interface AssetModel {
+  name: ModelName;
+  frame: THREE.Matrix4;
+  shadow: boolean;
+  glow?: number;
+  keep?: (m: IcathosMats) => Part[];
+}
+
+export const MODELS: Partial<Record<AssetKind, AssetModel>> = {
+  island: {
+    name: 'icathos-island',
+    // Its ground onto the placeholder's 2 by 2, its height in meters.
+    frame: new THREE.Matrix4()
+      .makeScale(2 / (ISLAND_GROUND.maxX - ISLAND_GROUND.minX), ISLAND_HEIGHT, 2 / (ISLAND_GROUND.maxZ - ISLAND_GROUND.minZ))
+      .multiply(new THREE.Matrix4().makeTranslation(-(ISLAND_GROUND.minX + ISLAND_GROUND.maxX) / 2, 0, -(ISLAND_GROUND.minZ + ISLAND_GROUND.maxZ) / 2)),
+    shadow: false,
+  },
+  // Its top's front edge on the seat's line (the model's top is 8 cm short of its plinth's middle), and a stool to sit on.
+  desk: { name: 'icathos-desk', frame: new THREE.Matrix4().makeTranslation(0, 0, 0.08), shadow: true, keep: (m) => [{ geo: new THREE.CylinderGeometry(0.22, 0.27, STOOL_TOP, 8).translate(0, STOOL_TOP / 2, 0.85), mat: m.rock, shadow: true }] },
+  arch: { name: 'icathos-arch', frame: new THREE.Matrix4(), shadow: true },
+  pylon: { name: 'icathos-pylon', frame: new THREE.Matrix4(), shadow: true, glow: 0.7 },
+};
+
+/**
+ * A kind's model as parts to draw, in the asset's frame, or null if it has none or it didn't load. The
+ * geometry and the material are this map's own copies (freed with it); the texture is shared, and kept.
+ * Its normals are left out of the file: it's shaded flat, as cut stone and crystal are.
+ */
+export async function modelParts(kind: AssetKind, m: IcathosMats): Promise<{ parts: Part[]; textures: THREE.Texture[] } | null> {
+  const spec = MODELS[kind];
+  if (!spec) return null;
+  let scene: THREE.Object3D;
+  try {
+    scene = (await loadModel(spec.name)).scene;
+  } catch (err) {
+    console.error(`${spec.name}.glb didn't load: the placeholder stays`, err);
+    return null;
+  }
+  const parts: Part[] = [];
+  const textures: THREE.Texture[] = [];
+  scene.updateMatrixWorld(true);
+  scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const geo = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld).applyMatrix4(spec.frame);
+    const from = mesh.material as THREE.MeshStandardMaterial;
+    const mat = new THREE.MeshStandardMaterial({ map: from.map, color: from.color, roughness: 0.9, metalness: 0, flatShading: true });
+    if (from.map) {
+      from.map.colorSpace = THREE.SRGBColorSpace;
+      textures.push(from.map);
+    }
+    if (spec.glow && from.map) {
+      mat.emissive = new THREE.Color('#ffffff');
+      mat.emissiveMap = from.map;
+      mat.emissiveIntensity = spec.glow;
+    }
+    parts.push({ geo, mat, shadow: spec.shadow });
+  });
+  return { parts: [...parts, ...(spec.keep?.(m) ?? [])], textures };
+}
