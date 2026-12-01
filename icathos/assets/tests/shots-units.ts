@@ -10,6 +10,10 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Browser } from 'playwright-core';
+import { assertOnTarget, captureScreenshot, launchForCapture, openBlank, openForCapture, previewTarget } from './capture-guard.js';
+
+/** The one page this script may capture; the guard refuses anything else (capture-guard.ts). */
+const PAGE = 'preview-units.html';
 import { build, preview } from 'vite';
 
 const here = import.meta.dirname;
@@ -25,27 +29,29 @@ export const SHOTS = [
 ];
 
 async function open(browser: Browser, port: number, width: number, height: number, query: string) {
-  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+  const target = previewTarget(port, PAGE);
+  const page = await openForCapture(browser, target, { width, height });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   await page.goto(`http://127.0.0.1:${port}/preview-units.html?clock=manual${query ? `&${query}` : ''}`);
   await page.waitForFunction(() => window.__icathosAssets?.ready === true, null, { timeout: 60_000 });
-  return { page, errors };
+  await assertOnTarget(page, target); // refuse early, before any frame
+  return { page, errors, target };
 }
 
 async function record(browser: Browser, port: number, out: string): Promise<{ frames: number; bytes: number }> {
   const fps = 20;
   const frames = 120;
-  const { page } = await open(browser, port, 1280, 720, 'speed=1.0472');
+  const { page, target } = await open(browser, port, 1280, 720, 'speed=1.0472');
   const shots: string[] = [];
   for (let f = 0; f < frames; f++) {
     await page.evaluate((ms) => window.__icathosAssets!.advance(ms), f ? 1000 / fps : 0);
-    shots.push((await page.screenshot({ type: 'jpeg', quality: 88 })).toString('base64'));
+    shots.push((await captureScreenshot(page, target, { type: 'jpeg', quality: 88 })).toString('base64'));
   }
   await page.close();
-  const enc = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-  await enc.goto('about:blank');
+  // The encoder is a blank page that only ever sees the frames captured above.
+  const enc = await openBlank(browser, { width: 1280, height: 720 });
   const b64 = await enc.evaluate(
     async ({ shots, fps }) => {
       const canvas = document.createElement('canvas');
@@ -88,16 +94,16 @@ export async function takeShots(out: string, port: number, withRecording: boolea
   await build({ configFile, logLevel: 'warn', build: { outDir, rollupOptions: { input: entry } } });
   const server = await preview({ configFile, build: { outDir }, preview: { port, strictPort: true, host: '127.0.0.1' } });
   const results: Record<string, unknown> = {};
-  const browser = await chromium.launch({
+  const browser = await launchForCapture(chromium, {
     executablePath: CHROME,
     headless: true,
     args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--force-color-profile=srgb', '--font-render-hinting=none'],
   });
   try {
     for (const s of SHOTS) {
-      const { page, errors } = await open(browser, port, s.width, s.height, s.query);
+      const { page, errors, target } = await open(browser, port, s.width, s.height, s.query);
       await page.evaluate((ms) => window.__icathosAssets!.advance(ms), s.at);
-      await page.screenshot({ path: resolve(out, `${s.name}.png`) });
+      await captureScreenshot(page, target, { path: resolve(out, `${s.name}.png`) });
       results[s.name] = { stats: await page.evaluate(() => window.__icathosAssets!.stats()), errors };
       await page.close();
     }
