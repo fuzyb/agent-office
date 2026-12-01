@@ -1,0 +1,82 @@
+{
+  "login": 200,
+  "windowClosed": true,
+  "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 (0x00002488) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "icathos": {
+    "plan": "icathos",
+    "noWorkers": {
+      "fps": 137.9,
+      "drawCalls": 298,
+      "triangles": 52394
+    },
+    "hired": {
+      "desks": 18,
+      "kiosks": 2,
+      "first": "desk-1",
+      "working": "desk-1"
+    },
+    "classic": {
+      "fps": 43.5,
+      "drawCalls": 811,
+      "triangles": 127430
+    },
+    "afterU": {
+      "look": "units",
+      "ready": false,
+      "active": "CANVAS"
+    },
+    "unitsLook": {
+      "look": "units",
+      "count": 20
+    },
+    "units": {
+      "fps": 36.6,
+      "drawCalls": 483,
+      "triangles": 348314
+    },
+    "unitDraws": {
+      "meshes": 21,
+      "perFrame": 41.7,
+      "main": 21.4,
+      "shadow": 20.3
+    },
+    "glowProbe": {
+      "count": 20,
+      "visible": true,
+      "inScene": true,
+      "first": {
+        "x": -14.99,
+        "y": 0.86,
+        "z": 12.99
+      },
+      "color": [
+        1,
+        0.64,
+        0.13
+      ],
+      "opacity": 0.7
+    },
+    "walkStarted": true,
+    "walker": {
+      "at": [
+        -14.4,
+        12.3
+      ]
+    },
+    "liteOn": "lite",
+    "lite": {
+      "fps": 79.4,
+      "drawCalls": 453,
+      "triangles": 249802
+    },
+    "liteUnitDraws": {
+      "meshes": 21,
+      "perFrame": 21.4,
+      "main": 21.4,
+      "shadow": 0
+    },
+    "backTo": "classic"
+  },
+  "errors": [],
+  "serverStopped": true
+}
