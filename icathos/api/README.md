@@ -14,8 +14,13 @@ shape, ask the Backend desk through the Chief, so every side moves in one review
 - **Resync.** When a client (re)connects, or finds a gap, it sends `hello` with a fresh `id` and its last
   `{epoch, seq}`.
   - The server answers with `resumed` (the missed events, possibly none) or `snapshot`, either way echoing `id`.
-  - `ClientStore` stays `resyncing` until the answer to *that* hello has been applied. Ordinary pushes,
-    duplicates and answers to older hellos never end a resync.
+  - `ClientStore` remembers the highest position it has seen in any push. It goes `live` only when the answer
+    to *its outstanding* hello has been applied **and** the state covers that position.
+  - Ordinary pushes, duplicates and answers to older hellos never end a resync.
+  - An answer computed before a later gap leads to one follow-up hello instead of a false `live`.
+  - An older snapshot never replaces newer applied state.
+  - Requests are bounded: one hello at a time, and at most `maxFollowUps` follow-ups in a row (default 3). After
+    that the store waits, still `resyncing`, for a new gapped push or `connect()`.
 - **Immutable state.** Every snapshot, event and `store.state` is a detached, deep-frozen object. Mutating one
   throws a `TypeError`. Copy it if you need a mutable working copy.
 - **One link invariant.** `worker.taskId === task.id` exactly when `task.ownerWorkerId === worker.id`. Links change

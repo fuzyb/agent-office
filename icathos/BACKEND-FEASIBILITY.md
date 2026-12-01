@@ -13,7 +13,7 @@ office code: nothing in `src/` was changed, and nothing here runs the office.
 | `icathos/api/events.ts` | Ordered events (`epoch` and `seq`), the single reducer `applyEvent` that the server and every client both use, and `linkProblems`. Links change only through `link.set`, which reconciles both sides in one event. |
 | `icathos/api/own.ts` | `own()`: detached, deep-frozen copies of API data. This is the ownership boundary for inputs, snapshots, events and client state. |
 | `icathos/api/protocol.ts` | Unit-card commands, the wire messages (`hello` with an `id` and resume, the answers `snapshot`/`resumed` echoing that `id`, pushed `events`, `command-result`), and validators for untrusted input. |
-| `icathos/api/client.ts` | `ClientStore`: frozen snapshot plus contiguous events. It drops duplicates, resyncs on a gap or a new epoch, and stays `resyncing` until the answer to its own hello has been applied. |
+| `icathos/api/client.ts` | `ClientStore`: frozen snapshot plus contiguous events. It drops duplicates, resyncs on a gap or a new epoch, and stays `resyncing` until the answer to its own hello has been applied *and* covers the highest position it has seen. Follow-up hellos are bounded. |
 | `icathos/api/usage.ts` | Display-only usage semantics: freshness, staleness, reset, local day, and today's share of the weekly limit. |
 | `icathos/server/adapter.ts` | The `BackendAdapter` interface, and `handleClientMessage`, the whole server-side protocol. |
 | `icathos/server/fake-adapter.ts` | A deterministic in-memory adapter. It doesn't start processes, read files, use the network or call models. |
