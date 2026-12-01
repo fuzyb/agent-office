@@ -49,9 +49,20 @@ On a phone, use the 2D view at `/lite` instead: a terminal there has a row of ke
 | Space / Home | Centre on what's selected, or on you |
 | [ / ] | Lower or raise the cutaway: everything higher than this over your floor (2.6 m to start; the ceiling, the roof, the floors above) is left out, so you see into the room. Raised past 12 m, nothing is cut |
 | Z | Lite mode, remembered in this browser: shadows held still, one pixel per screen pixel and no easing, for slower computers |
+| F | **All floors**: every floor of the building at once, each an island (see below). The wheel turned out past the farthest it zooms brings it up too |
 | C / Esc | Back to walking about |
 
 Your character stays put while you look about; N, T, H, Tab, voice and the emotes work as usual. With *reduce motion* asked for by your system, the view doesn't ease or pulse. The view is drawn without the toon outlines, which would otherwise show the ceiling it cuts away.
+
+### All floors
+
+**F** in the commander view (or the wheel turned out past the farthest it zooms) shows every floor of the building at once, the way a strategy game shows its whole map: each project an island, floating in the dark, joined by dotted bridges of light.
+
+- **Each island:** a figure for each of its workers, red for those waiting on you, cyan for those at work. Its beacon's crystal is the floor's state: red when someone is waiting on you, cyan at work, lavender with workers resting, grey when it's empty or still being cloned.
+- **The labels and the floors panel** say the same in words, every number the office's own: how many workers, how many at work, how many waiting on you, for each floor and for the whole building.
+- **The floor you're on** has a lavender ring round it.
+- **Going to a floor:** click its island, its label or its row. The view flies down to it and you're there, standing where you were. With *reduce motion* asked for, you go straight there.
+- **Back:** F, Esc or the wheel turned in goes back to the floor you're on. C leaves the commander view altogether.
 
 ## In a terminal
 

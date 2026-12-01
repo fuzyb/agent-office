@@ -194,7 +194,8 @@ export function installLoop(ctx: Ctx, core: CoreState, parts: Pick<Parts, 'stage
     // Through your own camera, unless something has one of its own (the commander view's: see ctx.view).
     const eye = ctx.view.camera(camera);
     const unhide = firstBody?.hideExtras();
-    effect.render(scene, eye);
+    // And the building's scene, unless something has one of its own (the archipelago overview's).
+    effect.render(ctx.view.scene(scene), eye);
     unhide?.();
     // Not while something has the screen to itself (the telescope, the boss's monitor or the arcade up close), where they'd cover it.
     if (firstPerson && eye === camera && !ctx.view.covered() && !ctx.activities.any('hidesHands')) {

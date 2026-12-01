@@ -19,7 +19,7 @@ import { interactionAvailable, type DeskKey } from '../../interaction';
 import { isTyping } from '../../player';
 import { store } from '../../state';
 import { modalOpen } from '../../ui/dom';
-import { CommanderRig, DISTANCE } from './rig';
+import { CommanderRig, DISTANCE, SIZE } from './rig';
 import { SelectionRing, pick, type Selection } from './select';
 
 /** How high above your floor the view is cut away (meters), how far [ and ] move it, and its bounds; past the top, nothing's cut. */
@@ -61,7 +61,7 @@ function saveLite(on: boolean) {
   }
 }
 
-export type CommanderParts = Pick<Parts, 'pointer' | 'views' | 'stage' | 'rooftop' | 'focus'>;
+export type CommanderParts = Pick<Parts, 'pointer' | 'views' | 'stage' | 'rooftop' | 'focus' | 'archipelago'>;
 
 /** Registers C, the commander activity, its view and its frame. Install it after the key guards. */
 export function installCommander(ctx: Ctx, parts: CommanderParts) {
@@ -139,6 +139,7 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
   function exit() {
     if (!on) return;
     on = false;
+    parts.archipelago.close();
     held.clear();
     drag = null;
     selection = null;
@@ -205,6 +206,12 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
       else recentre = true;
     },
     key(e) {
+      // Every floor at once (see features/archipelago): it has the keys first while it's up; F brings it up.
+      if (parts.archipelago.active() && parts.archipelago.key(e)) return true;
+      if (e.code === 'KeyF') {
+        if (!e.repeat) parts.archipelago.open(rig.step);
+        return true;
+      }
       if (e.code === 'KeyC' || e.code === 'Escape') {
         if (!e.repeat) exit();
         return true;
@@ -290,7 +297,7 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
   document.addEventListener('pointerout', (e) => !e.relatedTarget && (mouse = null));
   canvas.addEventListener('pointermove', (e) => {
     const r = canvas.getBoundingClientRect();
-    if (!on || !drag || e.pointerId !== drag.id) return;
+    if (!on || !drag || e.pointerId !== drag.id || parts.archipelago.active()) return;
     const dx = e.clientX - drag.x;
     const dy = e.clientY - drag.y;
     drag.x = e.clientX;
@@ -308,7 +315,8 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
     canvas.releasePointerCapture?.(e.pointerId);
     if (d.moved > CLICK_SLOP || e.button !== 0) return;
     const r = canvas.getBoundingClientRect();
-    selectAt(e.clientX - r.left, e.clientY - r.top);
+    if (parts.archipelago.active()) parts.archipelago.click(e.clientX - r.left, e.clientY - r.top);
+    else selectAt(e.clientX - r.left, e.clientY - r.top);
   });
   canvas.addEventListener('pointercancel', () => (drag = null));
   canvas.addEventListener('contextmenu', (e) => on && e.preventDefault());
@@ -317,6 +325,9 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
     (e) => {
       if (!on) return;
       e.preventDefault();
+      if (parts.archipelago.active()) return parts.archipelago.wheel(e.deltaY);
+      // Out past the farthest it zooms: every floor at once.
+      if (e.deltaY > 0 && rig.size >= SIZE.max) return parts.archipelago.open(rig.step);
       // Toward the mouse: the floor under it stays under it.
       const r = canvas.getBoundingClientRect();
       const [nx, ny] = toNdc(e.clientX - r.left, e.clientY - r.top);
@@ -408,7 +419,8 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
         outlineWas = effect.enabled;
         effect.enabled = false;
         clipWas = renderer.clippingPlanes;
-        renderer.clippingPlanes = clipping;
+        // Not over every floor at once: the cut is the floor's.
+        renderer.clippingPlanes = parts.archipelago.active() ? clipWas : clipping;
         const fog = ctx.scene.fog;
         if (fog instanceof THREE.Fog) {
           fogWas = { near: fog.near, far: fog.far };
@@ -429,6 +441,7 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
 
   // ---- The hint bar -----------------------------------------------------------------------------------
   function drawHint(el: HTMLElement) {
+    if (parts.archipelago.active()) return ctx.hint.draw(el, 'archipelago', () => parts.archipelago.hint());
     const sel = selection;
     const desk = sel?.it ? ctx.interactions.hint(sel.it) : null;
     const cutSays = cut === Infinity ? 'No cut' : `Cut ${cut.toFixed(1)} m`;
@@ -437,7 +450,7 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
       const out: (HTMLElement | string)[] = [hintTitle('🛰️ Commander')];
       if (sel?.name) out.push(aside(sel.name));
       if (desk) out.push(...forCommander(desk.parts));
-      out.push(key('W A S D', 'Pan'), key('Wheel', 'Zoom'), key('Q E', 'Turn'), key('Click', 'Select'), key('Space', 'Centre'), key('[ ]', cutSays), key('Z', lite ? 'Lite: on' : 'Lite: off'), key('C', 'Leave'));
+      out.push(key('W A S D', 'Pan'), key('Wheel', 'Zoom'), key('Q E', 'Turn'), key('Click', 'Select'), key('Space', 'Centre'), key('[ ]', cutSays), key('Z', lite ? 'Lite: on' : 'Lite: off'), key('F', 'All floors'), key('C', 'Leave'));
       return out;
     });
   }
