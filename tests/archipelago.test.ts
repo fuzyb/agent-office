@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { BASE_RADIUS, STATE, bridges, extent, figures, layOut, radiusFor, stateOf, totals } from '../src/client/features/archipelago/layout.js';
+import { BASE_RADIUS, MAX_ISLANDS, STATE, bridges, clearOf, extent, figures, layOut, radiusFor, stateOf, totals } from '../src/client/features/archipelago/layout.js';
+import { panInput } from '../src/client/features/commander/rig.js';
 import { View } from '../src/client/core/registry.js';
 import type { FloorInfo } from '../src/shared/protocol.js';
 
@@ -86,4 +87,48 @@ test('the overview is installed before the commander view, so its camera and sce
   const a = main.indexOf('installArchipelago(ctx');
   const c = main.indexOf('installCommander(ctx');
   assert.ok(a > 0 && c > 0 && a < c, 'installArchipelago comes before installCommander in main.ts');
+});
+
+// ---- Reviewer Chain F's findings on I6 (#14) ----------------------------------------------------------
+
+test('the commander view under the overview holds still: no panning at the edge or from held keys while it is up', () => {
+  const w = 1600;
+  const h = 900;
+  const keyW: [number, number] = [0, 1];
+  const at = { paused: false, dragging: false, focused: true };
+  // Not paused: the mouse at the right edge (where the floors panel is) pans right; a held W pans up.
+  assert.deepEqual(panInput([], { x: w - 3, y: 450 }, w, h, 14, at), { right: 1, up: 0 });
+  assert.deepEqual(panInput([keyW], null, w, h, 14, at), { right: 0, up: 1 });
+  assert.deepEqual(panInput([keyW], { x: 3, y: 3 }, w, h, 14, at), { right: -1, up: 1 });
+  // While the overview is up, neither moves the floor underneath (F or Esc would land on a shifted floor).
+  const paused = { ...at, paused: true };
+  assert.deepEqual(panInput([], { x: w - 3, y: 450 }, w, h, 14, paused), { right: 0, up: 0 });
+  assert.deepEqual(panInput([keyW], { x: 3, y: 3 }, w, h, 14, paused), { right: 0, up: 0 });
+  // Dragging, or the page not focused: no edge pan (keys still count).
+  assert.deepEqual(panInput([], { x: w - 3, y: 450 }, w, h, 14, { ...at, dragging: true }), { right: 0, up: 0 });
+  assert.deepEqual(panInput([keyW], { x: w - 3, y: 450 }, w, h, 14, { ...at, focused: false }), { right: 0, up: 1 });
+  // And the commander view pauses it on the overview being up.
+  const commander = readFileSync(path.join(import.meta.dirname, '../src/client/features/commander/index.ts'), 'utf8');
+  assert.ok(commander.includes('paused: parts.archipelago.active()'), 'the commander view passes paused: the overview is up');
+});
+
+test('more floors than there are islands: the first MAX_ISLANDS are laid out, and the labels with them', () => {
+  const many = Array.from({ length: MAX_ISLANDS + 6 }, (_, i) => floor(`f${i}`));
+  const islands = layOut(many);
+  assert.equal(islands.length, MAX_ISLANDS);
+  assert.deepEqual(islands.map((i) => i.floor.id), many.slice(0, MAX_ISLANDS).map((f) => f.id));
+  // The overview lays out once and gives that same list to the scene and the labels.
+  const index = readFileSync(path.join(import.meta.dirname, '../src/client/features/archipelago/index.ts'), 'utf8');
+  assert.ok(index.includes('const islands = layOut(store.floors);') && index.includes('world.set(islands, store.floor);') && index.includes('ui.render(islands, store.floor);'));
+});
+
+test('a label under the floors panel or the hint bar is hidden; one clear of them shows', () => {
+  const panel = { left: 1300, top: 76, right: 1584, bottom: 804 };
+  const hint = { left: 460, top: 790, right: 1140, bottom: 870 };
+  const box = (x: number, y: number) => ({ left: x - 60, right: x + 60, top: y - 40, bottom: y });
+  assert.equal(clearOf(box(800, 400), [panel, hint]), true);
+  assert.equal(clearOf(box(1350, 400), [panel, hint]), false, 'under the panel');
+  assert.equal(clearOf(box(800, 830), [panel, hint]), false, 'under the hint bar');
+  assert.equal(clearOf(box(1230, 400), [panel, hint]), true, 'just clear of the panel');
+  assert.equal(clearOf(box(800, 400), []), true);
 });
