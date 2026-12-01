@@ -36,7 +36,11 @@ export interface Selection {
   set(unitId: string | null, source: SelectionSource): void;
   /** In-process listener (the map's own labels and rings); returns an unsubscribe function. */
   subscribe(fn: (d: SelectionDetail) => void): () => void;
-  /** Stop listening for requests. */
+  /**
+   * Teardown: stop listening for requests, release every in-process listener, and make the selection inert:
+   * afterwards `set` (including clearing with null) changes nothing and announces nothing, on the target or
+   * to anyone, and `subscribe` adds no listener. Safe to call more than once.
+   */
   dispose(): void;
 }
 
@@ -47,8 +51,9 @@ export interface Selection {
 export function createSelection(target: EventTarget, accept: (unitId: string) => boolean): Selection {
   let current: string | null = null;
   const listeners = new Set<(d: SelectionDetail) => void>();
+  let disposed = false;
   const set = (unitId: string | null, source: SelectionSource) => {
-    if (unitId === current) return;
+    if (disposed || unitId === current) return;
     current = unitId;
     const detail: SelectionDetail = { unitId, source };
     for (const fn of listeners) fn(detail);
@@ -66,11 +71,15 @@ export function createSelection(target: EventTarget, accept: (unitId: string) =>
     },
     set,
     subscribe(fn) {
+      if (disposed) return () => false;
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
     dispose() {
+      if (disposed) return;
+      disposed = true;
       target.removeEventListener(SELECT_REQUEST_EVENT, onRequest);
+      listeners.clear();
     },
   };
 }

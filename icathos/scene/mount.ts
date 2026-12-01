@@ -94,7 +94,7 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
   stage.scene.add(units.group);
 
   const selection = createSelection(container, (id) => units.canSelect(id));
-  selection.subscribe((d) => units.select(d.unitId));
+  const stopUnitSelection = selection.subscribe((d) => units.select(d.unitId));
   const select = (id: string | null, source: SelectionSource) => {
     if (id === null || units.canSelect(id)) selection.set(id, source);
   };
@@ -247,6 +247,7 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
       stopFeed();
       stopMotionClass();
       motion.dispose();
+      stopUnitSelection();
       selection.dispose();
       stage.renderer.domElement.removeEventListener('click', onClick);
       stage.dispose();

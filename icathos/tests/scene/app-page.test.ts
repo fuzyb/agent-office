@@ -2,7 +2,8 @@
 //   - a worker in a state Stage 2 doesn't show (the fixture's paused one) shows no paused text or cue in either
 //     view, map or panels, when selected;
 //   - app.dispose() leaves nothing connected: no update, selection, refresh or animation frame reaches the old
-//     page, a second dispose is safe, and the container mounts again.
+//     page, a second dispose is safe, and the container mounts again; and the old page's retained selection,
+//     set after the new mount, changes nothing on the new map or card and publishes no host event.
 // It builds the renderer into a temporary folder, serves it with `vite preview` on a loopback port, opens it
 // through the capture guard (headless, the app page only; nothing is captured here), and stops everything after.
 // Chrome: ICATHOS_CHROME, else the usual install; without one the tests are skipped, saying so.
@@ -114,6 +115,7 @@ test('assembled page: dispose disconnects everything, twice is safe, and the pag
   await page.waitForTimeout(500);
   const afterDispose = await page.evaluate(async () => {
     const app = window.__icathosApp!.current;
+    (window as unknown as { __oldApp: typeof app }).__oldApp = app; // retained for the stale-selection probe below
     const counts = { update: 0, select: 0, refresh: 0, motion: 0, frames: 0 };
     const p = app.panels as unknown as Record<string, (...a: unknown[]) => unknown>;
     for (const [method, key] of [
@@ -187,6 +189,45 @@ test('assembled page: dispose disconnects everything, twice is safe, and the pag
   assert.equal(remounted.panelsSelected, 'fx-chief');
   assert.ok(remounted.card.includes('Claude Chief'), 'the new card shows the selection');
   assert.equal(remounted.status, 'live');
+
+  // the retained OLD page's selection (disposed twice above) must not reach the new page through the shared host
+  // (no named functions inside page.evaluate: tsx would wrap them in a helper the page doesn't have)
+  type Old = { scene: { selection: { set(id: string | null, s: string): void } }; dispose(): void };
+  const read = () =>
+    page.evaluate(() => ({
+      map: window.__icathos!.shown().selected,
+      card: window.__icathos!.panelsSelected?.() ?? null,
+      cardName: document.querySelector<HTMLElement>('[data-icathos-panels] .icp-unit-name')?.textContent ?? null,
+    }));
+  await page.evaluate(() => {
+    const w = window as unknown as { __hostEvents: number };
+    w.__hostEvents = 0;
+    document.getElementById('app')!.addEventListener('icathos:selection', () => w.__hostEvents++);
+  });
+  const before = await read();
+  await page.evaluate(() => {
+    const old = (window as unknown as { __oldApp: Old }).__oldApp;
+    old.scene.selection.set('fx-builder', 'map');
+    old.scene.selection.set(null, 'left');
+    window.__icathos!.advance(0); // let anything that would follow happen
+  });
+  const after = await read();
+  const tail = await page.evaluate(() => {
+    const w = window as unknown as { __oldApp: Old; __hostEvents: number };
+    let thirdDispose = 'ok';
+    try {
+      w.__oldApp.dispose();
+    } catch (e) {
+      thirdDispose = String(e);
+    }
+    return { hostEvents: w.__hostEvents, thirdDispose };
+  });
+  const stale = { before, after, ...tail, still: await read() };
+  assert.deepEqual(stale.before, { map: 'fx-chief', card: 'fx-chief', cardName: 'Claude Chief' });
+  assert.deepEqual(stale.after, stale.before, 'the new map and the new card are unchanged');
+  assert.equal(stale.hostEvents, 0, 'the old selection published no host event');
+  assert.equal(stale.thirdDispose, 'ok', 'repeated dispose stays safe');
+  assert.deepEqual(stale.still, stale.before);
   assert.deepEqual(errors, []);
   await page.close();
 });
