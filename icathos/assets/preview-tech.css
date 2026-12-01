@@ -1,0 +1,3 @@
+/* preview.css, plus one fix: a fixed .layout makes its own stacking context, which kept the labels under the
+   WebGL canvas. Absolute positioning (the body never scrolls) lets the labels' z-index lift them above it. */
+.layout { position: absolute; }

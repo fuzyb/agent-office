@@ -1,0 +1,372 @@
+/* The Task board screen, in the approved mockup's palette and layout (Board screen). Every class is
+   prefixed icb-. Fonts: Space Grotesk and Inter are not bundled (no font files were approved), so the
+   stacks fall back to Bahnschrift and Segoe UI on Windows. */
+.icb-board {
+  --icb-text: #e7e9f3;
+  --icb-soft: #c9cde0;
+  --icb-dim: #9aa0b8;
+  --icb-faint: #7f86a3;
+  --icb-track: #22263a;
+  --icb-cyan: #3ee6ff;
+  --icb-gold: #f2c14e;
+  --icb-gold-text: #f6d98a;
+  --icb-font-head: 'Space Grotesk', 'Bahnschrift', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  --icb-font-body: Inter, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  overflow: auto;
+  background: #0a0c18;
+  color: var(--icb-text);
+  font-family: var(--icb-font-body);
+  font-size: 13px;
+  line-height: 1.35;
+  box-sizing: border-box;
+}
+
+.icb-board *,
+.icb-board *::before,
+.icb-board *::after {
+  box-sizing: border-box;
+}
+
+.icb-board button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.icb-board button:disabled {
+  cursor: not-allowed;
+}
+
+.icb-board :focus-visible {
+  outline: 2px solid var(--icb-cyan);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.icb-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.icb-faint {
+  color: var(--icb-faint) !important;
+  font-style: italic;
+}
+
+.icb-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* ── Header ──────────────────────────────────────────────────────────────── */
+.icb-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 20px;
+  border-bottom: 1px solid rgba(126, 232, 255, 0.18);
+}
+
+.icb-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.icb-mark {
+  color: var(--icb-cyan);
+}
+
+.icb-wordmark {
+  font-family: var(--icb-font-head);
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  font-size: 16px;
+}
+
+.icb-h1 {
+  margin: 0;
+  font-family: var(--icb-font-head);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.icb-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.icb-tab {
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid #2c3150;
+  background: transparent;
+  color: var(--icb-dim);
+  font-size: 13px;
+}
+
+.icb-tab[aria-pressed='true'] {
+  background: rgba(62, 230, 255, 0.16);
+  color: var(--icb-text);
+}
+
+.icb-spacer {
+  flex: 1 1 20px;
+}
+
+.icb-conn {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--icb-gold-text);
+  padding: 4px 10px;
+  border-radius: 10px;
+  border: 1px dashed rgba(242, 193, 78, 0.6);
+  background: rgba(242, 193, 78, 0.1);
+  white-space: nowrap;
+}
+
+.icb-conn:empty {
+  display: none;
+}
+
+.icb-scope {
+  width: 280px;
+  font-size: 12px;
+}
+
+.icb-scope-value {
+  color: #7ee8ff;
+}
+
+.icb-scope-bar {
+  height: 8px;
+  border-radius: 4px;
+  margin-top: 5px;
+}
+
+.icb-scope-bar .icb-bar-fill {
+  background: var(--icb-cyan);
+}
+
+.icb-back {
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(126, 232, 255, 0.4);
+  background: transparent;
+  color: #7ee8ff;
+  font-size: 13px;
+}
+
+.icb-back:disabled {
+  color: #5d6380;
+  border-color: rgba(126, 232, 255, 0.18);
+}
+
+/* ── Columns ─────────────────────────────────────────────────────────────── */
+.icb-columns {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(220px, 1fr));
+  gap: 14px;
+  padding: 18px 20px;
+  overflow-x: auto;
+}
+
+.icb-col {
+  background: #0f1324;
+  border: 1px solid #1f2440;
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 560px;
+}
+
+.icb-col[data-column='todo'] { --icb-col: #9aa0b8; }
+.icb-col[data-column='in-progress'] { --icb-col: #3ee6ff; }
+.icb-col[data-column='in-review'] { --icb-col: #a66bff; }
+.icb-col[data-column='ready-to-merge'] { --icb-col: #f2c14e; }
+.icb-col[data-column='done'] { --icb-col: #7ef0a8; }
+
+.icb-col-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.icb-col-name {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--icb-col);
+}
+
+.icb-count {
+  font-size: 12px;
+  color: var(--icb-faint);
+}
+
+.icb-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--icb-faint);
+  font-style: italic;
+}
+
+.icb-card {
+  background: #151a2e;
+  border: 1px solid #252b48;
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.icb-title {
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+.icb-owner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--icb-soft);
+}
+
+.icb-cloak {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: #4a5070;
+  flex: none;
+}
+
+.icb-cloak[data-provider='claude'] { background: #d9774f; }
+.icb-cloak[data-provider='codex'] { background: #3fb8a8; }
+
+.icb-blocker {
+  font-size: 11.5px;
+  color: var(--icb-gold-text);
+  background: rgba(242, 193, 78, 0.1);
+  border-radius: 8px;
+  padding: 5px 8px;
+}
+
+.icb-steps,
+.icb-meta {
+  font-size: 11px;
+  color: var(--icb-dim);
+}
+
+.icb-meta {
+  color: var(--icb-faint);
+}
+
+.icb-bar {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--icb-track);
+  overflow: hidden;
+}
+
+.icb-bar-fill {
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: var(--icb-col, var(--icb-cyan));
+  transition: width 0.6s ease;
+}
+
+.icb-bar[data-status='unknown'] {
+  background: repeating-linear-gradient(135deg, #22263a 0 4px, #2c3150 4px 8px);
+}
+
+.icb-checks[data-tone='good'] { color: #7ef0a8; }
+.icb-checks[data-tone='bad'] { color: #ff9b8a; }
+.icb-checks[data-tone='running'] { color: #7ee8ff; }
+.icb-checks[data-tone='quiet'] { color: var(--icb-faint); }
+
+.icb-show {
+  align-self: flex-start;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid #343a55;
+  background: transparent;
+  color: var(--icb-soft);
+  font-size: 11.5px;
+}
+
+.icb-show:hover {
+  background: rgba(126, 232, 255, 0.08);
+}
+
+.icb-said {
+  margin: 0 20px;
+  font-size: 12px;
+  color: var(--icb-soft);
+}
+
+.icb-said:empty {
+  display: none;
+}
+
+.icb-foot {
+  margin: 6px 20px 20px;
+  font-size: 11px;
+  color: #6c7190;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.icb-origin {
+  color: #8a90aa;
+}
+
+.icb-origin:empty {
+  display: none;
+}
+
+/* Not live: the cards are the last synced ones, so they are dimmed. */
+.icb-board[data-status='resyncing'] .icb-columns,
+.icb-board[data-status='resyncing'] .icb-scope {
+  opacity: 0.55;
+  filter: grayscale(0.6);
+}
+
+/* Short windows (1366x768): smaller columns so the board fits without scrolling. */
+@media (max-height: 800px) {
+  .icb-col {
+    min-height: 470px;
+  }
+}
+
+/* Reduced motion: the system setting or the board's own class. */
+@media (prefers-reduced-motion: reduce) {
+  .icb-board *,
+  .icb-board *::before,
+  .icb-board *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+.icb-board.icb-reduced *,
+.icb-board.icb-reduced *::before,
+.icb-board.icb-reduced *::after {
+  transition: none !important;
+  animation: none !important;
+}
