@@ -21,6 +21,7 @@ export const HELP_ROWS: readonly (readonly [string, string])[] = [
   ['🍸', 'The elevator goes up to the rooftop bar: a DJ playing drum and bass under the lights, and the city all around. Press E at the bar for a drink (it goes to your head for a bit) and at the DJ booth for the air horn'],
   ['🎯', 'Up on the roof, in the corner past the DJ: a dart board and an axe-throwing lane. E at either steps up to the line. The mouse (or the arrow keys) aims, and your hand wanders more after a few drinks. Hold Space (or the mouse button) and let go in the green: three darts a visit, five axes a round, chalked up for everyone up there. E steps back'],
   ['Drag / wheel', 'Orbit and zoom the camera in third person'],
+  ['🛰️ C', 'Commander view: an angled top-down view of the whole floor, on any map. W A S D, the arrows, dragging or the mouse at the edge pan; the wheel zooms; Q and E turn it a quarter; click a worker or a desk to select it, then Enter, P, R, X, B, O and L act on it from anywhere. [ and ] raise and lower the cutaway, Space centres, Z is lite mode (cheaper to draw), C or Esc goes back. (At a desk with a worker, C is still its changes)'],
   ['P', 'Prompt: give a task to a new or existing worker at the desk you face'],
   ['C', 'Changes: what the worker at the desk you face changed — files and diff, commit, discard, open a PR'],
   ['B', 'Open a shared shell (dev servers, git, tests) at an empty desk'],
