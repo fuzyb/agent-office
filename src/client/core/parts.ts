@@ -31,6 +31,7 @@ import type { installEmotes } from '../features/emotes';
 import type { installGolf } from '../features/golf';
 import type { installGallery, installHanging } from '../features/hanging';
 import type { installHud } from '../features/hud';
+import type { installIcathosHud } from '../features/icathos-hud';
 import type { installJukebox } from '../features/jukebox';
 import type { installMeeting } from '../features/meeting';
 import type { installNeedsYou } from '../features/needsyou';
@@ -123,5 +124,6 @@ export interface Parts {
   seating: Made<typeof installSeating>;
   emotes: Made<typeof installEmotes>;
   talk: Made<typeof installVoice>;
+  icathosHud: Made<typeof installIcathosHud>;
   hud: Made<typeof installHud>;
 }
