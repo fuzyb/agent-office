@@ -1,0 +1,97 @@
+{
+ "checks": {
+  "nothing open to start with": {
+   "ok": true,
+   "detail": []
+  },
+  "Settings: opens, and Esc closes it": {
+   "ok": true,
+   "detail": {
+    "opened": [
+     "Settings"
+    ],
+    "after": []
+   }
+  },
+  "Settings: opens, and ✕ closes it": {
+   "ok": true,
+   "detail": {
+    "opened": [
+     "Settings"
+    ],
+    "after": []
+   }
+  },
+  "Hire dialog: opens, and Esc closes it": {
+   "ok": true,
+   "detail": {
+    "opened": [
+     "✨ Hire a worker at East isle, row 1, seat 2"
+    ],
+    "after": []
+   }
+  },
+  "Hire dialog: opens, and ✕ closes it": {
+   "ok": true,
+   "detail": {
+    "opened": [
+     "✨ Hire a worker at East isle, row 1, seat 2"
+    ],
+    "after": []
+   }
+  },
+  "Pull requests board: opens, and Esc closes it": {
+   "ok": true,
+   "detail": {
+    "opened": [
+     "Pull requests board"
+    ],
+    "after": []
+   }
+  },
+  "Pull requests board: opens, and ✕ closes it": {
+   "ok": true,
+   "detail": {
+    "opened": [
+     "Pull requests board"
+    ],
+    "after": []
+   }
+  },
+  "QA view over the board: Esc closes the QA view, then the board": {
+   "ok": true,
+   "detail": {
+    "opened": [
+     "Pull requests board",
+     "QA"
+    ],
+    "middle": [
+     "Pull requests board"
+    ],
+    "after": []
+   }
+  },
+  "QA view over the board: ✕ closes the QA view, then the board": {
+   "ok": true,
+   "detail": {
+    "opened": [
+     "Pull requests board",
+     "QA"
+    ],
+    "middle": [
+     "Pull requests board"
+    ],
+    "after": []
+   }
+  },
+  "Esc with focus on the Back to classic button closes Settings (and switches nothing)": {
+   "ok": true,
+   "detail": "icathos"
+  },
+  "no page errors": {
+   "ok": true,
+   "detail": []
+  }
+ },
+ "errors": []
+}
