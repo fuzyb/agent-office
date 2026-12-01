@@ -82,6 +82,11 @@ export interface World {
    * watch there, and how to call out another like them while that one's busy.
    */
   escort?: { post: Spot & { below: boolean }; guard: Person; make(): Person };
+  /**
+   * Draw a worker's laptop screen only while the camera's within `near` meters of it, or its terminal
+   * is open (a map with many desks in view, like Icathos). Without it, every screen is drawn.
+   */
+  terminals?: { near: number };
   /** Frees what it's made of: it's been taken down for good (a map of your own was edited, and is built again). */
   dispose?(): void;
 }
