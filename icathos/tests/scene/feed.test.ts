@@ -30,7 +30,10 @@ test('old and duplicate events are ignored', () => {
 });
 
 test('a gap, or another epoch, starts a resync; nothing applies until a fresh snapshot', () => {
-  for (const bad of [env(3, state('fx3-reviewer', 'done')), env(1, state('fx3-reviewer', 'done'), 'other-epoch')]) {
+  for (const [bad, epoch] of [
+    [env(3, state('fx3-reviewer', 'done')), FIXTURE_EPOCH],
+    [env(1, state('fx3-reviewer', 'done'), 'other-epoch'), 'other-epoch'],
+  ] as const) {
     const s = createFeedStore();
     s.receiveSnapshot(s.connect(), fixtureSnapshot());
     assert.equal(s.applyEvent(bad), false);
@@ -41,9 +44,9 @@ test('a gap, or another epoch, starts a resync; nothing applies until a fresh sn
     assert.equal(s.receiveSnapshot('r-old', { ...fixtureSnapshot(), seq: 10 }), false, "a snapshot that doesn't answer the resync is ignored");
     assert.equal(s.state.status, 'resyncing');
     assert.ok(s.state.pending, 'the resync has its own request id');
-    assert.equal(s.receiveSnapshot(s.state.pending!, { ...fixtureSnapshot(), seq: 10 }), true);
+    assert.equal(s.receiveSnapshot(s.state.pending!, { ...fixtureSnapshot(), epoch, seq: 10 }), true);
     assert.equal(s.state.status, 'live', "only the resync's own answer ends it");
-    assert.equal(s.applyEvent(env(11, state('fx3-reviewer', 'done'))), true);
+    assert.equal(s.applyEvent(env(11, state('fx3-reviewer', 'done'), epoch)), true);
   }
 });
 
@@ -80,12 +83,21 @@ test('status: connecting before the first snapshot, live after it, resyncing aft
   const seen: string[] = [];
   s.subscribe((st) => seen.push(st.status));
   assert.equal(s.state.status, 'connecting');
-  assert.equal(s.applyEvent(env(1, state('fx3-reviewer', 'done'))), false, 'nothing applies before a snapshot');
   s.receiveSnapshot(s.connect(), fixtureSnapshot());
   s.applyEvent(env(1, state('fx3-reviewer', 'done')));
   s.applyEvent(env(9, state('fx3-reviewer', 'working')));
   s.applyEvent(env(1, state('fx3-reviewer', 'working'))); // a duplicate while resyncing: ignored, still resyncing
   assert.deepEqual(seen, ['connecting', 'live', 'live', 'resyncing']);
+});
+
+test('an event seen before the first snapshot counts: a snapshot behind it does not make the map live', () => {
+  const s = createFeedStore();
+  const id = s.connect();
+  assert.equal(s.applyEvent(env(1, state('fx3-reviewer', 'done'))), false, 'nothing applies before a snapshot');
+  s.receiveSnapshot(id, fixtureSnapshot()); // seq 0, but seq 1 was seen
+  assert.equal(s.state.status, 'resyncing');
+  s.receiveSnapshot(s.state.pending!, { ...fixtureSnapshot(), seq: 1 });
+  assert.equal(s.state.status, 'live');
 });
 
 test("the fixture is labelled as fixture data, in the contract's words", () => {
@@ -128,4 +140,50 @@ test("the fixture data is frozen, like the contract's", () => {
   assert.ok(Object.isFrozen(snap) && Object.isFrozen(snap.workers[0]) && Object.isFrozen(snap.origin));
   assert.ok(Object.isFrozen(FIXTURE_TIMELINE) && Object.isFrozen(FIXTURE_TIMELINE[0].event));
   assert.ok(createFixtureFeed().due(1000).every((e) => Object.isFrozen(e)));
+});
+
+// The rule for the renderer, whatever the final API: track the highest seq seen, and never show live while any
+// observed gap is uncovered; recover with a fresh snapshot.
+
+test('a late reply that does not cover the gap leaves the map not live, and a fresh snapshot is asked for', () => {
+  const s = createFeedStore();
+  s.receiveSnapshot(s.connect(), fixtureSnapshot());
+  s.applyEvent(env(1, state('fx3-reviewer', 'done')));
+  s.applyEvent(env(4, state('fx3-reviewer', 'working'))); // a gap: 2 and 3 are missing
+  const first = s.state.pending!;
+  assert.equal(s.receiveSnapshot(first, { ...fixtureSnapshot(), seq: 2 }), true);
+  assert.equal(s.state.snapshot?.seq, 2, 'the newer data is kept');
+  assert.equal(s.state.status, 'resyncing', 'but seq 4 was seen, so it is not live');
+  assert.ok(s.state.pending && s.state.pending !== first, 'and a fresh snapshot is asked for');
+  assert.equal(s.receiveSnapshot(s.state.pending!, { ...fixtureSnapshot(), seq: 4 }), true);
+  assert.equal(s.state.status, 'live');
+});
+
+test('events seen while resyncing raise the bar too', () => {
+  const s = createFeedStore();
+  s.receiveSnapshot(s.connect(), fixtureSnapshot());
+  s.applyEvent(env(3, state('fx3-reviewer', 'done'))); // gap
+  s.applyEvent(env(6, state('fx3-reviewer', 'done'))); // seen during the resync
+  s.receiveSnapshot(s.state.pending!, { ...fixtureSnapshot(), seq: 4 });
+  assert.equal(s.state.status, 'resyncing');
+  s.receiveSnapshot(s.state.pending!, { ...fixtureSnapshot(), seq: 6 });
+  assert.equal(s.state.status, 'live');
+});
+
+test('a gap seen in another epoch is covered only by a snapshot of that epoch', () => {
+  const s = createFeedStore();
+  s.receiveSnapshot(s.connect(), fixtureSnapshot());
+  s.applyEvent(env(2, state('fx3-reviewer', 'done'), 'epoch-b')); // the server restarted
+  s.receiveSnapshot(s.state.pending!, { ...fixtureSnapshot(), seq: 9 }); // a late reply from the old epoch
+  assert.equal(s.state.status, 'resyncing');
+  s.receiveSnapshot(s.state.pending!, { ...fixtureSnapshot(), epoch: 'epoch-b', seq: 2 });
+  assert.equal(s.state.status, 'live');
+});
+
+test("a fresh snapshot of a new epoch supersedes a gap seen in the old one", () => {
+  const s = createFeedStore();
+  s.receiveSnapshot(s.connect(), fixtureSnapshot());
+  s.applyEvent(env(3, state('fx3-reviewer', 'done'))); // gap in the old epoch
+  s.receiveSnapshot(s.state.pending!, { ...fixtureSnapshot(), epoch: 'epoch-b', seq: 0 });
+  assert.equal(s.state.status, 'live');
 });

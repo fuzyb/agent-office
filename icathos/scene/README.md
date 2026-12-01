@@ -66,7 +66,7 @@ Unit ids are the feed's worker ids.
 ## Rules
 
 - **Snapshots, events and fixture data are read-only.** The fixture is frozen, the store hands out deep-frozen snapshots and makes a new one per event; scene code copies before it changes anything (the units-layer tests run against frozen data). The Backend contract (#21) makes the same promise.
-- **Not live is shown as not live.** While the feed is connecting or resyncing after a gap, the map is greyed and says so ("Resyncing with the feed: the map is not live"). Each snapshot request has an id, like the contract's `hello`, and only the snapshot answering that id makes the map live again. A duplicate, an in-order-looking push, or an answer to an older request does not.
+- **Not live is shown as not live.** While the feed is connecting or resyncing after a gap, the map is greyed and says so ("Resyncing with the feed: the map is not live"). Each snapshot request has an id, like the contract's `hello`, and only the snapshot answering that id makes the map live again. A duplicate, an in-order-looking push, or an answer to an older request does not. The store also tracks the highest `seq` it has seen (applied or not), and the map is never shown live while any observed gap is uncovered. A late reply that doesn't reach it leaves the map not live, and a fresh snapshot is requested.
 - Every visible state comes from the event feed. Animation never stands in for a state: walking is
   movement only, and a unit's ring, visor and station show the feed's state for it.
 - Reduced motion: nothing bobs, hovers or pulses; the needs-you pulse becomes a steady, brighter glow.

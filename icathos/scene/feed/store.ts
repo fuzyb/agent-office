@@ -9,6 +9,10 @@
 //   `hello` does; ONLY the snapshot answering that id ends it. While connecting or resyncing nothing applies, not
 //   even a duplicate, an in-order-looking push, or a snapshot answering an older request. The map shows anything
 //   but live as NOT live.
+// - Gaps stay uncovered until a snapshot covers them: the store tracks the highest seq it has SEEN (every event,
+//   applied or not, including those arriving while it resyncs). An answer that does not reach that seq (a late
+//   reply) is applied but leaves the store resyncing, and a fresh snapshot is asked for again. It never shows
+//   live while any observed gap is uncovered.
 import type { EventEnvelope, Snapshot, Worker } from './api-temporary.js';
 
 export type FeedStatus = 'connecting' | 'live' | 'resyncing';
@@ -75,6 +79,15 @@ export function fold(s: Snapshot, e: EventEnvelope): Snapshot {
 export function createFeedStore(): FeedStore {
   let state: FeedState = { snapshot: null, status: 'connecting', pending: null };
   let nextId = 1;
+  /** The highest event position seen, applied or not. */
+  let seen: { epoch: string; seq: number } | null = null;
+  const note = (e: EventEnvelope) => {
+    if (!seen || seen.epoch !== e.epoch) seen = { epoch: e.epoch, seq: e.seq };
+    else seen = { epoch: e.epoch, seq: Math.max(seen.seq, e.seq) };
+  };
+  /** Whether snapshot `s` covers everything seen. Events seen in the epoch the store was already on are superseded
+   *  by a snapshot of a newer epoch; events seen in another epoch are covered only by a snapshot of that epoch. */
+  const covers = (s: Snapshot) => !seen || (s.epoch === seen.epoch ? s.seq >= seen.seq : seen.epoch === state.snapshot?.epoch);
   const request = (status: FeedStatus) => {
     const id = `r${nextId++}`;
     set({ snapshot: state.snapshot, status, pending: id }, { kind: 'status' });
@@ -96,10 +109,18 @@ export function createFeedStore(): FeedStore {
     receiveSnapshot(replyTo, s) {
       if (replyTo !== state.pending) return false; // not the answer we are waiting for
       if (s.apiVersion !== 1) throw new Error(`icathos: API version ${s.apiVersion} is not 1`);
-      set({ snapshot: deepFreeze(structuredClone(s)), status: 'live', pending: null }, { kind: 'snapshot' });
+      const snapshot = deepFreeze(structuredClone(s));
+      if (!covers(snapshot)) {
+        // a late reply: newer than what we had, but a gap we saw is still beyond it; stay not live and ask again
+        set({ snapshot, status: 'resyncing', pending: `r${nextId++}` }, { kind: 'snapshot' });
+        return true;
+      }
+      seen = { epoch: snapshot.epoch, seq: Math.max(snapshot.seq, seen && seen.epoch === snapshot.epoch ? seen.seq : 0) };
+      set({ snapshot, status: 'live', pending: null }, { kind: 'snapshot' });
       return true;
     },
     applyEvent(e) {
+      note(e); // seen, whether or not it can be applied now
       const snap = state.snapshot;
       if (!snap || state.status !== 'live') return false;
       if (e.epoch === snap.epoch && e.seq <= snap.seq) return false;
