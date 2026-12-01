@@ -6,12 +6,15 @@
 // Serves the build with `vite preview` on a unique port (default 4799), opens it in headless Chrome
 // through playwright-core (page captures only: never the desktop or other windows), checks what the
 // board says and that the keyboard reaches it, takes each shot, records a short video, and stops the
-// server. Set ICATHOS_CHROME to the browser to use. Exits non-zero when a check fails.
-import { mkdirSync, writeFileSync } from 'node:fs';
+// server. Every screenshot and recorded stretch goes through the recorder guard (capture-guard.ts):
+// it refuses unless the target is this run's preview page in a headless browser, and a self-test
+// first proves that it refuses anything else. Set ICATHOS_CHROME to the browser to use. Exits
+// non-zero when a check fails.
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Page } from 'playwright-core';
 import { preview } from 'vite';
-import { recorder } from './record.js';
+import { CaptureRefused, guardedRecorder, guardedScreenshot, type CaptureTarget } from './capture-guard.js';
 
 const SHOTS = [
   { name: 'board-1920x1080', width: 1920, height: 1080, query: '' },
@@ -77,14 +80,48 @@ export async function run(out: string, port: number): Promise<{ failures: string
     if (!ok) failures.push(what);
   };
   const results: Record<string, unknown> = {};
+  // The recorder guard: every capture must be of this run's preview page, in this headless browser.
+  const target: CaptureTarget = { origin: `http://127.0.0.1:${port}`, marker: '[data-icathos-board]' };
   try {
+    // The guard's self-test: it must refuse anything that isn't the app page, and write nothing.
+    {
+      const refusals: Record<string, string> = {};
+      const attempt = async (name: string, page: Page) => {
+        const file = resolve(out, `refused-${name}.png`);
+        try {
+          await guardedScreenshot(page, target, { path: file });
+          refusals[name] = 'NOT REFUSED';
+        } catch (e) {
+          refusals[name] = e instanceof CaptureRefused ? 'refused' : `wrong error: ${String(e)}`;
+        }
+        check(!existsSync(file), `the guard wrote a file for ${name}`);
+      };
+      const blank = await browser.newPage();
+      await attempt('blank-page', blank);
+      await blank.setContent('<div data-icathos-board>not the preview</div>');
+      await attempt('other-origin-with-marker', blank);
+      await blank.close();
+      const noMarker = await browser.newPage();
+      await open(noMarker, port);
+      await noMarker.evaluate("document.querySelector('[data-icathos-board]').remove()");
+      await attempt('preview-without-the-app', noMarker);
+      await noMarker.close();
+      const headful = await browser.newContext({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0 Safari/537.36' });
+      const disguised = await headful.newPage();
+      await open(disguised, port);
+      await attempt('not-a-headless-browser', disguised);
+      await headful.close();
+      results.guardSelfTest = refusals;
+      check(Object.values(refusals).every((r) => r === 'refused'), `the recorder guard refuses every non-app target: ${JSON.stringify(refusals)}`);
+    }
+
     for (const s of SHOTS) {
       const page = await browser.newPage({ viewport: { width: s.width, height: s.height }, deviceScaleFactor: 1 });
       const errors: string[] = [];
       page.on('pageerror', (e) => errors.push(String(e)));
       page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
       await open(page, port, s.query);
-      await page.screenshot({ path: resolve(out, `${s.name}.png`) });
+      await guardedScreenshot(page, target, { path: resolve(out, `${s.name}.png`) });
       const r = await read(page);
       results[s.name] = { ...r, text: undefined, errors };
       check(errors.length === 0, `${s.name}: console errors ${errors.join('; ')}`);
@@ -171,7 +208,7 @@ export async function run(out: string, port: number): Promise<{ failures: string
     {
       const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
       await open(page, port);
-      const rec = recorder(page, 10);
+      const rec = guardedRecorder(page, target, 10);
       await rec.hold(1000);
       for (const tab of ['galexii', 'all', 'icathos']) {
         await page.click(`.icb-tab[data-tab="${tab}"]`);

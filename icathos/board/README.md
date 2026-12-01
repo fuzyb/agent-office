@@ -89,3 +89,14 @@ node --import tsx icathos/tests/panels/board-shots.ts <out> 4799  # screenshots,
 The screenshot run serves the build with `vite preview` on the given port and stops it afterwards. It
 captures the page only, in headless Chrome, never the desktop or other windows. The recording is
 encoded by Chrome's own MediaRecorder from page frames, with no ffmpeg or download.
+
+**The recorder guard** (the owner's ask, HQ #26 7321946495; `tests/panels/capture-guard.ts`): every
+screenshot and every recorded stretch is refused unless:
+- the page's origin is exactly this run's loopback preview server;
+- the browser is headless (a HeadlessChrome user agent and `navigator.webdriver`);
+- the app's own marker (`[data-icathos-board]`) is on the page.
+
+A refused capture throws before any pixel is taken. Each run starts with a self-test showing that the
+guard refuses a blank page, another origin carrying the marker, the preview without the app, and a
+non-headless browser, and that it writes no file for any of them. `record.ts` is unchanged
+(byte-identical to the panels PRs); the guard wraps it.
