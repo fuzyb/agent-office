@@ -1,0 +1,232 @@
+{
+  "login": 200,
+  "windowClosed": true,
+  "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 (0x00002488) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "office": {
+    "plan": "office",
+    "noWorkers": {
+      "fps": 48.5,
+      "drawCalls": 2164,
+      "triangles": 291141
+    },
+    "hired": {
+      "desks": 18,
+      "kiosks": 2,
+      "first": "desk-1",
+      "working": "desk-1"
+    },
+    "classic": {
+      "fps": 62.2,
+      "drawCalls": 2764,
+      "triangles": 384069
+    },
+    "afterU": {
+      "look": "units",
+      "ready": false,
+      "active": "CANVAS"
+    },
+    "unitsLook": {
+      "look": "units",
+      "count": 20
+    },
+    "units": {
+      "fps": 52.5,
+      "drawCalls": 2348,
+      "triangles": 560460
+    },
+    "unitDraws": {
+      "meshes": 21,
+      "perFrame": 37.6,
+      "main": 19.3,
+      "shadow": 18.3
+    },
+    "glowProbe": {
+      "count": 20,
+      "visible": true,
+      "inScene": true,
+      "first": {
+        "x": -11.59,
+        "y": 0.89,
+        "z": -5.28
+      },
+      "color": [
+        1,
+        0.64,
+        0.13
+      ],
+      "opacity": 0.7
+    },
+    "walkStarted": true,
+    "walker": {
+      "at": [
+        -12.3,
+        -5.93
+      ]
+    },
+    "motionFull": 0.0957,
+    "motionReduced": 0,
+    "lite": {
+      "fps": 35.6,
+      "drawCalls": 2300,
+      "triangles": 468680
+    },
+    "liteUnitDraws": {
+      "meshes": 21,
+      "perFrame": 19.3,
+      "main": 19.3,
+      "shadow": 0
+    },
+    "motionLite": 0,
+    "backTo": "classic"
+  },
+  "castle": {
+    "plan": "castle",
+    "noWorkers": {
+      "fps": 80.4,
+      "drawCalls": 1639,
+      "triangles": 177184
+    },
+    "hired": {
+      "desks": 18,
+      "kiosks": 2,
+      "first": "desk-1",
+      "working": "desk-1"
+    },
+    "classic": {
+      "fps": 51.5,
+      "drawCalls": 2558,
+      "triangles": 336238
+    },
+    "afterU": {
+      "look": "units",
+      "ready": true,
+      "active": "CANVAS"
+    },
+    "unitsLook": {
+      "look": "units",
+      "count": 20
+    },
+    "units": {
+      "fps": 40.1,
+      "drawCalls": 1831,
+      "triangles": 466276
+    },
+    "unitDraws": {
+      "meshes": 21,
+      "perFrame": 41.7,
+      "main": 21.4,
+      "shadow": 20.3
+    },
+    "glowProbe": {
+      "count": 20,
+      "visible": true,
+      "inScene": true,
+      "first": {
+        "x": -5.8,
+        "y": 0.85,
+        "z": -11.74
+      },
+      "color": [
+        1,
+        0.64,
+        0.13
+      ],
+      "opacity": 0.7
+    },
+    "walkStarted": true,
+    "walker": {
+      "at": [
+        -5.1,
+        -11.05
+      ]
+    },
+    "lite": {
+      "fps": 52,
+      "drawCalls": 1792,
+      "triangles": 367504
+    },
+    "liteUnitDraws": {
+      "meshes": 21,
+      "perFrame": 21.4,
+      "main": 21.4,
+      "shadow": 0
+    },
+    "backTo": "classic"
+  },
+  "station": {
+    "plan": "station",
+    "noWorkers": {
+      "fps": 113.6,
+      "drawCalls": 723,
+      "triangles": 114574
+    },
+    "hired": {
+      "desks": 18,
+      "kiosks": 2,
+      "first": "desk-1",
+      "working": "desk-1"
+    },
+    "classic": {
+      "fps": 65.7,
+      "drawCalls": 1467,
+      "triangles": 227636
+    },
+    "afterU": {
+      "look": "units",
+      "ready": true,
+      "active": "CANVAS"
+    },
+    "unitsLook": {
+      "look": "units",
+      "count": 20
+    },
+    "units": {
+      "fps": 69.6,
+      "drawCalls": 957,
+      "triangles": 413616
+    },
+    "unitDraws": {
+      "meshes": 21,
+      "perFrame": 41.7,
+      "main": 21.4,
+      "shadow": 20.3
+    },
+    "glowProbe": {
+      "count": 20,
+      "visible": true,
+      "inScene": true,
+      "first": {
+        "x": -6.59,
+        "y": 0.86,
+        "z": -11.76
+      },
+      "color": [
+        1,
+        0.64,
+        0.13
+      ],
+      "opacity": 0.7
+    },
+    "walkStarted": true,
+    "walker": {
+      "at": [
+        -5.99,
+        -11.05
+      ]
+    },
+    "lite": {
+      "fps": 77.7,
+      "drawCalls": 922,
+      "triangles": 314982
+    },
+    "liteUnitDraws": {
+      "meshes": 21,
+      "perFrame": 21.4,
+      "main": 21.4,
+      "shadow": 0
+    },
+    "backTo": "classic"
+  },
+  "errors": [],
+  "serverStopped": true
+}
