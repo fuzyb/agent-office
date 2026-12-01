@@ -405,6 +405,14 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
   let fogWas: { near: number; far: number } | null = null;
   let clipWas: THREE.Plane[] = [];
   let outlineWas = true;
+  /**
+   * The sun's shadows only round where you're looking (meters each way from the focus): what casts one
+   * further off isn't drawn in the shadow pass at all, and the shadows near are sharper for it (the same
+   * shadow map over less ground). Put back after the frame, for walking about.
+   */
+  const SHADOW_REACH = 16;
+  const sunWas = { l: 0, r: 0, t: 0, b: 0, pos: new THREE.Vector3(), target: new THREE.Vector3() };
+  const shift = new THREE.Vector3();
   ctx.view.add({
     camera: () => (on ? camera : null),
     // The screens near what you're looking at (or have selected) repaint often, not the ones near where you stand.
@@ -423,6 +431,19 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
           fog.near = DISTANCE * 4;
           fog.far = DISTANCE * 5;
         }
+        // The sun and its target moved together onto the focus (the light keeps its direction), its shadow camera drawn in close.
+        const { sun } = parts.stage;
+        const cam = sun.shadow.camera;
+        Object.assign(sunWas, { l: cam.left, r: cam.right, t: cam.top, b: cam.bottom });
+        sunWas.pos.copy(sun.position);
+        sunWas.target.copy(sun.target.position);
+        shift.subVectors(focus, sun.target.position);
+        sun.position.add(shift);
+        sun.target.position.copy(focus);
+        sun.updateMatrixWorld();
+        sun.target.updateMatrixWorld();
+        Object.assign(cam, { left: -SHADOW_REACH, right: SHADOW_REACH, top: SHADOW_REACH, bottom: -SHADOW_REACH });
+        cam.updateProjectionMatrix();
         return true;
       },
       end() {
@@ -431,6 +452,14 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
         const fog = ctx.scene.fog;
         if (fogWas && fog instanceof THREE.Fog) Object.assign(fog, fogWas);
         fogWas = null;
+        const { sun } = parts.stage;
+        const cam = sun.shadow.camera;
+        Object.assign(cam, { left: sunWas.l, right: sunWas.r, top: sunWas.t, bottom: sunWas.b });
+        cam.updateProjectionMatrix();
+        sun.position.copy(sunWas.pos);
+        sun.target.position.copy(sunWas.target);
+        sun.updateMatrixWorld();
+        sun.target.updateMatrixWorld();
       },
     },
   });

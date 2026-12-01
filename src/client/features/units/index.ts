@@ -32,6 +32,11 @@ export const CLOSE_UP = 3.2;
 const LITE_EVERY = 0.12;
 /** The most units with a glow at once. */
 const MAX_GLOWS = 96;
+/**
+ * How near where you're looking (meters: see ctx.view's focus) a unit casts a shadow. Each shadow is a
+ * draw call of its own; far off (a whole floor in the commander view) they're too small to see.
+ */
+export const SHADOW_NEAR = 12;
 
 function loadLook(): Look {
   try {
@@ -112,7 +117,7 @@ export function installUnits(ctx: Ctx, parts: Pick<Parts, 'views' | 'worlds'>) {
    * Shows `w` as a unit this frame (or as itself, when it's off or acting out what a unit doesn't), posed
    * standing (at a kiosk, packing up to go) or sitting, and its glow as glow `n`: how many glows that makes.
    */
-  function show(w: Worker, standing: boolean, f: { dt: number; t: number; on: boolean; motion: 'full' | 'reduced' | 'lite' }, n: number): number {
+  function show(w: Worker, standing: boolean, f: { dt: number; t: number; on: boolean; motion: 'full' | 'reduced' | 'lite'; focus: THREE.Vector3 }, n: number): number {
     let entry = units.get(w);
     // In a cell or up on its desk dancing, the classic worker acts it out.
     if (!f.on || w.jailed || w.dancing) {
@@ -134,6 +139,9 @@ export function installUnits(ctx: Ctx, parts: Pick<Parts, 'views' | 'worlds'>) {
     const { unit } = entry;
     w.body.visible = false;
     unit.scene.visible = true;
+    // A shadow near where you're looking (not in lite: see SHADOW_NEAR).
+    w.root.getWorldPosition(at);
+    unit.shadows = look === 'units' && Math.hypot(at.x - f.focus.x, at.z - f.focus.z) < SHADOW_NEAR;
     const walking = w.walking;
     w.root.getWorldPosition(at);
     // Lite: a unit that isn't walking is posed a few times a second, not every frame.
@@ -157,12 +165,17 @@ export function installUnits(ctx: Ctx, parts: Pick<Parts, 'views' | 'worlds'>) {
 
   // After the workers have moved (see installWorkerViews), each unit is posed where its worker is.
   ctx.ticks.add('others', ({ dt, t }) => {
-    const f = { dt, t, on: look !== 'classic' && ready && !!material, motion: (look === 'lite' ? 'lite' : ctx.reduceMotion.matches ? 'reduced' : 'full') as 'full' | 'reduced' | 'lite' };
+    const f = { dt, t, on: look !== 'classic' && ready && !!material, motion: (look === 'lite' ? 'lite' : ctx.reduceMotion.matches ? 'reduced' : 'full') as 'full' | 'reduced' | 'lite', focus: ctx.view.focus(ctx.camera.position) };
     let n = 0;
     live.clear();
     for (const v of parts.views.workerViews.values()) {
       live.add(v.model);
       n = show(v.model, !!parts.worlds.plan().byId.get(v.deskId)?.station || !!v.model.leaving, f, n);
+    }
+    // The board agents waiting by their kiosks before anyone has asked them anything: units too, on their feet.
+    for (const a of parts.worlds.idleAgents()) {
+      live.add(a.model);
+      n = show(a.model, true, f, n);
     }
     // Off the floor's list but still in the scene: sent home and on its way out. Once it's gone, its unit goes too.
     for (const [w, { unit }] of units) {

@@ -3,6 +3,7 @@ import { FLAG_BOLD, FLAG_DIM, FLAG_INVERSE, RGB_FLAG, type Run } from '../../../
 import { mesh, roundedBox, toon } from '../../world/toon';
 import { TERM_THEME } from '../../ui/termtheme';
 import type { ScreenState } from '../../state/store';
+import type { LaptopBatch } from './laptop-batch';
 
 
 const BASE16 = [
@@ -123,10 +124,11 @@ export function paintScreen(ctx: CanvasRenderingContext2D, w: number, h: number,
 
 export class Laptop {
   readonly root = new THREE.Group();
+  /** The lid, on its hinge: what the batch puts the lid's parts on (see laptop-batch.ts). */
+  readonly lid = new THREE.Group();
   private canvas = document.createElement('canvas');
   private ctx: CanvasRenderingContext2D;
   private texture: THREE.CanvasTexture;
-  private lid = new THREE.Group();
   private drawnVersion = -1;
   private paintedAt = 0;
   private openT = 0;
@@ -137,7 +139,14 @@ export class Laptop {
   private screen: THREE.Mesh;
 
   /** `tome`: a leather-bound book whose inside page shows the terminal, for the castle; it opens and shuts like the laptop. */
-  constructor(style: 'laptop' | 'tome' = 'laptop') {
+  /**
+   * With a `batch`, a laptop's body (all but its screen) is drawn with every other laptop's, by the batch
+   * (see laptop-batch.ts); without one, it has meshes of its own, as the tome always does.
+   */
+  constructor(
+    style: 'laptop' | 'tome' = 'laptop',
+    private readonly batch?: LaptopBatch,
+  ) {
     this.canvas.width = 1024;
     this.canvas.height = 680;
     this.ctx = this.canvas.getContext('2d')!;
@@ -178,6 +187,8 @@ export class Laptop {
       this.lid.add(seal);
       // A ribbon bookmark hanging out of the pages.
       this.root.add(mesh(new THREE.BoxGeometry(0.03, 0.004, 0.16), toon('#9b1c1c'), 0.2, 0.06, 0.28, false));
+    } else if (batch) {
+      batch.add(this);
     } else {
       const shell = toon('#c9ced6');
       const dark = toon('#2b2d42');
@@ -239,6 +250,7 @@ export class Laptop {
   }
 
   dispose() {
+    this.batch?.remove(this);
     this.texture.dispose();
     for (const m of this.owned) m.dispose();
   }
