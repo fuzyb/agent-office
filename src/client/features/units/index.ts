@@ -1,6 +1,7 @@
 /**
  * Icathos worker units: U swaps the office's little Claude workers for Sky's hooded Icathos worker, on
- * whichever map is up, and back. They sit at their desks typing, resting or with a hand up when they're
+ * whichever map is up, and back. Until this browser picks a look, it follows the map: units on the Icathos
+ * map (the default), the classic workers elsewhere (see core/looks.ts). They sit at their desks typing, resting or with a hand up when they're
  * waiting on you, stand at a board agent's kiosk, and walk in and out with the model's walk; a glow over
  * each visor is its status, in the colours of the classic worker's bulb.
  *
@@ -20,13 +21,15 @@ import { STATUS_BULB } from '../../world/character/worker-badges';
 import type { Worker } from '../../world/character';
 import { loadModel, model } from '../../world/models';
 import { toonUnique } from '../../world/toon';
-import { nextLook, parseLook, type Look } from './look';
+import { lookFor, nextLook, savedLook, type Look } from './look';
+import { LOOK_KEY } from '../../core/looks';
+import { DEFAULT_MAP } from '../../../shared/maps';
+import { store } from '../../state';
 import { poseFor } from './pose';
 import { Unit } from './unit';
 import { nearCut, wideView } from '../../core/viewscale';
 import { icathosLiteNow } from '../../world/icathos/motion';
 
-const LOOK_KEY = 'agent-office.worker-look';
 const SAY: Record<Look, string> = { classic: 'Workers: the classic look', units: 'Workers: Icathos units', lite: 'Workers: Icathos units, lite' };
 /** Closer than this to your camera (meters), a walking unit glides instead of playing the walk clip. */
 export const CLOSE_UP = 3.2;
@@ -43,16 +46,19 @@ export const SHADOW_NEAR = 12;
 /** The most units casting a shadow at once: the nearest (see SHADOW_NEAR), however close the desks are packed. */
 export const SHADOW_MAX = 6;
 
-function loadLook(): Look {
+/** The look chosen in this browser, if one is. */
+function loadLook(): Look | null {
   try {
-    return parseLook(localStorage.getItem(LOOK_KEY));
+    return savedLook(localStorage.getItem(LOOK_KEY));
   } catch {
-    return 'classic';
+    return null;
   }
 }
 
 export function installUnits(ctx: Ctx, parts: Pick<Parts, 'views' | 'worlds'>) {
-  let look = loadLook();
+  let chosen = loadLook();
+  const wanted = () => lookFor(chosen, store.map.pick === DEFAULT_MAP);
+  let look = wanted();
   /** The model has loaded (or failed to: then there are no units, and the classic workers stay). */
   let ready = false;
   let failed = false;
@@ -90,7 +96,7 @@ export function installUnits(ctx: Ctx, parts: Pick<Parts, 'views' | 'worlds'>) {
   if (look !== 'classic') load();
 
   function setLook(next: Look) {
-    look = next;
+    look = chosen = next;
     try {
       localStorage.setItem(LOOK_KEY, look);
     } catch {
@@ -100,6 +106,13 @@ export function installUnits(ctx: Ctx, parts: Pick<Parts, 'views' | 'worlds'>) {
     for (const { unit } of units.values()) unit.shadows = look === 'units';
     toast(SAY[look]);
   }
+
+  // Onto another map, or this browser's choice forgotten ("Back to classic"): the look follows the map again.
+  store.on('map', () => {
+    chosen = loadLook();
+    look = wanted();
+    if (look !== 'classic') load();
+  });
 
   // U: round the looks (see the help).
   ctx.keys.bind({ code: 'KeyU', repeat: false, run: () => setLook(nextLook(look)) });

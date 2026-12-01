@@ -1,5 +1,5 @@
 import type { MapState } from '../../../shared/protocol';
-import { OFFICE_MAP, planOf, type MapPlan } from '../../../shared/maps';
+import { DEFAULT_MAP, OFFICE_MAP, planOf, type MapPlan } from '../../../shared/maps';
 import type { Slice } from '../store';
 
 declare module '../store' {
@@ -15,8 +15,9 @@ declare module '../store' {
 }
 
 export const map: Slice = {
+  // Until the office says (in its welcome), what it is when nobody's picked one.
   init(s) {
-    s.map = { pick: OFFICE_MAP, custom: [] };
+    s.map = { pick: DEFAULT_MAP, custom: [] };
   },
   methods: {
     plan() {
@@ -27,6 +28,7 @@ export const map: Slice = {
   beforeFloor: true,
   on: {
     welcome(s, m) {
+      // An office from before maps sends none: it can only be the classic one.
       s.map = m.map ?? { pick: OFFICE_MAP, custom: [] };
       return ['map'];
     },

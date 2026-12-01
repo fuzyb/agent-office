@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import type { Ctx } from '../../core/context';
-import { aside, hintTitle, key } from '../../core/hint';
+import { aside, brandedTitle, key } from '../../core/hint';
 import type { Parts } from '../../core/parts';
 import { interactionAvailable, type DeskKey } from '../../interaction';
 import { isTyping } from '../../player';
@@ -478,7 +478,7 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
     const cutSays = cut === Infinity ? 'No cut' : `Cut ${cut.toFixed(1)} m`;
     const k = `commander|${lite}|${cutSays}|${sel?.name ?? ''}|${sel?.it?.kind ?? ''}${sel?.it?.deskId ?? ''}|${desk?.k ?? ''}`;
     ctx.hint.draw(el, k, () => {
-      const out: (HTMLElement | string)[] = [hintTitle('🛰️ Commander')];
+      const out: (HTMLElement | string)[] = [brandedTitle('Commander')];
       if (sel?.name) out.push(aside(sel.name));
       if (desk) out.push(...forCommander(desk.parts));
       out.push(key('W A S D', 'Pan'), key('Wheel', 'Zoom'), key('Q E', 'Turn'), key('Click', 'Select'), key('Space', 'Centre'), key('[ ]', cutSays), key('Z', lite ? 'Lite: on' : 'Lite: off'), key('F', 'All floors'), key('C', 'Leave'));

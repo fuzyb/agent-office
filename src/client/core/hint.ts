@@ -21,6 +21,11 @@ export function hintTitle(text: string) {
   return h('span.title', {}, text);
 }
 
+/** A hint bar's title with the Icathos logo before it, small (the Commander view's). */
+export function brandedTitle(text: string) {
+  return h('span.title', {}, h('img.hint-logo', { src: '/assets/icathos-v1/icathos-logo-small.png', alt: 'Icathos', width: 66, height: 20 }), text);
+}
+
 /** A board you open with E. */
 export function boardHint(name: string): Hint {
   return { k: '', parts: [hintTitle(name), key('E', 'Open')] };

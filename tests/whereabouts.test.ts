@@ -4,6 +4,7 @@ import { whereabouts } from '../src/client/ui/whereabouts.js';
 import { DANCE_FLOOR, ROOF_TABLES } from '../src/shared/layout.js';
 import type { PeerInfo } from '../src/shared/protocol.js';
 import { ROOF } from '../src/shared/rooftop.js';
+import { OFFICE_MAP, planOf } from '../src/shared/maps/index.js';
 
 function peer(x: number, z: number, floor?: string, y = 0): PeerInfo {
   return { id: 'p', name: 'P', color: '#fff', look: { skin: 0, hair: 0, style: 0 }, x, y, z, rotY: 0, moving: false, voice: false, muted: false, sharing: false, floor };
@@ -11,7 +12,8 @@ function peer(x: number, z: number, floor?: string, y = 0): PeerInfo {
 
 test("the roof's corner over the meeting room is a tall table, not the meeting room", () => {
   const t = ROOF_TABLES.find((t) => t.x > 9 && t.z > 8)!;
-  assert.equal(whereabouts(peer(t.x + 0.7, t.z, 'agent-office')), '🤝 in the meeting room');
+  // The classic office's meeting room (a fresh store starts on the default map, Icathos, until the office says).
+  assert.equal(whereabouts(peer(t.x + 0.7, t.z, 'agent-office'), undefined, planOf(OFFICE_MAP)), '🤝 in the meeting room');
   assert.equal(whereabouts(peer(t.x + 0.7, t.z, ROOF)), '🕯️ at a tall table');
 });
 

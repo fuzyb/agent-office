@@ -15,8 +15,13 @@ export * from './types.js';
 export { ADRIFT, AIRLOCK, HATCH, HULL, VIEWPORT, adrift, adriftFrom, wallOut, wallPoint, type Drift } from './airlock.js';
 export { DUNGEON_SLAB, SEND_HOME_STEPS, dungeonClear, levelRoute, prisonSeat, wasting } from './dungeon.js';
 
-/** The office: built in code (world/office/), and what the building is until someone picks another map. */
+/** The office: built in code (world/office/), the classic map (⚙️ Settings → Map, or "Back to classic"). */
 export const OFFICE_MAP = 'office';
+/**
+ * What the building is until someone picks a map (and while the one picked won't load): Icathos. A pick is
+ * kept in .agent-office/map.json, so an office that ever picked one (the classic office included) stays on it.
+ */
+export const DEFAULT_MAP = 'icathos';
 /** The maps that come with the office, besides the office itself. */
 export const BUILTIN_MAPS: readonly MapConfig[] = [CASTLE, STATION, ICATHOS];
 
