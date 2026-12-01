@@ -44,6 +44,7 @@ import type { installSmoke } from '../features/smoke';
 import type { installTelescope } from '../features/telescope';
 import type { installTv } from '../features/tv';
 import type { installUnits } from '../features/units';
+import type { installFigures } from '../features/figures';
 import type { installVoice } from '../features/voice';
 import type { installWaiting } from '../features/waiting';
 import type { installWalking } from '../features/walking';
@@ -133,6 +134,8 @@ export interface Parts {
   commander: Made<typeof installCommander>;
   /** How workers look: the classic ones, or Icathos units (see features/units). */
   units: Made<typeof installUnits>;
+  /** People far off in the commander view, as simple stand-ins (see features/figures). */
+  figures: Made<typeof installFigures>;
   /** Every floor at once, as islands, from the commander view (see features/archipelago). */
   archipelago: Made<typeof installArchipelago>;
 }
