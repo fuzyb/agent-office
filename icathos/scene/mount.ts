@@ -11,7 +11,7 @@
 // Selection crosses the boundary as DOM events on `container` (see selection.ts), so the overlay needs no
 // Scene import: listen for `icathos:selection`, dispatch `icathos:select-request`.
 import * as THREE from 'three';
-import type { FeedEvent } from './feed/contract.js';
+import type { EventEnvelope } from './feed/api-temporary.js';
 import { createFixtureFeed } from './feed/fixture.js';
 import { createFeedStore, type FeedStore } from './feed/store.js';
 import { createClock, motionPreference } from './motion.js';
@@ -25,7 +25,7 @@ export interface SceneHandle {
   /** The scene's own layer inside the container. */
   readonly element: HTMLElement;
   readonly selection: Selection;
-  /** The feed the map shows (the local fixture until icathos/api lands). */
+  /** The feed the map shows (the local fixture until icathos/api lands; TEMPORARY store, see feed/store.ts). */
   readonly feed: FeedStore;
   /** Draw one frame now (the manual clock's tests). */
   frame(): void;
@@ -46,7 +46,7 @@ declare global {
       advance(ms: number): void;
       select(id: string | null): void;
       /** Feed one event through the real store (to show a gap and the resync that follows). */
-      inject(e: FeedEvent): boolean;
+      inject(e: EventEnvelope): boolean;
       stats(): { drawCalls: number; triangles: number };
       /** What the map shows: every unit's state, station and place, every station's state, and the selection. */
       shown(): { units: { id: string; state: string; station: string | null; x: number; z: number }[]; stations: { id: string; state: string | null }[]; selected: string | null; status: string };
@@ -88,7 +88,7 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
   world.appendChild(overlay.element);
   const tag = document.createElement('div');
   tag.className = 'ic-sample-tag';
-  tag.textContent = 'Fixture feed · sample data';
+
   world.appendChild(tag);
   // not live: shown whenever the feed is connecting or resyncing, and the map is dimmed under it
   const sync = document.createElement('div');
@@ -110,7 +110,9 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
     // a snapshot (the first, or a resync's answer) places units where they are; only events make them walk
     units.sync(state.snapshot, clock.now(), change.kind === 'snapshot');
     overlay.sync(state.snapshot);
-    tag.hidden = !state.snapshot.fixture;
+    // the data's origin, from the feed itself: a fixture is always labelled as one
+    tag.hidden = state.snapshot.origin.kind !== 'fixture';
+    tag.textContent = state.snapshot.origin.label;
     // a selected unit that has left (or is walking out) is no longer selected
     if (selection.current && !units.canSelect(selection.current)) selection.set(null, 'left');
   });
@@ -174,9 +176,9 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
       shown() {
         const snap = store.state.snapshot;
         return {
-          units: (snap?.units ?? []).map((u) => {
+          units: (snap?.workers ?? []).map((u) => {
             const a = units.anchor(u.id);
-            return { id: u.id, state: u.state, station: u.station, x: a?.x ?? NaN, z: a?.z ?? NaN };
+            return { id: u.id, state: u.state, station: units.station(u.id), x: a?.x ?? NaN, z: a?.z ?? NaN };
           }),
           stations: stage.citadel.stations.map((s) => ({ id: s.id, state: s.state })),
           selected: selection.current,

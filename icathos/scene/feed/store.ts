@@ -1,14 +1,13 @@
-// The renderer's copy of the feed's state: a snapshot, then events applied strictly in order.
+// TEMPORARY, until fuzyb/agent-office#21 merges: the scene's stand-in for the contract's ClientStore
+// (icathos/api/client.ts), driven by the local fixture. When #21 merges, the map reads ClientStore instead and
+// this file goes. It follows the contract's promises so the scene is already written for them:
 //
-// - Read-only: every snapshot the store holds or hands out is a deep-frozen copy. Each event produces a new
-//   snapshot (copy, fold, freeze); nothing is changed in place, so a renderer that tried to mutate one would
-//   throw at once. The Backend contract (icathos/api, #21) makes the same promise, so the scene is already
-//   written for it.
-// - Status: `connecting` until the first snapshot, `live` while events follow on, `resyncing` after a gap.
-//   While resyncing, nothing applies (not even a duplicate or an in-order-looking push): only the next
-//   snapshot (the resync's answer) makes the store live again. The map shows resyncing as NOT live.
-// Pure, tested.
-import { FEED_VERSION, type FeedEvent, type Snapshot, type Unit } from './contract.js';
+// - Read-only: every snapshot it holds is deep-frozen, and each event makes a new one (copy, fold, freeze).
+// - Order: a snapshot, then events of the same epoch with seq exactly +1. An old or duplicate event is ignored.
+// - Status: `connecting` until the first snapshot, `live` while events follow on, `resyncing` after a gap or a
+//   foreign epoch. While resyncing nothing applies, not even a duplicate or an in-order-looking push: only the
+//   next snapshot (the resync's answer) makes it live again. The map shows anything but live as NOT live.
+import type { EventEnvelope, Snapshot, Worker } from './api-temporary.js';
 
 export type FeedStatus = 'connecting' | 'live' | 'resyncing';
 
@@ -18,15 +17,15 @@ export interface FeedState {
   readonly status: FeedStatus;
 }
 
-export type Change = { kind: 'snapshot' } | { kind: 'event'; event: FeedEvent } | { kind: 'status' };
+export type Change = { kind: 'snapshot' } | { kind: 'event'; envelope: EventEnvelope } | { kind: 'status' };
 
 export interface FeedStore {
   readonly state: FeedState;
   applySnapshot(s: Snapshot): void;
   /** Apply one event. Returns false if it was ignored (old, duplicate, not live, or a gap, which starts a resync). */
-  applyEvent(e: FeedEvent): boolean;
+  applyEvent(e: EventEnvelope): boolean;
   subscribe(fn: (state: FeedState, change: Change) => void): () => void;
-  unit(id: string): Unit | undefined;
+  worker(id: string): Worker | undefined;
 }
 
 /** Freeze an object graph in place (plain data only) and return it. */
@@ -36,6 +35,34 @@ export function deepFreeze<T>(v: T): T {
     for (const x of Object.values(v as Record<string, unknown>)) deepFreeze(x);
   }
   return v;
+}
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
+/** Fold one worker event into a snapshot, returning a new frozen one (the inputs are never changed). */
+export function fold(s: Snapshot, e: EventEnvelope): Snapshot {
+  const next = structuredClone(s) as Mutable<Snapshot>;
+  let workers = next.workers as Worker[];
+  const ev = e.event;
+  switch (ev.type) {
+    case 'worker.hired':
+      workers = [...workers.filter((w) => w.id !== ev.worker.id), structuredClone(ev.worker)];
+      workers.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)); // the contract keeps workers sorted by id
+      break;
+    case 'worker.state':
+      workers = workers.map((w) => (w.id === ev.workerId ? { ...w, state: ev.state } : w));
+      break;
+    case 'worker.message':
+      workers = workers.map((w) => (w.id === ev.workerId ? { ...w, lastMessage: ev.text } : w));
+      break;
+    case 'worker.left':
+      workers = workers.filter((w) => w.id !== ev.workerId);
+      break;
+  }
+  next.workers = workers;
+  next.seq = e.seq;
+  next.generatedAt = e.at;
+  return deepFreeze(next);
 }
 
 export function createFeedStore(): FeedStore {
@@ -51,78 +78,26 @@ export function createFeedStore(): FeedStore {
       return state;
     },
     applySnapshot(s) {
-      if (s.version !== FEED_VERSION) throw new Error(`icathos: feed version ${s.version} is not ${FEED_VERSION}`);
+      if (s.apiVersion !== 1) throw new Error(`icathos: API version ${s.apiVersion} is not 1`);
       set({ snapshot: deepFreeze(structuredClone(s)), status: 'live' }, { kind: 'snapshot' });
     },
     applyEvent(e) {
       const snap = state.snapshot;
       if (!snap || state.status !== 'live') return false;
-      if (e.seq <= snap.seq) return false;
-      if (e.seq !== snap.seq + 1) {
+      if (e.epoch === snap.epoch && e.seq <= snap.seq) return false;
+      if (e.epoch !== snap.epoch || e.seq !== snap.seq + 1) {
         set({ snapshot: snap, status: 'resyncing' }, { kind: 'status' });
         return false;
       }
-      const next = structuredClone(snap) as Snapshot; // an unfrozen working copy
-      reduce(next, e);
-      next.seq = e.seq;
-      next.at = e.at;
-      set({ snapshot: deepFreeze(next), status: 'live' }, { kind: 'event', event: e });
+      set({ snapshot: fold(snap, e), status: 'live' }, { kind: 'event', envelope: e });
       return true;
     },
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
-    unit(id) {
-      return state.snapshot?.units.find((u) => u.id === id);
+    worker(id) {
+      return state.snapshot?.workers.find((w) => w.id === id);
     },
   };
-}
-
-/** Fold one event into a working copy of a snapshot (never a stored one: those are frozen). */
-export function reduce(s: Snapshot, e: FeedEvent): void {
-  const unit = (id: string) => s.units.find((u) => u.id === id);
-  switch (e.type) {
-    case 'unit.joined':
-      s.units = s.units.filter((u) => u.id !== e.unit.id).concat(structuredClone(e.unit));
-      break;
-    case 'unit.left':
-      s.units = s.units.filter((u) => u.id !== e.unitId);
-      break;
-    case 'unit.state': {
-      const u = unit(e.unitId);
-      if (u) u.state = e.state;
-      break;
-    }
-    case 'unit.station': {
-      const u = unit(e.unitId);
-      if (u) u.station = e.station;
-      break;
-    }
-    case 'unit.task': {
-      const u = unit(e.unitId);
-      if (u) u.task = e.task ? { ...e.task } : null;
-      break;
-    }
-    case 'unit.message': {
-      const u = unit(e.unitId);
-      if (u) {
-        u.lastMessage = { ...e.message };
-        if (e.log) u.log = [...u.log, ...e.log].slice(-6);
-      }
-      break;
-    }
-    case 'usage':
-      s.usage = s.usage.filter((x) => x.provider !== e.usage.provider).concat(structuredClone(e.usage));
-      break;
-    case 'district':
-      s.districts = s.districts.some((d) => d.id === e.district.id) ? s.districts.map((d) => (d.id === e.district.id ? { ...e.district } : d)) : [...s.districts, { ...e.district }];
-      break;
-    case 'approvals':
-      s.approvalsPending = e.pending;
-      break;
-    case 'channel.message':
-      s.channel = [...s.channel, { ...e.message }].slice(-20);
-      break;
-  }
 }

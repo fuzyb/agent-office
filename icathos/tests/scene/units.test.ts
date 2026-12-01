@@ -1,11 +1,10 @@
 // The units layer, run headless: stations show only what the feed says, and only where the unit stands.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { FeedEvent } from '../../scene/feed/contract.js';
 import { createFixtureFeed } from '../../scene/feed/fixture.js';
 import { createFeedStore } from '../../scene/feed/store.js';
 import { STATIONS } from '../../scene/layout.js';
-import { shownState, type ShownState } from '../../scene/palette.js';
+import type { ShownState } from '../../scene/palette.js';
 import type { StationVisual } from '../../scene/world/stations.js';
 import { createUnitsLayer } from '../../scene/world/units.js';
 
@@ -42,32 +41,37 @@ function run(reduced: boolean) {
   opening = false;
   const until = (ms: number) => {
     for (; now * 1000 < ms; now += 0.05) {
-      for (const e of feed.due(now * 1000)) store.applyEvent(e as FeedEvent);
+      for (const e of feed.due(now * 1000)) store.applyEvent(e);
       layer.update(now, reduced);
     }
   };
   return { layer, store, states, until };
 }
 
-test('on opening, each station shows the state of the unit at it, straight from the snapshot', () => {
-  const { states, store } = run(false);
-  const snap = store.state.snapshot!;
-  const expected: Record<string, ShownState | null> = { s1: null, s2: null, s3: null, s4: null, s5: null, s6: null };
-  for (const u of snap.units) if (u.station) expected[u.station] = shownState(u.state);
-  assert.deepEqual(states(), expected);
-  assert.equal(states().s2, null, "Builder 2 has not joined yet, so its station is idle");
+// The map gives desks going round the obelisk from s1 (s1, s3, s4, s6, s5, s2), in feed order (workers sorted by
+// id): Claude Chief s1, Codex Chief s3, Reviewer H s4, Galexii R1 s6, Designer s5. Builder 2 joins at 1 s and
+// walks to s2; Reviewer K takes s5 after the Designer leaves. (The mockup's arrangement.)
+
+test('on opening, each worker has a desk, and each station shows the state of the worker at it', () => {
+  const { states, layer } = run(false);
+  assert.deepEqual(
+    ['fx1-chief', 'fx2-codex-chief', 'fx3-reviewer', 'fx4-galexii-r1', 'fx5-designer'].map((id) => layer.station(id)),
+    ['s1', 's3', 's4', 's6', 's5'],
+  );
+  assert.deepEqual(states(), { s1: 'working', s2: null, s3: 'needs-you', s4: 'working', s5: 'done', s6: null });
 });
 
-test('a unit that joins lights its station only once it gets there; its state is the feed\'s throughout', () => {
+test("a worker that joins walks in and lights its station only once it gets there; its state is the feed's throughout", () => {
   const { states, until, layer, store } = run(false);
   until(1500);
-  assert.equal(store.unit('b2')?.state, 'working');
+  assert.equal(store.worker('fx6-builder')?.state, 'working');
+  assert.equal(layer.station('fx6-builder'), 's2');
   assert.equal(states().s2, null, 'still walking in');
-  const walking = layer.anchor('b2')!;
+  const walking = layer.anchor('fx6-builder')!;
   until(6000);
   assert.equal(states().s2, 'working');
-  const there = layer.anchor('b2')!;
-  assert.ok(Math.hypot(there.x - walking.x, there.z - walking.z) > 1, 'it walked');
+  const there = layer.anchor('fx6-builder')!;
+  assert.ok(Math.hypot(there.x - walking.x, there.z - walking.z) > 2, 'it walked');
 });
 
 test('state changes reach the station the moment the event arrives', () => {
@@ -80,15 +84,18 @@ test('state changes reach the station the moment the event arrives', () => {
   assert.equal(states().s3, 'working');
 });
 
-test('a unit that leaves darkens its station at once and walks out', () => {
+test('a worker that leaves darkens its station at once and walks out; a newcomer takes the free desk', () => {
   const { states, until, layer } = run(false);
   until(16_900);
   assert.equal(states().s5, 'done');
   until(17_100);
   assert.equal(states().s5, null);
-  assert.ok(layer.ids().includes('ds'), 'still on the map, walking out');
-  until(21_000);
-  assert.ok(!layer.ids().includes('ds'), 'gone');
+  assert.ok(layer.ids().includes('fx5-designer'), 'still on the map, walking out');
+  until(21_100);
+  assert.equal(layer.station('fx7-reviewer-k'), 's5', 'a newcomer takes the freed desk');
+  until(26_000);
+  assert.ok(!layer.ids().includes('fx5-designer'), 'gone');
+  assert.equal(states().s5, 'working');
 });
 
 test('with reduced motion, arrivals are immediate and the same states show', () => {
@@ -101,19 +108,18 @@ test('with reduced motion, arrivals are immediate and the same states show', () 
 
 test('selection follows units, and a leaving unit cannot be selected', () => {
   const { until, layer } = run(false);
-  layer.select('rh');
-  assert.equal(layer.selected, 'rh');
+  layer.select('fx3-reviewer');
+  assert.equal(layer.selected, 'fx3-reviewer');
   layer.select('nobody');
   assert.equal(layer.selected, null);
-  layer.select('ds');
+  layer.select('fx5-designer');
   until(17_100);
   assert.equal(layer.selected, null);
 });
 
-test("Stage 2 shows three states only: a paused unit's station stays idle, never grey", () => {
+test("Stage 2 shows three states only: a paused worker's station stays idle, never grey", () => {
   const { states, store } = run(false);
-  const r1 = store.state.snapshot!.units.find((u) => u.id === 'r1')!;
-  assert.equal(r1.state, 'paused', 'the fixture reports R1 paused');
+  assert.equal(store.worker('fx4-galexii-r1')?.state, 'paused', 'the fixture reports R1 paused');
   assert.equal(states().s6, null);
-  assert.ok(Object.values(states()).every((s) => s === null || ['working', 'needs-you', 'done'].includes(s)));
+  assert.ok(Object.values(states()).every((st) => st === null || ['working', 'needs-you', 'done'].includes(st)));
 });

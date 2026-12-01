@@ -19,9 +19,10 @@ obelisk and conduits, and its palette. A fixed orthographic camera reproduces th
 | `camera.ts`, `stage.ts` | The fixed camera; the renderer and the frame loop. |
 | `world/citadel.ts` | The island, its rock, the ruins, the obelisk. |
 | `world/stations.ts`, `world/station-look.ts` | A workstation and its conduit, and how they look in each state (pure). |
-| `feed/contract.ts` | The feed's shape: a versioned snapshot, then ordered events. **Provisional**: a local mirror until the Backend desk's `icathos/api` lands. |
-| `feed/store.ts` | Applies the snapshot, then events strictly in order; a gap stops everything until a fresh snapshot (pure). |
-| `feed/fixture.ts` | Deterministic sample data (labelled on screen as such) until the real feed is wired. |
+| `feed/api-temporary.ts` | **TEMPORARY until #21 merges:** a minimal, logic-free copy of only the Backend contract types the scene reads (from #21 head `07de8e8`). Then it's deleted and the scene imports `icathos/api/`. |
+| `feed/store.ts` | **TEMPORARY** stand-in for the contract's `ClientStore`: a snapshot, then same-epoch events in strict order; frozen state; `connecting`, `live` or `resyncing` (pure). |
+| `feed/fixture.ts` | Deterministic fixture data in the contract's shapes, labelled on screen with its `origin.label`. |
+| `seats.ts` | Which desk each worker stands at: the map's own placement, since the contract has no station (pure). |
 | `paths.ts`, `walk.ts` | A* routes round the ruins; where each unit is over time: walking in from the gate, across, or out (pure). |
 | `world/unit-mesh.ts`, `world/units.ts` | The hooded units, kept in step with the feed; each station shows its unit's state once the unit is there. |
 | `overlay.ts` | Unit names (buttons, so units can be chosen by keyboard) and the selected unit's speech bubble. |

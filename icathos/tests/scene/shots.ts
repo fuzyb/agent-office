@@ -28,19 +28,19 @@ export interface Shot {
 }
 
 export const SHOTS: Shot[] = [
-  // the mockup's moment: Builder 2 at its station and selected; Codex Chief needs you; Designer done; R1 paused
-  { name: 'map-1920x1080', width: 1920, height: 1080, at: 6000, select: 'b2' },
-  { name: 'map-1440x900', width: 1440, height: 900, at: 6000, select: 'b2' },
-  { name: 'map-1366x768', width: 1366, height: 768, at: 6000, select: 'b2' },
-  // Builder 2 walking in from the gate
+  // Builder 2 at its desk and selected; Codex Chief needs you; Designer done; R1 reported paused (no state shown)
+  { name: 'map-1920x1080', width: 1920, height: 1080, at: 6000, select: 'fx6-builder' },
+  { name: 'map-1440x900', width: 1440, height: 900, at: 6000, select: 'fx6-builder' },
+  { name: 'map-1366x768', width: 1366, height: 768, at: 6000, select: 'fx6-builder' },
+  // Builder 2 walking in from the gate to its desk
   { name: 'walking-1366x768', width: 1366, height: 768, at: 2600 },
-  // later: Reviewer H needs you, Codex Chief back at work, Designer walking out, Reviewer K walking in
-  { name: 'later-1366x768', width: 1366, height: 768, at: 22_500, select: 'rh' },
+  // later: Reviewer H needs you, Codex Chief back at work, the Designer gone, Reviewer K walking in
+  { name: 'later-1366x768', width: 1366, height: 768, at: 22_500, select: 'fx3-reviewer' },
   // reduced motion at the same moment: everyone already where they are going, no pulse
-  { name: 'later-1366x768-reduced-motion', width: 1366, height: 768, at: 22_500, select: 'rh', query: 'motion=reduced' },
+  { name: 'later-1366x768-reduced-motion', width: 1366, height: 768, at: 22_500, select: 'fx3-reviewer', query: 'motion=reduced' },
   // a gap in the feed: the map says it is resyncing and is shown as not live, then the resync's snapshot brings it back
-  { name: 'resyncing-1366x768', width: 1366, height: 768, gapAt: 6000, at: 6300, select: 'b2' },
-  { name: 'resynced-1366x768', width: 1366, height: 768, gapAt: 6000, at: 7500, select: 'b2' },
+  { name: 'resyncing-1366x768', width: 1366, height: 768, gapAt: 6000, at: 6300, select: 'fx6-builder' },
+  { name: 'resynced-1366x768', width: 1366, height: 768, gapAt: 6000, at: 7500, select: 'fx6-builder' },
 ];
 
 const CHROME = process.env.ICATHOS_CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -64,7 +64,7 @@ export async function takeShots(out: string, port: number, shots: Shot[]): Promi
       await page.waitForFunction(() => window.__icathos?.ready === true, null, { timeout: 60_000 });
       if (s.gapAt !== undefined) {
         await page.evaluate((ms) => window.__icathos!.advance(ms), s.gapAt);
-        await page.evaluate(() => window.__icathos!.inject({ type: 'approvals', pending: 9, seq: 999, at: '2026-12-01T19:00:06Z' }));
+        await page.evaluate(() => window.__icathos!.inject({ epoch: 'scene-fixture-1', seq: 999, at: '2026-12-01T19:00:06.000Z', event: { type: 'worker.message', workerId: 'fx1-chief', text: 'out of order' } }));
         await page.evaluate((ms) => window.__icathos!.advance(ms), s.at - s.gapAt);
       } else await page.evaluate((ms) => window.__icathos!.advance(ms), s.at);
       if (s.select) await page.evaluate((id) => window.__icathos!.select(id), s.select);

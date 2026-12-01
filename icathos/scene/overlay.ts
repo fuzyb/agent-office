@@ -1,7 +1,7 @@
 // HTML over the map: each unit's name under it (a button, so units can be chosen by keyboard too) and the
 // selected unit's last message in a bubble over its head, as in the mockup. Crisp text, zero draw calls.
 import * as THREE from 'three';
-import type { Snapshot } from './feed/contract.js';
+import type { Snapshot } from './feed/api-temporary.js';
 import { heightToWorld } from './iso.js';
 import { STATE_LABEL, shownState } from './palette.js';
 
@@ -31,8 +31,8 @@ export function createOverlay(onPick: (id: string) => void): Overlay {
     element: el,
     sync(s) {
       snap = s;
-      const ids = new Set(s.units.map((u) => u.id));
-      for (const u of s.units) {
+      const ids = new Set(s.workers.map((u) => u.id));
+      for (const u of s.workers) {
         let b = labels.get(u.id);
         if (!b) {
           b = document.createElement('button');
@@ -42,7 +42,7 @@ export function createOverlay(onPick: (id: string) => void): Overlay {
           el.appendChild(b);
           labels.set(u.id, b);
         }
-        b.textContent = u.short;
+        b.textContent = u.name;
         const shown = shownState(u.state);
         b.setAttribute('aria-label', `${u.name}${shown ? `, ${STATE_LABEL[shown].toLowerCase()}` : ''}. Select`);
         b.dataset.unit = u.id;
@@ -61,14 +61,14 @@ export function createOverlay(onPick: (id: string) => void): Overlay {
         b.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y + LABEL_DROP)}px) translate(-50%, -50%)`;
         b.classList.toggle('ic-label--on', id === selected);
       }
-      const u = selected ? snap?.units.find((x) => x.id === selected) : undefined;
+      const u = selected ? snap?.workers.find((x) => x.id === selected) : undefined;
       const a = selected ? anchor(selected) : null;
       if (!u || !a || !u.lastMessage) {
         bubble.hidden = true;
         return;
       }
       bubble.hidden = false;
-      bubble.textContent = u.lastMessage.text;
+      bubble.textContent = u.lastMessage;
       const p = toScreen(v.set(a.x, BUBBLE_RISE, a.z));
       bubble.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, -100%)`;
     },

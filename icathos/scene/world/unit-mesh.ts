@@ -4,18 +4,24 @@
 import * as THREE from 'three';
 import { heightToWorld } from '../iso.js';
 import { PROVIDER_COLOR, type Provider } from '../palette.js';
-import type { Role } from '../feed/contract.js';
 import { bakedMaterial, shadeGeometry } from './mesh.js';
 
 export const UNIT_HEIGHT = heightToWorld(36);
 const HEM = 0.24;
 
-export const ROLE_COLOR: Record<Role, string> = {
+/** The role band's colour. Roles are free text in the contract; an unlisted role gets a neutral band. */
+export const ROLE_COLOR: Record<string, string> = {
   chief: '#f2c14e',
   builder: '#3ee6ff',
+  developer: '#3ee6ff',
   reviewer: '#a66bff',
   designer: '#ff8fc7',
 };
+export const ROLE_COLOR_OTHER = '#9aa0b8';
+
+export function roleColor(role: string): string {
+  return ROLE_COLOR[role.trim().toLowerCase()] ?? ROLE_COLOR_OTHER;
+}
 
 export interface UnitMesh {
   root: THREE.Group;
@@ -47,7 +53,7 @@ function cloakGeometry(): THREE.BufferGeometry {
   return new THREE.LatheGeometry(pts, 9);
 }
 
-export function createUnitMesh(provider: Provider, role: Role): UnitMesh {
+export function createUnitMesh(provider: Provider, role: string): UnitMesh {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
@@ -59,7 +65,7 @@ export function createUnitMesh(provider: Provider, role: Role): UnitMesh {
   body.add(cloak);
 
   // the role band round the cloak
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(HEM * 0.8, HEM * 0.86, 0.035, 9, 1, true), new THREE.MeshBasicMaterial({ color: ROLE_COLOR[role] }));
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(HEM * 0.8, HEM * 0.86, 0.035, 9, 1, true), new THREE.MeshBasicMaterial({ color: roleColor(role) }));
   band.position.y = UNIT_HEIGHT * 0.3;
   body.add(band);
 

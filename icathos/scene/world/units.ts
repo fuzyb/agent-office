@@ -1,15 +1,19 @@
-// The units on the map, kept in step with the feed: one hooded figure per unit, walking to its station when
-// it joins or moves and out by the gate when it leaves. Its ring and visor show its state from the feed; its
-// station lights up with that state once it is there, and goes dark when it leaves.
+// The units on the map, kept in step with the feed: one hooded figure per worker, walking to its desk when it
+// joins and out by the gate when it leaves (desks are the map's own placement: seats.ts). Its ring and visor
+// show its state from the feed; its station lights up with that state once it is there, and goes dark when it
+// leaves. Feed data is read-only here: nothing is ever written back to a worker or a snapshot.
 import * as THREE from 'three';
-import type { Snapshot, Unit } from '../feed/contract.js';
+import type { Snapshot, Worker } from '../feed/api-temporary.js';
 import { STATE_COLOR, shownState } from '../palette.js';
+import { assignSeats, seatOrder } from '../seats.js';
 import { arrive, leave, placement, standPoint, walkTo, type Placement, type Walk } from '../walk.js';
 import type { StationVisual } from './stations.js';
 import { createUnitMesh, type UnitMesh } from './unit-mesh.js';
 
 interface Tracked {
-  unit: Unit;
+  unit: Worker;
+  /** Its desk (s1..s6), or null when every desk is taken. */
+  station: string | null;
   mesh: UnitMesh;
   walk: Walk | null;
   rest: [number, number];
@@ -28,6 +32,8 @@ export interface UnitsLayer {
   canSelect(id: string): boolean;
   /** The unit under a normalised device point, if any. */
   pick(raycaster: THREE.Raycaster): string | null;
+  /** The desk a unit has (s1..s6), or null. */
+  station(id: string): string | null;
   /** World position of a unit's head (for its label and speech bubble). */
   anchor(id: string): THREE.Vector3 | null;
   ids(): string[];
@@ -38,11 +44,13 @@ export function createUnitsLayer(stations: StationVisual[]): UnitsLayer {
   group.name = 'units';
   const tracked = new Map<string, Tracked>();
   let selected: string | null = null;
+  let seats = new Map<string, string | null>();
+  const SEAT_ORDER = seatOrder();
 
   const refreshStations = () => {
     // a station shows the state of the unit standing at it; otherwise it is idle
-    const lit = new Map<string, Unit>();
-    for (const t of tracked.values()) if (!t.gone && t.last.arrived && !t.walk?.leaving && t.unit.station) lit.set(t.unit.station, t.unit);
+    const lit = new Map<string, Worker>();
+    for (const t of tracked.values()) if (!t.gone && t.last.arrived && !t.walk?.leaving && t.station) lit.set(t.station, t.unit);
     for (const s of stations) {
       const u = lit.get(s.id);
       // only Stage 2's three states light a station; any other (paused: Stage 3) leaves it idle
@@ -57,21 +65,24 @@ export function createUnitsLayer(stations: StationVisual[]): UnitsLayer {
       return selected;
     },
     sync(snapshot, now, opening) {
-      const present = new Set(snapshot.units.map((u) => u.id));
-      for (const u of snapshot.units) {
+      const present = new Set(snapshot.workers.map((u) => u.id));
+      seats = assignSeats(seats, snapshot.workers.map((u) => u.id), SEAT_ORDER);
+      for (const u of snapshot.workers) {
+        const station = seats.get(u.id) ?? null;
         let t = tracked.get(u.id);
         if (!t) {
           const mesh = createUnitMesh(u.provider, u.role);
           mesh.root.name = `unit-${u.id}`;
           mesh.hitbox.userData.unitId = u.id;
           group.add(mesh.root);
-          const rest = standPoint(u.station);
-          // on opening the map, units are already at their stations; later arrivals walk in from the gate
-          const walk = opening ? null : arrive(u.station, now);
-          t = { unit: u, mesh, walk, rest, last: placement(walk, rest, now, false), gone: false };
+          const rest = standPoint(station);
+          // on a snapshot, units are already at their desks; later arrivals walk in from the gate
+          const walk = opening ? null : arrive(station, now);
+          t = { unit: u, station, mesh, walk, rest, last: placement(walk, rest, now, false), gone: false };
           tracked.set(u.id, t);
-        } else if (u.station !== t.unit.station) {
-          t.rest = standPoint(u.station);
+        } else if (station !== t.station) {
+          t.station = station;
+          t.rest = standPoint(station);
           t.walk = walkTo(t.last.at, t.rest, now);
         }
         t.unit = u;
@@ -120,6 +131,9 @@ export function createUnitsLayer(stations: StationVisual[]): UnitsLayer {
         false,
       );
       return (hits[0]?.object.userData.unitId as string | undefined) ?? null;
+    },
+    station(id) {
+      return tracked.get(id)?.station ?? null;
     },
     anchor(id) {
       const t = tracked.get(id);
