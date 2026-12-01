@@ -1,0 +1,367 @@
+/* Icathos panels: the HUD's glass panels over the scene canvas, in the approved mockup's palette
+   (icathos-mockup/README.md). Every class is prefixed icp- so nothing collides with the scene.
+   Fonts: Space Grotesk and Inter are not bundled (no font files were approved and nothing is
+   fetched at run time), so the stacks fall back to Bahnschrift and Segoe UI on Windows. */
+.icp-overlay {
+  --icp-night: #080a14;
+  --icp-text: #e7e9f3;
+  --icp-soft: #c9cde0;
+  --icp-dim: #9aa0b8;
+  --icp-faint: #7f86a3;
+  --icp-track: #22263a;
+  --icp-glass: rgba(14, 17, 32, 0.84);
+  --icp-glass-strong: rgba(14, 17, 32, 0.88);
+  --icp-edge: rgba(126, 232, 255, 0.2);
+  --icp-cyan: #3ee6ff;
+  --icp-violet: #a66bff;
+  --icp-gold: #f2c14e;
+  --icp-gold-text: #f6d98a;
+  --icp-claude: #e0875c;
+  --icp-codex: #5fd4c4;
+  --icp-warn: #ff9b8a;
+  --icp-font-head: 'Space Grotesk', 'Bahnschrift', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  --icp-font-body: Inter, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  font-family: var(--icp-font-body);
+  color: var(--icp-text);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.icp-overlay .icp-interactive,
+.icp-overlay button,
+.icp-overlay [tabindex] {
+  pointer-events: auto;
+}
+
+.icp-overlay button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.icp-overlay button:disabled {
+  cursor: not-allowed;
+}
+
+.icp-overlay :focus-visible {
+  outline: 2px solid var(--icp-cyan);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.icp-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ── Top bar ─────────────────────────────────────────────────────────────── */
+.icp-topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 20px;
+  background: rgba(10, 12, 24, 0.8);
+  border-bottom: 1px solid rgba(126, 232, 255, 0.18);
+  backdrop-filter: blur(6px);
+}
+
+.icp-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.icp-mark {
+  color: var(--icp-cyan);
+  flex: none;
+}
+
+.icp-wordmark {
+  font-family: var(--icp-font-head);
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  font-size: 16px;
+}
+
+.icp-districts {
+  display: flex;
+  gap: 6px;
+}
+
+.icp-district {
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--icp-dim);
+  font-size: 13px;
+}
+
+.icp-district:hover {
+  color: var(--icp-text);
+}
+
+.icp-district[aria-pressed='true'] {
+  background: rgba(62, 230, 255, 0.14);
+  color: var(--icp-text);
+}
+
+.icp-spacer {
+  flex: 1 1 20px;
+}
+
+.icp-conn {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--icp-gold-text);
+  padding: 4px 10px;
+  border-radius: 10px;
+  border: 1px dashed rgba(242, 193, 78, 0.6);
+  background: rgba(242, 193, 78, 0.1);
+  white-space: nowrap;
+}
+
+/* Not live: the figures are the last synced ones, so they are dimmed and the bars stop looking current. */
+.icp-topbar[data-status='resyncing'] .icp-usage-group,
+.icp-topbar[data-status='resyncing'] .icp-count {
+  opacity: 0.5;
+  filter: grayscale(0.6);
+}
+
+.icp-conn:empty {
+  display: none;
+}
+
+.icp-usage-group {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+}
+
+.icp-usage {
+  width: 186px;
+  border-radius: 6px;
+}
+
+.icp-usage-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--icp-soft);
+  white-space: nowrap;
+}
+
+.icp-usage-sub {
+  color: var(--icp-dim);
+  margin-top: 4px;
+}
+
+.icp-usage-sub b {
+  font-weight: 600;
+  color: var(--icp-soft);
+}
+
+.icp-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--icp-track);
+  margin-top: 4px;
+  overflow: hidden;
+}
+
+.icp-bar-weekly {
+  height: 3px;
+  margin-top: 3px;
+}
+
+.icp-bar-fill {
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  transition: width 0.6s ease;
+}
+
+.icp-usage[data-provider='claude'] .icp-bar-fill {
+  background: var(--icp-claude);
+}
+
+.icp-usage[data-provider='codex'] .icp-bar-fill {
+  background: var(--icp-codex);
+}
+
+.icp-usage .icp-bar-weekly .icp-bar-fill {
+  opacity: 0.75;
+}
+
+/* A stale reading: greyed, with its age beside the number. */
+.icp-usage .icp-bar[data-status='stale'] .icp-bar-fill {
+  background: #6c7190;
+}
+
+/* At or over 80%: the warning colour. */
+.icp-usage .icp-bar[data-warn='true'] .icp-bar-fill {
+  background: var(--icp-warn);
+  opacity: 1;
+}
+
+/* Unknown or reset: no fill, a hatched track that reads as "no data", never as 0%. */
+.icp-bar[data-status='unknown'],
+.icp-bar[data-status='reset'] {
+  background: repeating-linear-gradient(135deg, #22263a 0 4px, #2c3150 4px 8px);
+}
+
+.icp-usage[data-session='unknown'] .icp-usage-value,
+.icp-usage[data-session='reset'] .icp-usage-value,
+.icp-usage[data-session='stale'] .icp-usage-value,
+.icp-usage[data-weekly='unknown'] .icp-usage-sub > span:first-child b,
+.icp-usage[data-today='unknown'] .icp-today b {
+  color: var(--icp-faint);
+  font-style: italic;
+  font-weight: 500;
+}
+
+/* A stale "today" (the latest reading in it is old): greyed, its age in the tooltip. */
+.icp-usage[data-today='stale'] .icp-today b {
+  color: #6c7190;
+}
+
+.icp-approvals {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: rgba(242, 193, 78, 0.16);
+  border: 1px solid rgba(242, 193, 78, 0.55);
+  color: var(--icp-gold-text);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.icp-approvals:hover {
+  background: rgba(242, 193, 78, 0.24);
+}
+
+.icp-count {
+  background: var(--icp-gold);
+  color: #1a1406;
+  border-radius: 10px;
+  padding: 1px 8px;
+  min-width: 10px;
+  text-align: center;
+}
+
+/* No count until approvals are in the feed: the badge says "not in the feed yet", and the button is disabled. */
+.icp-approvals:disabled {
+  opacity: 0.85;
+}
+
+.icp-approvals .icp-count {
+  background: rgba(242, 193, 78, 0.22);
+  color: var(--icp-gold-text);
+  font-size: 11px;
+  font-weight: 500;
+  font-style: italic;
+}
+
+.icp-update {
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: transparent;
+  border: 1px solid rgba(126, 232, 255, 0.4);
+  color: #bff3ff;
+  font-size: 13px;
+}
+
+.icp-update:disabled {
+  color: #7f9aa6;
+  border-color: rgba(126, 232, 255, 0.22);
+}
+
+/* The mockup's "Task board" tab, disabled until the board screen exists (reason in its tooltip). */
+.icp-board-tab {
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--icp-dim);
+  font-size: 13px;
+}
+
+.icp-overlay .icp-board-tab:disabled {
+  color: #5d6380;
+}
+
+/* Narrower windows (up to 1400px): tighter top-bar gaps, so the bar stays on one row even with the
+   "Resyncing · not live" badge. Adapted from the Scene desk's icathos/scene-hud hud.css
+   (max-width: 1400px rule). */
+@media (max-width: 1400px) {
+  .icp-topbar {
+    gap: 8px;
+  }
+
+  .icp-usage-group {
+    gap: 10px;
+  }
+
+  .icp-usage {
+    width: 188px;
+  }
+
+  .icp-usage-row {
+    gap: 6px;
+  }
+
+  .icp-district,
+  .icp-board-tab {
+    padding: 7px 8px;
+  }
+
+  .icp-approvals,
+  .icp-update {
+    padding: 9px 10px;
+  }
+}
+
+/* The fixture label (api/README.md: fixture data says so on screen). */
+.icp-origin {
+  position: absolute;
+  top: 92px;
+  left: 340px;
+  font-size: 11px;
+  color: #8a90aa;
+  letter-spacing: 0.02em;
+}
+
+/* ── Reduced motion: the system setting, the scene's class, or the panels' own ── */
+@media (prefers-reduced-motion: reduce) {
+  .icp-overlay *,
+  .icp-overlay *::before,
+  .icp-overlay *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+.ic-reduced-motion .icp-overlay *,
+.icp-overlay.icp-reduced *,
+.icp-overlay.icp-reduced *::before,
+.icp-overlay.icp-reduced *::after {
+  transition: none !important;
+  animation: none !important;
+}
