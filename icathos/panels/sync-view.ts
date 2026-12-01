@@ -7,7 +7,8 @@
 // - no snapshot yet: "connecting" (no figures at all);
 // - a snapshot with any other status, including one a later API might add: "resyncing", which shows
 //   the last synced figures dimmed and labelled "not live".
-import type { Snapshot, SyncStatus } from './contract.js';
+import type { SyncStatus } from '../api/client.js';
+import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
 
 export function shownSync(state: Snapshot | null, status: unknown): SyncStatus {
   if (state === null) return 'connecting';

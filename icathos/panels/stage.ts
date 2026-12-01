@@ -4,7 +4,7 @@
 // "paused" is never shown as a state, a label or a count: it is hidden or shown as unavailable, and
 // the unit card's Pause button stays disabled with PAUSE_UNAVAILABLE. The contract's other states
 // (starting, idle, unknown) are not Stage 2 states either and are never drawn as busy.
-import type { WorkerState } from './contract.js';
+import type { WorkerState } from '../api/model.js';
 
 export const STAGE2_STATES: readonly WorkerState[] = ['working', 'needs-you', 'done'];
 

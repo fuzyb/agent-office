@@ -8,7 +8,9 @@
 // The overlay is `position: absolute; inset: 0` above the canvas and lets pointer events through
 // everywhere except on the panels themselves, so the map stays clickable between them.
 // Every number and state it shows comes from the snapshot it was given; nothing is invented.
-import type { Snapshot, SyncStatus, WorkerId } from './contract.js';
+import type { SyncStatus } from '../api/client.js';
+import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
+import type { WorkerId } from '../api/model.js';
 import { districtViews } from './derive.js';
 import { h, setText } from './dom.js';
 import { shownSync } from './sync-view.js';

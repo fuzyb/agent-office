@@ -1,7 +1,7 @@
 // The top bar: the ICATHOS wordmark, the districts, the Claude and Codex usage bars, the gold
 // Approvals button, and Update & restart. Built once; `update` changes text and attributes in place,
 // so keyboard focus survives every data change.
-import type { SyncStatus } from './contract.js';
+import type { SyncStatus } from '../api/client.js';
 import type { DistrictView } from './derive.js';
 import { brandMark, h, markUnavailable, setAttrs, setText, uid } from './dom.js';
 import { NOT_IN_FEED, districtNameNote, providerUsageLabel } from './feed-labels.js';

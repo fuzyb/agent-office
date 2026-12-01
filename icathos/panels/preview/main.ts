@@ -10,7 +10,9 @@
 // (modules run in strict mode) and the screenshot checks would catch the error.
 import './preview.css';
 import { mountPanels } from '../index.js';
-import type { ProviderUsage, Snapshot, SyncStatus } from '../contract.js';
+import type { SyncStatus } from '../../api/client.js';
+import type { ReadonlySnapshot as Snapshot } from '../../api/events.js';
+import type { ProviderUsage } from '../../api/model.js';
 import { deepFreeze } from '../freeze.js';
 import { FIXTURE_NOW, FIXTURE_SNAPSHOT } from '../fixture-snapshot.js';
 

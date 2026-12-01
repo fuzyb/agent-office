@@ -1,7 +1,7 @@
 // The exact labels both Chiefs agreed for things the feed doesn't carry yet (2026-12-01). Every panel
 // uses these words, so nothing on screen claims more than the feed reports. When Backend adds a
 // feed, the panel that shows it drops its label here.
-import type { Provider } from './contract.js';
+import type { Provider } from '../api/model.js';
 
 /** Approvals count, team channel and rundown: no feed yet. */
 export const NOT_IN_FEED = 'not in the feed yet';
