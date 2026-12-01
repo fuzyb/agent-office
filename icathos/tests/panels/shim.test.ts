@@ -1,6 +1,6 @@
 // The owner's rule for the temporary contract shim (panels/contract.ts): consume icathos/api/ and
 // never redefine it. Until #21 merges, the shim may only be a minimal, read-only mirror of #21 at
-// 07de8e8 (just the fields the panels read), clearly marked TEMPORARY, with no logic beyond reading.
+// 69b7fa2 (just the fields the panels read), clearly marked TEMPORARY, with no logic beyond reading.
 // These tests hold it to that.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -11,9 +11,9 @@ const panels = path.resolve(import.meta.dirname, '../../panels');
 const shim = readFileSync(path.join(panels, 'contract.ts'), 'utf8').replace(/\r\n/g, '\n');
 const code = shim.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
 
-test('the shim is marked as a temporary read-only mirror of #21 at 07de8e8, deleted when #21 merges', () => {
-  assert.equal(shim.split('\n')[0], '// TEMPORARY read-only mirror of icathos/api (#21) at 07de8e8; deleted when #21 merges.');
-  assert.match(shim, /07de8e8e48307628f16c8d834ecd77b652f6370b/, 'names the full head it mirrors');
+test('the shim is marked as a temporary read-only mirror of #21 at 69b7fa2, deleted when #21 merges', () => {
+  assert.equal(shim.split('\n')[0], '// TEMPORARY read-only mirror of icathos/api (#21) at 69b7fa2; deleted when #21 merges.');
+  assert.match(shim, /69b7fa297977616f89eee5c889dcc723858b7728/, 'names the full head it mirrors');
 });
 
 test('the shim is read-only: every field and array it declares is readonly', () => {

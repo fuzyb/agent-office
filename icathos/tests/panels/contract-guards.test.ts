@@ -1,5 +1,5 @@
 // The panels' guards against contract bugs (Codex review of PR #21, relayed by the Claude Chief):
-// - "today" follows the contract's `describeToday` rule (#21 07de8e8): a number needs
+// - "today" follows the contract's `describeToday` rule (#21 69b7fa2): a number needs
 //   `throughObservedAt` (the latest reading it covers), so a "today 0%" with nothing measured since
 //   midnight reads unknown, never 0%; a number from an earlier day reads unknown; an old one is stale;
 // - snapshots are read-only: everything the panels compute runs on a deep-frozen snapshot.

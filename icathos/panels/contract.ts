@@ -1,9 +1,9 @@
-// TEMPORARY read-only mirror of icathos/api (#21) at 07de8e8; deleted when #21 merges.
+// TEMPORARY read-only mirror of icathos/api (#21) at 69b7fa2; deleted when #21 merges.
 //
-// #21 is frozen at 07de8e8e48307628f16c8d834ecd77b652f6370b and still UNAPPROVED until its two
+// #21 is frozen at 69b7fa297977616f89eee5c889dcc723858b7728 and still UNAPPROVED until its two
 // reviews pass; its icathos/api/README.md is the canonical spec. The panels consume icathos/api/ and
 // never redefine it, but it isn't on main yet. Until it is, this file declares ONLY the fields the
-// panels read, read-only, with the same names and types as #21 at 07de8e8, and nothing else: no
+// panels read, read-only, with the same names and types as #21 at 69b7fa2, and nothing else: no
 // logic, no values, no old shapes. When #21 merges, this file is deleted and the panels import these
 // types from icathos/api/ (model.js, client.js, protocol.js). Contract requests go through the Claude
 // Chief.

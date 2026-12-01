@@ -1,8 +1,8 @@
-// TEMPORARY stand-ins for icathos/api/usage.ts (#21 at 07de8e8); replaced when #21 merges.
+// TEMPORARY stand-ins for icathos/api/usage.ts (#21 at 69b7fa2); replaced when #21 merges.
 //
 // The panels show usage through the API's own freshness, reset and today-coverage helpers,
 // `describeWindow` and `describeToday` (Backend, via the Claude Chief). Those live in
-// icathos/api/usage.ts, which isn't on main until #21 (07de8e8e48307628f16c8d834ecd77b652f6370b,
+// icathos/api/usage.ts, which isn't on main until #21 (69b7fa297977616f89eee5c889dcc723858b7728,
 // unapproved) merges. Until then this file holds stand-ins with the contract's exact names,
 // signatures and result shapes, following icathos/api/README.md's rules, so that the panels already
 // call the API's helpers by name and nothing else in the panels decides freshness, resets or today's

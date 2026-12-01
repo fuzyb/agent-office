@@ -10,9 +10,9 @@ import { describeToday, describeWindow } from '../../panels/api-usage.js';
 const panels = path.resolve(import.meta.dirname, '../../panels');
 const read = (f: string) => readFileSync(path.join(panels, f), 'utf8').replace(/\r\n/g, '\n');
 
-test('api-usage.ts is marked as temporary stand-ins for icathos/api/usage.ts at 07de8e8, with its one-line replacement', () => {
+test('api-usage.ts is marked as temporary stand-ins for icathos/api/usage.ts at 69b7fa2, with its one-line replacement', () => {
   const src = read('api-usage.ts');
-  assert.equal(src.split('\n')[0], '// TEMPORARY stand-ins for icathos/api/usage.ts (#21 at 07de8e8); replaced when #21 merges.');
+  assert.equal(src.split('\n')[0], '// TEMPORARY stand-ins for icathos/api/usage.ts (#21 at 69b7fa2); replaced when #21 merges.');
   assert.match(src, /export \{ describeWindow, describeToday, type WindowReadout, type TodayReadout \} from '\.\.\/api\/usage\.js';/);
   assert.deepEqual([...src.matchAll(/^export function (\w+)/gm)].map((m) => m[1]), ['describeWindow', 'describeToday'], 'only the contract\'s two helpers');
 });
