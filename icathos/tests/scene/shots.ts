@@ -5,7 +5,9 @@
 //
 // Serves the build with `vite preview` on a unique port (default 4791), opens it in headless Chrome through
 // playwright-core with the clock on manual and software WebGL (SwiftShader, so a run looks the same on any
-// machine), takes each shot at fixed times, and stops the server. Set ICATHOS_CHROME to the browser to use.
+// machine), in New York time and US English, takes each shot at fixed fixture times, records what the map
+// shows (every unit's state and place, every station's state), and stops the server. Set ICATHOS_CHROME to
+// the browser to use.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -19,15 +21,21 @@ export interface Shot {
   query?: string;
   /** Manual-clock milliseconds to run before the shot. */
   at: number;
-  /** Optional page script to run once ready, before advancing. */
-  before?: string;
+  /** A unit to select (as a click would) after advancing. */
+  select?: string;
 }
 
 export const SHOTS: Shot[] = [
-  { name: 'citadel-1920x1080', width: 1920, height: 1080, at: 2000 },
-  { name: 'citadel-1440x900', width: 1440, height: 900, at: 2000 },
-  { name: 'citadel-1366x768', width: 1366, height: 768, at: 2000 },
-  { name: 'citadel-1366x768-reduced-motion', width: 1366, height: 768, at: 2000, query: 'motion=reduced' },
+  // the mockup's moment: Builder 2 at its station and selected; Codex Chief needs you; Designer done; R1 paused
+  { name: 'map-1920x1080', width: 1920, height: 1080, at: 6000, select: 'b2' },
+  { name: 'map-1440x900', width: 1440, height: 900, at: 6000, select: 'b2' },
+  { name: 'map-1366x768', width: 1366, height: 768, at: 6000, select: 'b2' },
+  // Builder 2 walking in from the gate
+  { name: 'walking-1366x768', width: 1366, height: 768, at: 2600 },
+  // later: Reviewer H needs you, Codex Chief back at work, Designer walking out, Reviewer K walking in
+  { name: 'later-1366x768', width: 1366, height: 768, at: 22_500, select: 'rh' },
+  // reduced motion at the same moment: everyone already where they are going, no pulse
+  { name: 'later-1366x768-reduced-motion', width: 1366, height: 768, at: 22_500, select: 'rh', query: 'motion=reduced' },
 ];
 
 const CHROME = process.env.ICATHOS_CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -43,16 +51,16 @@ export async function takeShots(out: string, port: number, shots: Shot[]): Promi
   });
   try {
     for (const s of shots) {
-      const page = await browser.newPage({ viewport: { width: s.width, height: s.height }, deviceScaleFactor: 1 });
+      const page = await browser.newPage({ viewport: { width: s.width, height: s.height }, deviceScaleFactor: 1, timezoneId: 'America/New_York', locale: 'en-US' });
       const errors: string[] = [];
       page.on('pageerror', (e) => errors.push(String(e)));
       page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
       await page.goto(`http://127.0.0.1:${port}/?clock=manual${s.query ? `&${s.query}` : ''}`);
       await page.waitForFunction(() => window.__icathos?.ready === true, null, { timeout: 60_000 });
-      if (s.before) await page.evaluate(s.before);
       await page.evaluate((ms) => window.__icathos!.advance(ms), s.at);
+      if (s.select) await page.evaluate((id) => window.__icathos!.select(id), s.select);
       await page.screenshot({ path: resolve(out, `${s.name}.png`) });
-      results[s.name] = { stats: await page.evaluate(() => window.__icathos!.stats()), errors };
+      results[s.name] = { at: s.at, stats: await page.evaluate(() => window.__icathos!.stats()), shown: await page.evaluate(() => window.__icathos!.shown()), errors };
       await page.close();
     }
   } finally {
@@ -67,5 +75,6 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename
   const out = process.argv[2];
   if (!out) throw new Error('usage: node --import tsx icathos/tests/scene/shots.ts <out-dir> [port]');
   const port = Number(process.argv[3] ?? 4791);
-  console.log(JSON.stringify(await takeShots(resolve(out), port, SHOTS), null, 2));
+  const r = await takeShots(resolve(out), port, SHOTS);
+  for (const [name, v] of Object.entries(r)) console.log(name, JSON.stringify((v as { errors: string[] }).errors));
 }

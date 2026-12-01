@@ -51,3 +51,65 @@ body {
   transition: none !important;
   animation: none !important;
 }
+
+/* Over the map: unit names, the selected unit's speech bubble, the sample-data tag. */
+.ic-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.ic-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: auto;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(8, 10, 20, 0.55);
+  color: var(--ic-text);
+  font: 500 11px/1.4 var(--ic-font-body);
+  white-space: nowrap;
+  cursor: pointer;
+  text-shadow: 0 1px 2px #000;
+}
+
+.ic-label:hover,
+.ic-label:focus-visible,
+.ic-label--on {
+  background: rgba(62, 230, 255, 0.18);
+  outline: 1px solid rgba(62, 230, 255, 0.55);
+}
+
+.ic-label[data-leaving] {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.ic-bubble {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: 260px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #141829;
+  border: 1px solid rgba(62, 230, 255, 0.6);
+  color: var(--ic-text);
+  font: 400 12px/1.35 var(--ic-font-body);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.ic-sample-tag {
+  position: absolute;
+  left: calc(50% - 380px * var(--ic-k, 1));
+  top: 92px;
+  font-size: 11px;
+  color: #6c7190;
+  pointer-events: none;
+}

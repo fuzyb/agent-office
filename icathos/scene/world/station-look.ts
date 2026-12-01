@@ -42,3 +42,8 @@ export function stationLook(state: UnitState | null, seconds: number, reducedMot
       return { top: STATE_COLOR.paused, screen: 0, glow: 0.08, floor: 0.06, pulsing: false };
   }
 }
+
+/** A station's conduit from the obelisk: brightest while work flows through it, faint when idle or paused. */
+export function conduitOpacity(state: UnitState | null): number {
+  return state === 'working' ? 0.85 : state === 'needs-you' ? 0.7 : state === 'done' ? 0.5 : state === 'paused' ? 0.22 : 0.3;
+}

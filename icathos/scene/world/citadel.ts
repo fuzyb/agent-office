@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { S, heightToWorld } from '../iso.js';
 import { ARCH, GRID, OBELISK, PILLARS, RUBBLE, STATIONS, WALL, islandTiles, onIsland, type Prism } from '../layout.js';
 import { PALETTE } from '../palette.js';
-import { groundGlow, spriteGlow, glowMaterial } from './glow.js';
+import { groundGlow, spriteGlow } from './glow.js';
 import { bakedMaterial, merge, outwardTriangles, paintByNormal, prismGeometry, shadeGeometry, type FaceColors } from './mesh.js';
 import { seeded } from './shade.js';
 import { createStation, type StationVisual } from './stations.js';
@@ -38,10 +38,9 @@ export function buildCitadel(): Citadel {
   group.add(named(new THREE.LineSegments(tileEdges(), new THREE.LineBasicMaterial({ color: PALETTE.tileStroke })), 'tile-edges'));
   group.add(named(new THREE.Mesh(merge([undersideGeometry(), ...fragmentGeometries()]), mat), 'rock'));
 
-  const stations = STATIONS.map((s) => createStation(s));
+  // the workstations, each with its conduit from the obelisk
+  const stations = STATIONS.map((s) => createStation(s, [OBELISK.i, OBELISK.j]));
   for (const s of stations) group.add(s.object);
-
-  group.add(conduits());
 
   const ob = obelisk();
   group.add(ob.object);
@@ -224,30 +223,6 @@ function ruinGeometries(): THREE.BufferGeometry[] {
   parts.push(prismGeometry({ i: WALL.i + 0.2, j: WALL.j + 0.05, w: 0.6, d: 0.5, h: 10, z0: WALL.h }, STONE_DARK));
   for (const r of RUBBLE) parts.push(prismGeometry(r, STONE));
   return parts;
-}
-
-/** The conduits: glowing lines in the ground from the obelisk to each workstation. */
-function conduits(): THREE.Group {
-  const g = new THREE.Group();
-  g.name = 'conduits';
-  const core = new THREE.MeshBasicMaterial({ color: PALETTE.cyan, transparent: true, opacity: 0.55, depthWrite: false });
-  const halo = glowMaterial(PALETTE.cyan, 0.18);
-  for (const s of STATIONS) {
-    const a = new THREE.Vector2(OBELISK.i, OBELISK.j);
-    const b = new THREE.Vector2(s.socket[0], s.socket[1]);
-    const len = a.distanceTo(b);
-    const ang = Math.atan2(b.y - a.y, b.x - a.x);
-    const mid = a.clone().add(b).multiplyScalar(0.5);
-    const line = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.05), core);
-    const glow = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.32), halo);
-    for (const m of [line, glow]) {
-      m.rotation.set(-Math.PI / 2, 0, -ang);
-      m.position.set(mid.x, 0.008, mid.y);
-      m.renderOrder = 1;
-      g.add(m);
-    }
-  }
-  return g;
 }
 
 /** The crystal obelisk: a plinth, the faceted crystal hovering over it, its halo and the glow it casts. */

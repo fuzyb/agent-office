@@ -1,12 +1,12 @@
-// A workstation: the desk from the mockup, its glowing top, a hologram screen over it, and a glow.
-// It shows exactly the state it is given (from the event feed), or idle when no unit works here.
+// A workstation: the desk from the mockup, its glowing top, a hologram screen over it, a glow, and its conduit
+// from the obelisk. It shows exactly the state it is given (from the event feed), or idle when no unit works here.
 import * as THREE from 'three';
 import { heightToWorld } from '../iso.js';
 import type { Station } from '../layout.js';
 import { PALETTE, STATE_COLOR, type UnitState } from '../palette.js';
 import { glowMaterial, spriteGlow } from './glow.js';
 import { bakedMaterial, prismGeometry } from './mesh.js';
-import { stationLook, type StationLook } from './station-look.js';
+import { conduitOpacity, stationLook, type StationLook } from './station-look.js';
 
 export interface StationVisual {
   id: string;
@@ -14,7 +14,7 @@ export interface StationVisual {
   /** The state of the unit working here, or null when the station is idle. */
   setState(state: UnitState | null): void;
   readonly state: UnitState | null;
-  /** Ambient and state motion (the needs-you pulse). */
+  /** Ambient and state motion (the needs-you pulse, the conduit's flow while working). */
   update(seconds: number, reducedMotion: boolean): void;
 }
 
@@ -41,7 +41,7 @@ function holoTexture(): THREE.Texture {
   return screenTexture;
 }
 
-export function createStation(s: Station): StationVisual {
+export function createStation(s: Station, obelisk: [number, number]): StationVisual {
   const g = new THREE.Group();
   g.name = `station-${s.id}`;
   const { desk } = s;
@@ -73,6 +73,27 @@ export function createStation(s: Station): StationVisual {
   floor.renderOrder = 2;
   g.add(floor);
 
+  // the conduit in the ground from the obelisk to the desk's front edge, and a pulse running along it while working
+  const a = new THREE.Vector2(obelisk[0], obelisk[1]);
+  const b = new THREE.Vector2(s.socket[0], s.socket[1]);
+  const len = a.distanceTo(b);
+  const ang = Math.atan2(b.y - a.y, b.x - a.x);
+  const mid = a.clone().add(b).multiplyScalar(0.5);
+  const lineMat = new THREE.MeshBasicMaterial({ color: PALETTE.cyan, transparent: true, opacity: 0.3, depthWrite: false });
+  const haloMat = glowMaterial(PALETTE.cyan, 0.1);
+  for (const [m, w] of [
+    [lineMat, 0.05],
+    [haloMat, 0.32],
+  ] as const) {
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(len, w), m);
+    strip.rotation.set(-Math.PI / 2, 0, -ang);
+    strip.position.set(mid.x, 0.008, mid.y);
+    strip.renderOrder = 1;
+    g.add(strip);
+  }
+  const spark = spriteGlow(PALETTE.cyanPale, 0, 0.45);
+  g.add(spark);
+
   let state: UnitState | null = null;
   let look: StationLook = stationLook(null, 0, false);
   const apply = (seconds: number, reducedMotion: boolean) => {
@@ -81,11 +102,24 @@ export function createStation(s: Station): StationVisual {
     const tint = state ? STATE_COLOR[state] : PALETTE.cyan;
     screenMat.color.set(tint);
     screenMat.opacity = look.screen;
+    screen.visible = look.screen > 0;
     (glow.material as THREE.SpriteMaterial).color.set(tint);
     (glow.material as THREE.SpriteMaterial).opacity = look.glow;
     (floor.material as THREE.MeshBasicMaterial).color.set(tint);
     (floor.material as THREE.MeshBasicMaterial).opacity = look.floor;
-    screen.visible = look.screen > 0;
+    const conduitTint = state === 'working' || state === null ? PALETTE.cyan : STATE_COLOR[state];
+    lineMat.color.set(conduitTint);
+    lineMat.opacity = conduitOpacity(state);
+    haloMat.color.set(conduitTint);
+    haloMat.opacity = conduitOpacity(state) * 0.25;
+    // the pulse: only while working, and not with reduced motion
+    const flowing = state === 'working' && !reducedMotion;
+    const sm = spark.material as THREE.SpriteMaterial;
+    sm.opacity = flowing ? 0.9 : 0;
+    if (flowing) {
+      const t = (seconds * 0.45 + s.socket[0] * 0.13) % 1;
+      spark.position.set(a.x + (b.x - a.x) * t, 0.05, a.y + (b.y - a.y) * t);
+    }
   };
   apply(0, false);
 
