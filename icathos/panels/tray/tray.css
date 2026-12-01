@@ -1,0 +1,369 @@
+/* The Approvals tray screen, in the approved mockup's palette and layout (Approvals screen). Every
+   class is prefixed ict-. Fonts fall back to Bahnschrift and Segoe UI on Windows (no font files were
+   approved). */
+.ict-tray {
+  --ict-text: #e7e9f3;
+  --ict-soft: #c9cde0;
+  --ict-dim: #9aa0b8;
+  --ict-faint: #7f86a3;
+  --ict-gold: #f2c14e;
+  --ict-gold-text: #f6d98a;
+  --ict-font-head: 'Space Grotesk', 'Bahnschrift', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  --ict-font-body: Inter, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  overflow: auto;
+  background: #0a0c18;
+  color: var(--ict-text);
+  font-family: var(--ict-font-body);
+  font-size: 13px;
+  line-height: 1.4;
+  box-sizing: border-box;
+}
+
+.ict-tray *,
+.ict-tray *::before,
+.ict-tray *::after {
+  box-sizing: border-box;
+}
+
+/* `hidden` always wins over the display rules below (list, media slots, chips). */
+.ict-tray [hidden] {
+  display: none !important;
+}
+
+.ict-tray button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.ict-tray button:disabled {
+  cursor: not-allowed;
+}
+
+.ict-tray :focus-visible {
+  outline: 2px solid #3ee6ff;
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+.ict-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.ict-faint {
+  color: var(--ict-faint) !important;
+  font-style: italic;
+}
+
+/* ── Header ──────────────────────────────────────────────────────────────── */
+.ict-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 20px;
+  border-bottom: 1px solid rgba(242, 193, 78, 0.3);
+}
+
+.ict-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ict-mark {
+  color: #3ee6ff;
+}
+
+.ict-wordmark {
+  font-family: var(--ict-font-head);
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  font-size: 16px;
+}
+
+.ict-h1 {
+  margin: 0;
+  font-family: var(--ict-font-head);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--ict-gold-text);
+}
+
+.ict-spacer {
+  flex: 1 1 20px;
+}
+
+.ict-conn {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ict-gold-text);
+  padding: 4px 10px;
+  border-radius: 10px;
+  border: 1px dashed rgba(242, 193, 78, 0.6);
+  background: rgba(242, 193, 78, 0.1);
+  white-space: nowrap;
+}
+
+.ict-conn:empty {
+  display: none;
+}
+
+.ict-back {
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(126, 232, 255, 0.4);
+  background: transparent;
+  color: #7ee8ff;
+  font-size: 13px;
+}
+
+.ict-back:disabled {
+  color: #5d6380;
+  border-color: rgba(126, 232, 255, 0.18);
+}
+
+/* ── Body: the list and the card ─────────────────────────────────────────── */
+.ict-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding: 18px 20px;
+  align-items: flex-start;
+}
+
+.ict-list {
+  flex: 1 1 300px;
+  max-width: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ict-item {
+  text-align: left;
+  background: #0f1324;
+  border: 1px solid #252b48;
+  border-radius: 12px;
+  padding: 12px 14px;
+  color: var(--ict-text);
+}
+
+.ict-item[aria-pressed='true'] {
+  background: #1a1f38;
+  border-color: var(--ict-gold);
+}
+
+.ict-item-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.ict-item-title {
+  font-size: 14px;
+  margin-top: 4px;
+}
+
+.ict-item-from {
+  font-size: 11.5px;
+  color: var(--ict-dim);
+  margin-top: 4px;
+}
+
+.ict-owner-tag {
+  color: var(--ict-gold-text);
+}
+
+.ict-card,
+.ict-empty {
+  flex: 999 1 560px;
+  min-width: 0;
+  background: #0f1324;
+  border: 1px solid #252b48;
+  border-radius: 16px;
+  padding: 22px;
+}
+
+.ict-kind {
+  font-size: 12px;
+}
+
+.ict-title {
+  margin: 6px 0 0;
+  font-family: var(--ict-font-head);
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.ict-summary {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ict-soft);
+  margin: 12px 0 0;
+  max-width: 720px;
+}
+
+.ict-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.ict-chip {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: #1c1f33;
+}
+
+.ict-owner-only {
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--ict-gold-text);
+  background: rgba(242, 193, 78, 0.1);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.ict-media {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.ict-shot {
+  height: 180px;
+  border-radius: 12px;
+  border: 1px dashed rgba(126, 232, 255, 0.35);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ict-faint);
+}
+
+.ict-shot-note {
+  font-size: 11px;
+  font-style: italic;
+}
+
+.ict-detail {
+  margin-top: 18px;
+  font-size: 12px;
+  color: var(--ict-dim);
+}
+
+.ict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.ict-btn {
+  padding: 12px 20px;
+  border-radius: 10px;
+  border: 1px solid #343a55;
+  background: transparent;
+  color: var(--ict-text);
+  font-size: 14px;
+}
+
+.ict-btn-gold {
+  border: 0;
+  background: var(--ict-gold);
+  color: #1a1406;
+  font-weight: 600;
+}
+
+/* Disabled (UI only, no merging until Stage 4): visibly unavailable, the reason shown below. */
+.ict-tray .ict-btn:disabled {
+  color: #6c7190;
+  border: 1px dashed #2c3150;
+  background: transparent;
+}
+
+.ict-tray .ict-btn-gold:disabled {
+  background: rgba(242, 193, 78, 0.22);
+  color: #8f8360;
+  border: 0;
+}
+
+.ict-why {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--ict-faint);
+}
+
+/* Tones for kinds, chips and the list's labels. */
+.ict-tray [data-tone='good'] { color: #7ef0a8; }
+.ict-tray [data-tone='bad'] { color: #ff9b8a; }
+.ict-tray [data-tone='warn'] { color: var(--ict-gold-text); }
+.ict-tray [data-tone='running'] { color: #7ee8ff; }
+.ict-tray [data-tone='quiet'] { color: var(--ict-faint); }
+.ict-tray [data-tone='owner'] { color: var(--ict-gold-text); }
+.ict-tray [data-tone='live'] { color: #ff9bb4; }
+.ict-chip[data-tone='good'] { background: #142a22; }
+.ict-chip[data-tone='bad'] { background: #2a1620; }
+.ict-chip[data-tone='owner'],
+.ict-chip[data-tone='warn'] { background: #2e2410; }
+.ict-chip[data-tone='running'] { background: #102530; }
+
+.ict-foot {
+  margin: 0 20px 20px;
+  font-size: 11px;
+  color: #6c7190;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.ict-origin {
+  color: #8a90aa;
+}
+
+.ict-origin:empty {
+  display: none;
+}
+
+.ict-tray[data-status='resyncing'] .ict-body {
+  opacity: 0.55;
+  filter: grayscale(0.6);
+}
+
+@media (max-height: 800px) {
+  .ict-shot {
+    height: 130px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ict-tray *,
+  .ict-tray *::before,
+  .ict-tray *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+.ict-tray.ict-reduced *,
+.ict-tray.ict-reduced *::before,
+.ict-tray.ict-reduced *::after {
+  transition: none !important;
+  animation: none !important;
+}
