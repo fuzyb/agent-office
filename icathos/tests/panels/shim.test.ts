@@ -1,6 +1,7 @@
 // The owner's rule for the temporary contract shim (panels/contract.ts): consume icathos/api/ and
-// never redefine it. Until #21 merges, the shim may only be minimal (just the fields the panels read),
-// clearly marked TEMPORARY, and free of logic. These tests hold it to that.
+// never redefine it. Until #21 merges, the shim may only be a minimal, read-only mirror of #21 at
+// 07de8e8 (just the fields the panels read), clearly marked TEMPORARY, with no logic beyond reading.
+// These tests hold it to that.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -10,8 +11,19 @@ const panels = path.resolve(import.meta.dirname, '../../panels');
 const shim = readFileSync(path.join(panels, 'contract.ts'), 'utf8').replace(/\r\n/g, '\n');
 const code = shim.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
 
-test('the shim is marked TEMPORARY and says to delete it when #21 merges', () => {
-  assert.equal(shim.split('\n')[0], '// TEMPORARY: mirrors icathos/api (#21), delete when #21 merges.');
+test('the shim is marked as a temporary read-only mirror of #21 at 07de8e8, deleted when #21 merges', () => {
+  assert.equal(shim.split('\n')[0], '// TEMPORARY read-only mirror of icathos/api (#21) at 07de8e8; deleted when #21 merges.');
+  assert.match(shim, /07de8e8e48307628f16c8d834ecd77b652f6370b/, 'names the full head it mirrors');
+});
+
+test('the shim is read-only: every field and array it declares is readonly', () => {
+  const members = code.split('\n').filter((l) => /^\s+\w+\??:/.test(l) || /^\s+readonly\s/.test(l));
+  assert.ok(members.length > 20, 'found the members');
+  assert.deepEqual(members.filter((l) => !/^\s+readonly\s/.test(l)), [], 'every member is readonly');
+  assert.doesNotMatch(code, /:\s*(?!readonly)\w+\[\]/, 'every array is a readonly array');
+  for (const m of code.matchAll(/\{([^{}]*)\}/g)) {
+    for (const f of m[1].split(';').map((s) => s.trim()).filter((s) => /^\w+\??:/.test(s))) assert.fail(`inline object field not readonly: ${f}`);
+  }
 });
 
 test('the shim has no logic: only exported types and interfaces', () => {
