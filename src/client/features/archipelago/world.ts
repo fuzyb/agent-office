@@ -10,10 +10,9 @@
  */
 import * as THREE from 'three';
 import { CRYSTAL_Y, crystal, icathosMats, island, obelisk, type Part } from '../../world/icathos/assets';
-import { BASE_RADIUS, STATE, bridges, figures, type Island } from './layout';
+import { BASE_RADIUS, MAX_ISLANDS, STATE, bridges, figures, type Island } from './layout';
 
 /** The most of each kind there can be (floors, figures, dots): the instanced meshes are made this big once. */
-const MAX_ISLANDS = 64;
 const MAX_FIGURES = MAX_ISLANDS * 12;
 const MAX_DOTS = 2400;
 /** The bridges' dots: how far apart, and how big. */

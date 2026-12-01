@@ -158,3 +158,27 @@ export class CommanderRig {
     return { rx: Math.cos(yaw), rz: -Math.sin(yaw), fx: -Math.sin(yaw), fz: -Math.cos(yaw) };
   }
 }
+
+/**
+ * Which way the view pans this frame, from the pan keys held (each [right, up]) and where the mouse is
+ * over a canvas `w` by `h` (panning at the edge, within `edge` pixels): each -1, 0 or 1. Nothing while
+ * `paused`: the archipelago overview is over the view, and the floors panel against the right edge (or
+ * a key held for it) mustn't drift the floor underneath. Nothing at the edge while dragging, or with the
+ * page not focused.
+ */
+export function panInput(held: Iterable<readonly [number, number]>, mouse: { x: number; y: number } | null, w: number, h: number, edge: number, o: { paused: boolean; dragging: boolean; focused: boolean }): { right: number; up: number } {
+  if (o.paused) return { right: 0, up: 0 };
+  let right = 0;
+  let up = 0;
+  for (const [r, u] of held) {
+    right += r;
+    up += u;
+  }
+  if (mouse && !o.dragging && o.focused) {
+    if (mouse.x < edge) right -= 1;
+    else if (mouse.x > w - edge) right += 1;
+    if (mouse.y < edge) up += 1;
+    else if (mouse.y > h - edge) up -= 1;
+  }
+  return { right: Math.sign(right), up: Math.sign(up) };
+}

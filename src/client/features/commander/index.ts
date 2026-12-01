@@ -19,7 +19,7 @@ import { interactionAvailable, type DeskKey } from '../../interaction';
 import { isTyping } from '../../player';
 import { store } from '../../state';
 import { modalOpen } from '../../ui/dom';
-import { CommanderRig, DISTANCE, SIZE } from './rig';
+import { CommanderRig, DISTANCE, SIZE, panInput } from './rig';
 import { SelectionRing, focusOf, pick, type Selection } from './select';
 
 /** How high above your floor the view is cut away (meters), how far [ and ] move it, and its bounds; past the top, nothing's cut. */
@@ -377,22 +377,16 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
       selection = null;
       ctx.hint.invalidate();
     }
-    let right = 0;
-    let up = 0;
-    for (const code of held) {
-      const [r, u] = PAN_KEYS[code];
-      right += r;
-      up += u;
-    }
-    if (mouse && !drag && document.hasFocus()) {
-      const w = canvas.clientWidth;
-      const h = canvas.clientHeight;
-      if (mouse.x < EDGE) right -= 1;
-      else if (mouse.x > w - EDGE) right += 1;
-      if (mouse.y < EDGE) up += 1;
-      else if (mouse.y > h - EDGE) up -= 1;
-    }
-    rig.pan(Math.sign(right), Math.sign(up), dt);
+    // Held still while every floor is shown over it (see panInput): the floors panel is against the edge.
+    const go = panInput(
+      [...held].map((code) => PAN_KEYS[code]),
+      mouse,
+      canvas.clientWidth,
+      canvas.clientHeight,
+      EDGE,
+      { paused: parts.archipelago.active(), dragging: !!drag, focused: document.hasFocus() },
+    );
+    rig.pan(go.right, go.up, dt);
     rig.update(dt, snapping());
     const p = rig.pose(aspect());
     camera.left = -p.halfWidth;
