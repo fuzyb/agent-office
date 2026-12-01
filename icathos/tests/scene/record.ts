@@ -12,30 +12,33 @@ import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 import { preview } from 'vite';
+import { assertAppPage, assertBlankRecorderPage, launchForCapture, openAppPage, openBlankRecorderPage } from './capture-guard.js';
 
 const CHROME = process.env.ICATHOS_CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const FPS = 15;
 
 export async function record(out: string, port: number, seconds: number, query = '', size = { width: 1366, height: 768 }, select?: { at: number; id: string }[]): Promise<number> {
   const server = await preview({ configFile: resolve(import.meta.dirname, '../../scene/vite.config.ts'), preview: { port, strictPort: true, host: '127.0.0.1' } });
-  const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--force-color-profile=srgb'] });
+  const app = `http://127.0.0.1:${port}`;
+  const browser = await launchForCapture(chromium, CHROME); // headless, fixed flags (capture-guard.ts)
   try {
     // 1. the frames, one screenshot per 1/15 s of fixture time
-    const page = await browser.newPage({ viewport: size, deviceScaleFactor: 1, timezoneId: 'America/New_York', locale: 'en-US' });
-    await page.goto(`http://127.0.0.1:${port}/?clock=manual${query ? `&${query}` : ''}`);
+    const page = await openAppPage(browser, app, `/?clock=manual${query ? `&${query}` : ''}`, { viewport: size, deviceScaleFactor: 1, timezoneId: 'America/New_York', locale: 'en-US' });
     await page.waitForFunction(() => window.__icathos?.ready === true, null, { timeout: 60_000 });
     const frames: string[] = [];
     const picks = [...(select ?? [])].sort((a, b) => a.at - b.at);
     for (let n = 0; n < seconds * FPS; n++) {
       await page.evaluate((ms) => window.__icathos!.advance(ms), 1000 / FPS);
       while (picks.length && picks[0].at * 1000 <= ((n + 1) * 1000) / FPS) await page.evaluate((id) => window.__icathos!.select(id), picks.shift()!.id);
+      await assertAppPage(page, app); // refuse to capture anything but the app page
       frames.push((await page.screenshot({ type: 'jpeg', quality: 82 })).toString('base64'));
     }
     await page.close();
 
     // 2. play them into a canvas at 15 fps and record it
-    const rec = await browser.newPage({ viewport: size });
+    const rec = await openBlankRecorderPage(browser, { viewport: size });
     await rec.setContent(`<canvas id="c" width="${size.width}" height="${size.height}"></canvas>`);
+    await assertBlankRecorderPage(rec); // a blank page holding only its own canvas
     await rec.evaluate(() => {
       (window as unknown as { __frames: ImageBitmap[] }).__frames = [];
     });
