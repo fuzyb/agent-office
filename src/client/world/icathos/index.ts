@@ -10,20 +10,22 @@ import { NavGrid, deskPoint, type Pt } from '../../../shared/nav';
 // rest, so the materials the modules make as they load keep their order.
 import { Person } from '../character';
 import { buildGong, type Gong } from '../../features/gong/world';
-import type { Collider, DeskView, Interactable } from '../types';
-import { mergeByMaterial, mesh, textPlane, toon } from '../toon';
+import type { DeskView, Interactable } from '../types';
+import { mergeByMaterial, mesh, textPlane } from '../toon';
 import type { World } from '../world';
 import { lit } from '../station/kit';
-import { ASSETS, CRYSTAL_Y, DESK_TOP, STOOL_TOP, crystal, icathosMats, type AssetKind, type IcathosMats, type Part } from './assets';
+import { ASSETS, CRYSTAL_Y, DESK_TOP, MODELS, STOOL_TOP, crystal, icathosMats, modelParts, type AssetKind } from './assets';
+import { Instances, Markers, PICK, box, collide, placeAt, placedLike, vacancyMarker, type Kit } from './kit';
 import { icathosEffects } from './effects';
 import { holdStill, icathosLite } from './motion';
 
 /*
  * The icathos style of map (see shared/maps/icathos.ts for Icathos itself): floating islands in deep
  * space, walkways between them, a desk at every seat, the ruin arch workers come in by, the obelisk
- * beacon and energy pylons. This is the blockout: every one of those is a grey placeholder made in
- * ./assets.ts (one place per kind, for the models to replace), and drawn here as instanced meshes,
- * one draw call per part of each kind however many there are. What's one of a kind and never moves
+ * beacon and energy pylons. Each is made in one place, ./assets.ts: a shape built in code, and for the
+ * island, the desk, the arch and the pylon a model (Sky's, generated with Higgsfield) that takes its
+ * place once it has loaded. Each is drawn here as instanced meshes (./kit.ts), one draw call per part
+ * of each kind however many there are. What's one of a kind and never moves
  * (board frames, lecterns, the easel) is merged by material into a few more. Everything is placed
  * from the map's plan, so another map in this style is other numbers.
  *
@@ -37,113 +39,6 @@ export const TERMINAL_NEAR = 9;
 /** How deep the board frames and their posts are. */
 const FRAME = 0.12;
 
-interface Kit {
-  plan: MapPlan;
-  group: THREE.Group;
-  /** Merged into a few draw calls at the end: whatever never moves, and has no picture on it. */
-  still: THREE.Group;
-  colliders: Collider[];
-  interactables: Interactable[];
-  mats: IcathosMats;
-  desks: Map<string, DeskView>;
-  /** Materials of this map's own, freed with it (the toon ones are everyone's, cached). */
-  owned: THREE.Material[];
-  shadows: boolean;
-}
-
-/** Something `w` by `d` at (x, z), turned `rotY`, standing `top` high: in the way. */
-function collide(kit: Kit, x: number, z: number, w: number, d: number, rotY: number, top: number, extra: Partial<Collider> = {}) {
-  const [minX, maxX, minZ, maxZ] = boxFootprint(x, z, w, d, rotY);
-  kit.colliders.push({ minX, maxX, minZ, maxZ, top, ...extra });
-}
-
-const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
-
-/** Every copy of one kind of asset, drawn as one instanced mesh per part: `at` is each copy's place. */
-class Instances {
-  readonly meshes: THREE.InstancedMesh[];
-  private shown: THREE.Matrix4[];
-  private static hidden = new THREE.Matrix4().makeScale(0, 0, 0);
-
-  constructor(kit: Kit, parts: Part[], at: THREE.Matrix4[], name: string) {
-    this.shown = at;
-    this.meshes = parts.map((p) => {
-      const m = new THREE.InstancedMesh(p.geo, p.mat, Math.max(1, at.length));
-      m.name = `icathos:${name}`;
-      m.castShadow = p.shadow && kit.shadows;
-      m.receiveShadow = kit.shadows;
-      at.forEach((mx, i) => m.setMatrixAt(i, mx));
-      m.count = at.length;
-      m.computeBoundingSphere();
-      kit.group.add(m);
-      return m;
-    });
-  }
-
-  /** Shows copy `i`, or hides it (an overflow seat's desk, put away). */
-  show(i: number, on: boolean) {
-    for (const m of this.meshes) {
-      m.setMatrixAt(i, on ? this.shown[i] : Instances.hidden);
-      m.instanceMatrix.needsUpdate = true;
-    }
-  }
-}
-
-/** An empty group placed and turned as `like` is: for what's merged into Kit.still from there. */
-function placedLike(like: THREE.Object3D): THREE.Group {
-  const g = new THREE.Group();
-  g.position.copy(like.position);
-  g.rotation.copy(like.rotation);
-  return g;
-}
-
-/** Where a copy goes: at (x, y, z), turned `rotY`, stretched by `scale`. */
-function placeAt(x: number, y: number, z: number, rotY = 0, scale: THREE.Vector3Like = { x: 1, y: 1, z: 1 }): THREE.Matrix4 {
-  return new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY), new THREE.Vector3(scale.x, scale.y, scale.z));
-}
-
-/**
- * Where the "+" over a free seat goes: an empty group the office shows and hides (DeskView.vacancy).
- * Every "+" is drawn by one instanced mesh, from where those groups are and whether they're shown (see Markers).
- */
-function vacancyMarker(y: number): THREE.Group {
-  const g = new THREE.Group();
-  g.position.y = y;
-  return g;
-}
-
-/** Every free seat's "+", in one draw call: each frame, one copy at each vacancy group that's showing. */
-class Markers {
-  readonly mesh: THREE.InstancedMesh;
-
-  constructor(
-    group: THREE.Group,
-    private seats: () => Iterable<DeskView>,
-    count: number,
-  ) {
-    const plus = mergeGeometries([box(0.28, 0.08, 0.08), box(0.08, 0.28, 0.08)])!;
-    this.mesh = new THREE.InstancedMesh(plus, toon('#7cf29a', { emissive: '#1f7a3a' }), Math.max(1, count));
-    this.mesh.name = 'icathos:vacancy';
-    this.mesh.count = 0;
-    // They move about (bob, come and go): never culled as a whole, which costs one draw call at most.
-    this.mesh.frustumCulled = false;
-    group.add(this.mesh);
-  }
-
-  update() {
-    let n = 0;
-    for (const d of this.seats()) {
-      if (d.def.station || !d.group.visible || !d.vacancy.visible) continue;
-      d.vacancy.updateWorldMatrix(true, false);
-      this.mesh.setMatrixAt(n++, d.vacancy.matrixWorld);
-    }
-    this.mesh.count = n;
-    this.mesh.instanceMatrix.needsUpdate = true;
-  }
-}
-
-/** Clicks land on it, but it's never drawn (no draw call): what you aim at to use a desk. */
-const PICK = new THREE.MeshBasicMaterial({ visible: false });
 
 /** A desk's seat: where the laptop goes and the worker sits, the "+" while it's free. Its desk is drawn with the rest (see Instances). */
 function seat(kit: Kit, def: DeskDef, overflow: boolean): { view: DeskView; it: Interactable } {
@@ -389,9 +284,13 @@ export function buildIcathos(plan: MapPlan): World {
     const s = p.scale ?? 1;
     const r = p.rotY ?? 0;
     switch (kind) {
-      case 'island':
-        at.island.push(placeAt(p.x, 0, p.z, r, { x: (p.width ?? 10) / 2, y: 1, z: (p.length ?? 10) / 2 }));
+      case 'island': {
+        // Its width and length are across the hall (x and z): turned a quarter, its own x runs along z.
+        const quarter = Math.abs(Math.round(r / (Math.PI / 2))) % 2 === 1;
+        const [w, l] = [p.width ?? 10, p.length ?? 10];
+        at.island.push(placeAt(p.x, 0, p.z, r, { x: (quarter ? l : w) / 2, y: 1, z: (quarter ? w : l) / 2 }));
         break;
+      }
       case 'bridge':
         at.bridge.push(placeAt(p.x, 0, p.z, r, { x: p.width ?? 3, y: 1, z: p.length ?? 6 }));
         break;
@@ -429,6 +328,26 @@ export function buildIcathos(plan: MapPlan): World {
   for (const d of seats) at.desk.push(placeAt(d.x, 0, d.z, d.rotY));
   const drawn = {} as Record<AssetKind, Instances>;
   for (const k of Object.keys(ASSETS) as AssetKind[]) drawn[k] = new Instances(kit, ASSETS[k](kit.mats), at[k], k);
+  // The models take the code-built shapes' places as they load (only now, on this map); until then,
+  // or if one doesn't load, the shapes stand in. Their textures are everyone's: they're kept.
+  let gone = false;
+  const sharedTextures = new Set<THREE.Texture>();
+  for (const k of Object.keys(MODELS) as AssetKind[]) {
+    if (!at[k].length) continue;
+    void modelParts(k, kit.mats).then((got) => {
+      if (!got) return;
+      for (const t of got.textures) sharedTextures.add(t);
+      if (gone) {
+        for (const p of got.parts) {
+          p.geo.dispose();
+          if (MODELS[k] && p.mat !== kit.mats.rock) p.mat.dispose();
+        }
+        return;
+      }
+      for (const p of got.parts) if (p.mat instanceof THREE.MeshStandardMaterial) kit.owned.push(p.mat);
+      drawn[k].replace(got.parts);
+    });
+  }
   const overflow = new Map<string, { it: Interactable; index: number }>();
   for (const def of plan.desks) kit.desks.set(def.id, seat(kit, def, false).view);
   plan.overflow.forEach((def, i) => {
@@ -582,13 +501,14 @@ export function buildIcathos(plan: MapPlan): World {
       }
     },
     dispose() {
+      gone = true;
       const freed = new Set<THREE.Material>(kit.owned);
       group.traverse((o) => {
         const m = o as THREE.Mesh;
         m.geometry?.dispose();
         for (const mat of Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) {
           const map = (mat as THREE.MeshBasicMaterial).map;
-          if (!map || freed.has(mat)) continue;
+          if (!map || freed.has(mat) || sharedTextures.has(map)) continue;
           map.dispose();
           freed.add(mat);
         }

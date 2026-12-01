@@ -32,6 +32,7 @@ import { Worker } from '../../world/character';
 import { Drifters } from './adrift';
 import { Jail } from './jail';
 import { Laptop } from './laptop';
+import { LaptopBatch } from './laptop-batch';
 import { Arrivals, Departures } from './leaving';
 import { Sendoffs } from './sendhome';
 
@@ -55,6 +56,12 @@ export interface WorkerView {
 /** How close (meters) you stop a worker jumping, and how far you go before it starts again. */
 const HOLD_NEAR = 4;
 const HOLD_LEAVE = 5;
+/**
+ * How near where you're looking (meters: see ctx.view's focus) a worker's name tag and bubble are drawn.
+ * Each is a draw call of its own, so a floor of them far off costs plenty and says little; one waiting on
+ * you shows its bubble wherever it is.
+ */
+export const LABEL_NEAR = 14;
 /** How long a worker sent out from the herald has to turn up before its seat's forgotten. */
 const HERALD_WAIT = 30_000;
 
@@ -66,6 +73,9 @@ export type WorkerViewsParts = Pick<Parts, 'stage' | 'worlds' | 'travel' | 'roof
  */
 export function installWorkerViews(ctx: Ctx, core: CoreState, parts: WorkerViewsParts) {
   const { scene, sound, player, camera, office, sky, confetti, hands, me, net } = ctx;
+  // Every laptop's body in a few instanced meshes (see laptop-batch.ts); the castle's tomes are their own.
+  const laptopBatch = new LaptopBatch(scene);
+  scene.add(laptopBatch.group);
   const { holiday } = parts.stage;
   const { plan, groundHere, officeWing, inOffice } = parts.worlds;
 
@@ -139,7 +149,7 @@ export function installWorkerViews(ctx: Ctx, core: CoreState, parts: WorkerViews
         if (desk.def.room && !seatedAlready) arrivals.add(model, desk);
         // In the castle, a worker at the tables gets up and walks about (see Court): a new one runs in to its seat.
         else if (court && inCourt(w)) court.add(w.id, model, desk, seatedAlready ? undefined : cameFrom(w));
-        const laptop = new Laptop(world.device);
+        const laptop = new Laptop(world.device, world.device === 'laptop' ? laptopBatch : undefined);
         desk.laptopAnchor.add(laptop.root);
         noOutline(desk.group);
         desk.chair.rotation.y = 0;
@@ -317,6 +327,9 @@ export function installWorkerViews(ctx: Ctx, core: CoreState, parts: WorkerViews
       // A jumping worker holds still while you're near enough to read its card, and jumps again once you walk away.
       const d = v.model.root.getWorldPosition(workerPos).distanceTo(player.pos);
       v.model.held = d < (v.model.held ? HOLD_LEAVE : HOLD_NEAR);
+      // Its name tag and bubble: near where you're looking, or waiting on you (see LABEL_NEAR).
+      const labelled = v.status === 'needs_input' || Math.hypot(workerPos.x - camPos.x, workerPos.z - camPos.z) < LABEL_NEAR;
+      for (const c of v.model.root.children) if ((c as THREE.Sprite).isSprite) c.visible = labelled;
       v.model.update(dt, t);
       // A board agent's kiosk has no laptop to paint (see buildKiosk).
       if (!desk.station) {
@@ -333,6 +346,8 @@ export function installWorkerViews(ctx: Ctx, core: CoreState, parts: WorkerViews
     }
     arrivals.update(dt);
     parts.worlds.court()?.update(dt);
+    // Once they've all moved (opening, shutting, shrinking as they go): the laptops' bodies where they are.
+    laptopBatch.sync();
   });
 
   /** The floor plan last shown, to tell someone knocking through from arriving on a floor already built out (or back on the office's map). */
