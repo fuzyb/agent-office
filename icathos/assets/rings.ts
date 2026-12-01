@@ -2,13 +2,14 @@
 // ellipse round each unit, thicker when selected).
 //
 // Stage 2 has three rings: working (cyan, with three arcs circling it), needs you (gold, with a ripple
-// spreading out) and done (green, steady). There is no paused ring: a paused unit simply has none
-// (ringStateFor('paused') is null). Every ring is unlit and drawn from shared palette materials.
+// spreading out) and done (green, steady). Any other state (paused, idle, whatever the feed sends) shows no
+// ring in Stage 2: ringStateFor() returns null for it. Every ring is unlit and drawn from shared palette materials.
+// This is the kit's own display rule, not the API's state list (icathos/api, #21), which it never redefines.
 import * as THREE from 'three';
 import { flatRing, glowFadeMaterial } from './fx.js';
 import { Parts } from './geometry.js';
 import { material } from './materials.js';
-import type { PaletteKey, UnitState } from './palette.js';
+import type { PaletteKey } from './palette.js';
 
 /** The states that have a ring in Stage 2. */
 export type RingState = 'working' | 'needs-you' | 'done';
@@ -16,9 +17,9 @@ export const RING_STATES: readonly RingState[] = ['working', 'needs-you', 'done'
 
 export const RING_KEY: Record<RingState, PaletteKey> = { working: 'working', 'needs-you': 'needsYou', done: 'done' };
 
-/** The ring a unit in this state shows, or null: paused units have no ring in Stage 2. */
-export function ringStateFor(state: UnitState): RingState | null {
-  return state === 'paused' ? null : state;
+/** The ring a unit in this state shows: working, needs you or done; null for any other state (no ring in Stage 2). */
+export function ringStateFor(state: string): RingState | null {
+  return (RING_STATES as readonly string[]).includes(state) ? (state as RingState) : null;
 }
 
 /** The mockup's ring: 16 px across on the artboard (rx 16, ry 7 is a circle seen at 30 degrees). */
@@ -96,7 +97,7 @@ export interface StatusRingOptions {
 
 /** A status ring on the ground at its origin. Children: band, select (if selected), dashes (working), ripple (needs you). */
 export function createStatusRing(state: RingState, options: StatusRingOptions = {}): THREE.Group {
-  if (!RING_STATES.includes(state)) throw new Error(`icathos/assets: no ${String(state)} ring in Stage 2 (paused units have none)`);
+  if (!RING_STATES.includes(state)) throw new Error(`icathos/assets: no ${String(state)} ring in Stage 2 (only working, needs you and done have one)`);
   const g = new THREE.Group();
   g.name = 'status-ring';
   g.userData.icathosAsset = `ring-${state}`;

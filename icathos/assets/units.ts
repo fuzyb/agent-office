@@ -11,9 +11,10 @@ import * as THREE from 'three';
 import { glowFadeMaterial } from './fx.js';
 import { PX, Parts, prismFromRings, fan, box } from './geometry.js';
 import { material } from './materials.js';
-import { PROVIDER_KEY, STATE_KEY, type PaletteKey, type Provider, type UnitState } from './palette.js';
+import { PROVIDER_KEY, type PaletteKey, type Provider } from './palette.js';
 import {
   RING,
+  RING_KEY,
   RING_STATES,
   createStatusRing,
   dashGeometry,
@@ -195,16 +196,26 @@ const geo = (() => {
 
 export interface UnitSpec {
   provider?: Provider;
-  state?: UnitState;
+  /** The feed's state. Working, needs you and done show their colour and ring; any other state a dim visor and no ring. */
+  state?: string;
   role?: Role;
   /** The selected unit: its ring gets a second band. */
   selected?: boolean;
 }
 
-/** The visor's colour: the state's, as the mockup draws it (paused grey; a paused unit has no ring). */
-const visorMaterial = (state: UnitState) => material(STATE_KEY[state], 'glow');
+/**
+ * The dim, neutral visor of a unit with no shown state (anything but working, needs you or done): Stage 2 has no
+ * paused cue. The palette's closest colour to Scene's #3a3f55.
+ */
+export const DIM_VISOR: PaletteKey = 'stoneAlt';
 
-/** One hooded unit. Children: body (cloak, trim, face, role mark), visor, and a status ring unless paused. */
+/** The visor's colour: the state's for working, needs you and done (as the mockup draws it), otherwise dim. */
+const visorMaterial = (state: string) => {
+  const rs = ringStateFor(state);
+  return material(rs ? RING_KEY[rs] : DIM_VISOR, 'glow');
+};
+
+/** One hooded unit. Children: body (cloak, trim, face, role mark), visor, and a status ring for working, needs you or done. */
 export function createUnit(spec: UnitSpec = {}): THREE.Group {
   const s = { provider: spec.provider ?? 'claude', state: spec.state ?? 'working', role: spec.role ?? 'builder', selected: spec.selected ?? false };
   const g = new THREE.Group();
@@ -229,8 +240,8 @@ export function createUnit(spec: UnitSpec = {}): THREE.Group {
   return g;
 }
 
-/** Changes a unit's state (and selection): the visor's colour and the ring; paused removes the ring. */
-export function setUnitState(unit: THREE.Object3D, state: UnitState, selected = unit.userData.spec?.selected ?? false): void {
+/** Changes a unit's state (and selection): the visor's colour and the ring; any other state dims the visor and removes the ring. */
+export function setUnitState(unit: THREE.Object3D, state: string, selected = unit.userData.spec?.selected ?? false): void {
   const visor = unit.getObjectByName('visor') as THREE.Mesh | undefined;
   if (!visor) throw new Error('icathos/assets: not a unit');
   visor.material = visorMaterial(state);
@@ -284,7 +295,8 @@ export class UnitCrowd extends THREE.Group {
     for (const p of ['claude', 'codex'] as const) add(`cloak:${p}`, geo.cloak(), material(PROVIDER_KEY[p]));
     add('trim', geo.trim(), material('outline'));
     add('face', geo.face(), material('hood', 'glow'));
-    for (const s of ['working', 'needs-you', 'done', 'paused'] as const) add(`visor:${s}`, geo.visor(), visorMaterial(s));
+    for (const s of RING_STATES) add(`visor:${s}`, geo.visor(), visorMaterial(s));
+    add('visor:dim', geo.visor(), material(DIM_VISOR, 'glow'));
     for (const r of ROLES) add(`role:${r}`, geo.emblem(r), material(ROLE_KEY[r], 'glow'));
     // A unit's band plus, when selected, the second band: up to two instances a unit.
     for (const s of RING_STATES) add(`ring:${s}`, ringGeometry(), ringMaterial(s), capacity * 2);
@@ -293,7 +305,7 @@ export class UnitCrowd extends THREE.Group {
     this.meshes.get('ripple')!.renderOrder = 1;
   }
 
-  /** The instanced mesh for a part, e.g. 'cloak:claude', 'visor:paused', 'ring:done'. */
+  /** The instanced mesh for a part, e.g. 'cloak:claude', 'visor:dim', 'ring:done'. */
   part(key: string): THREE.InstancedMesh {
     const m = this.meshes.get(key);
     if (!m) throw new Error(`icathos/assets: no crowd part ${key}`);
@@ -338,7 +350,7 @@ export class UnitCrowd extends THREE.Group {
     return this.units[index];
   }
 
-  /** Ring state of a slot, or null (empty, hidden or paused). */
+  /** Ring state of a slot, or null (empty, hidden, or a state with no ring). */
   ringAt(index: number): RingState | null {
     const u = this.units[index];
     return u && u.visible ? ringStateFor(u.state) : null;
@@ -362,10 +374,10 @@ export class UnitCrowd extends THREE.Group {
       push(`cloak:${u.provider}`, base);
       push('trim', base);
       push('face', base);
-      push(`visor:${u.state}`, base);
-      push(`role:${u.role}`, base);
       const rs = ringStateFor(u.state);
-      if (!rs) continue; // paused: no ring in Stage 2
+      push(`visor:${rs ?? 'dim'}`, base);
+      push(`role:${u.role}`, base);
+      if (!rs) continue; // any other state: dim visor, no ring in Stage 2
       const mo = ringMotion(rs, this.time);
       push(`ring:${rs}`, tmp.multiplyMatrices(base, local.makeScale(mo.pulse, 1, mo.pulse)));
       if (u.selected) push(`ring:${rs}`, tmp.multiplyMatrices(base, local.makeScale(RING.selectScale, 1, RING.selectScale)));

@@ -3,15 +3,16 @@
 // crowd on a plain stone floor. The real world is the Scene desk's; nothing here is the scene.
 import * as THREE from 'three';
 import { material } from './materials.js';
-import type { Provider, UnitState } from './palette.js';
+import type { Provider } from './palette.js';
 import { createUnitCrowd, type Role, type UnitCrowd } from './units.js';
 
-export const MOCKUP_UNITS: { name: string; station: [number, number]; provider: Provider; role: Role; state: UnitState; selected?: boolean }[] = [
+export const MOCKUP_UNITS: { name: string; station: [number, number]; provider: Provider; role: Role; state: string; selected?: boolean }[] = [
   { name: 'Claude Chief', station: [3.5, 5], provider: 'claude', role: 'chief', state: 'working' },
   { name: 'Builder 2', station: [3.5, 8], provider: 'claude', role: 'builder', state: 'working', selected: true },
   { name: 'Codex Chief', station: [7.7, 4], provider: 'codex', role: 'chief', state: 'needs-you' },
   { name: 'Reviewer H', station: [8.7, 7.4], provider: 'codex', role: 'reviewer', state: 'working' },
   { name: 'Designer', station: [5.3, 9.6], provider: 'claude', role: 'designer', state: 'done' },
+  // The mockup's R1 is paused; Stage 2 shows no paused cue, so it stands with a dim visor and no ring.
   { name: 'Galexii R1', station: [8.1, 9.4], provider: 'claude', role: 'builder', state: 'paused' },
 ];
 

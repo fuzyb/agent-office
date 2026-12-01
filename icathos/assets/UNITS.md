@@ -38,11 +38,14 @@ For a single unit (a close-up, the unit card) use `createUnit(spec)`, `setUnitSt
 | working | `#3ee6ff` | three arcs circle it |
 | needs you | `#f2c14e` | a ripple spreads out and repeats; the band breathes |
 | done | `#7ef0a8` | steady |
-| paused | **no ring** | — |
+| any other state (paused, idle, …) | **no ring**, and a **dim, neutral visor** (`#3a3c4c`) | none |
 
-`ringStateFor('paused')` is `null`, and `createStatusRing('paused')` throws. A paused unit keeps its grey visor
-(`#7f86a3`), like the mockup's, so it still reads as paused. A selected unit's ring is doubled (a second band
-just outside), as the mockup draws it thicker. All motion is transforms only, never a shared material.
+**There is no paused cue in Stage 2** (Sky: paused is hidden or unavailable). `ringStateFor(state)` returns `null`
+for anything but the three, and `createStatusRing()` throws for it; the paused grey `#7f86a3` is used nowhere
+here (tested). The dim visor is the palette's closest colour to Scene's `#3a3f55`, so the two look alike. States
+are plain strings: this is the kit's display rule, not the API's state list (`icathos/api`, #21), which it never
+redefines. A selected unit's ring is doubled (a second band just outside), as the mockup draws it thicker. All
+motion is transforms only, never a shared material.
 
 ## Budgets
 
@@ -51,7 +54,7 @@ just outside), as the mockup draws it thicker. All motion is transforms only, ne
 | `createUnit()` (working, with its ring) | 244 to 250 | 7 |
 | `createUnit({ state: 'needs-you' })` | 346 | 7 |
 | `createUnit({ state: 'done' })` | 193 | 6 |
-| `createUnit({ state: 'paused' })` (no ring) | 138 | 5 |
+| `createUnit({ state: 'idle' })`, or any other state (dim visor, no ring) | 138 | 5 |
 | `createStatusRing('working' / 'needs-you' / 'done')` | 112 / 208 / 64 | 2 / 2 / 1 |
 | `createUnitCrowd()` with 20 units | about 4,750 | **17** |
 
@@ -63,7 +66,7 @@ The crowd packs each part's instances and sets its `count`, so a part only costs
 node --import tsx icathos/assets/export-units-glb.ts
 ```
 
-writes the nine single units and rings as `glb/<id>.glb` (6 to 38 KB). The crowd is a runtime construct and is
+writes the nine single units and rings as `glb/<id>.glb` (6 to 39 KB). The crowd is a runtime construct and is
 not exported. A test fails if a committed file no longer matches its factory.
 
 ## Preview

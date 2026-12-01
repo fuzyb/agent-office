@@ -1,5 +1,6 @@
 // Hooded units and the Stage 2 status rings: valid low-poly geometry at the mockup's sizes, palette colours only,
-// shared materials, three rings and no paused ring, and an instanced crowd that stays at 17 draw calls.
+// shared materials, three rings and no paused cue (any other state: a dim visor, no ring), and an instanced crowd
+// that stays at 17 draw calls.
 //   node --import tsx --test icathos/assets/tests/*.test.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -8,9 +9,9 @@ import { UNITS_CATALOG, demoCrowd } from '../catalog-units.js';
 import { fadeMaterials } from '../fx.js';
 import { PX, drawCalls, triangleCount } from '../geometry.js';
 import { sharedMaterials } from '../materials.js';
-import { PALETTE, PALETTE_HEX, STATE_KEY, type UnitState } from '../palette.js';
+import { PALETTE, PALETTE_HEX } from '../palette.js';
 import { RING, RING_STATES, createStatusRing, ringMotion, ringStateFor, updateStatusRing, type RingState } from '../rings.js';
-import { ROLES, ROLE_KEY, UNIT, UnitCrowd, createUnit, createUnitCrowd, setUnitState, updateUnit } from '../units.js';
+import { DIM_VISOR, ROLES, ROLE_KEY, UNIT, UnitCrowd, createUnit, createUnitCrowd, setUnitState, updateUnit } from '../units.js';
 
 function meshes(o: THREE.Object3D): THREE.Mesh[] {
   const out: THREE.Mesh[] = [];
@@ -66,9 +67,16 @@ test('palette colours only, every material shared, vertex colours only fade', ()
   }
 });
 
-test('Stage 2 has three rings, working, needs you and done, and no paused ring', () => {
+test('no unit or ring uses the paused grey anywhere', () => {
+  const crowd = createUnitCrowd(4);
+  ['working', 'needs-you', 'done', 'paused'].forEach((state, k) => crowd.set(k, { state, x: k, z: 0 }));
+  const all = [...UNITS_CATALOG.map((e) => e.create()), crowd, createUnit({ state: 'paused' })];
+  for (const o of all) for (const m of meshes(o)) assert.notEqual(hex(m.material as THREE.Material), PALETTE.paused, `${m.name} is paused grey`);
+});
+
+test('Stage 2 has three rings, working, needs you and done; every other state has none', () => {
   assert.deepEqual([...RING_STATES], ['working', 'needs-you', 'done']);
-  assert.equal(ringStateFor('paused'), null);
+  for (const other of ['paused', 'idle', 'offline', 'blocked', '']) assert.equal(ringStateFor(other), null, `${other}: no ring`);
   for (const s of RING_STATES) assert.equal(ringStateFor(s), s);
   assert.throws(() => createStatusRing('paused' as RingState), /no paused ring/);
   // The colours: working #3ee6ff, needs you #f2c14e, done #7ef0a8.
@@ -132,13 +140,19 @@ test("the unit is the mockup's: 36 px tall, 22 px across the hem, the face at 30
   assert.equal(hex(named(createUnit({ provider: 'codex' }), 'cloak').material as THREE.Material), '#3fb8a8');
   // Role marks.
   for (const r of ROLES) assert.equal(hex(named(createUnit({ role: r }), 'role-mark').material as THREE.Material), PALETTE[ROLE_KEY[r]]);
-  // The visor follows the state, paused included (grey).
-  for (const s of ['working', 'needs-you', 'done', 'paused'] as UnitState[]) {
-    assert.equal(hex(named(createUnit({ state: s }), 'visor').material as THREE.Material), PALETTE[STATE_KEY[s]]);
+  // The visor takes the state's colour for working, needs you and done (as the mockup draws it) ...
+  const shown: Record<string, string> = { working: '#3ee6ff', 'needs-you': '#f2c14e', done: '#7ef0a8' };
+  for (const [s, c] of Object.entries(shown)) assert.equal(hex(named(createUnit({ state: s }), 'visor').material as THREE.Material), c);
+  // ... and every other state gets the dim, neutral visor and no ring: no paused cue in Stage 2.
+  assert.equal(PALETTE[DIM_VISOR], '#3a3c4c');
+  for (const s of ['paused', 'idle', 'offline', 'blocked']) {
+    const other = createUnit({ state: s });
+    assert.equal(hex(named(other, 'visor').material as THREE.Material), PALETTE[DIM_VISOR], `${s}: dim visor`);
+    assert.equal(ringOf(other), undefined, `${s}: no ring`);
   }
 });
 
-test('setUnitState: paused removes the ring, others add exactly one; selection doubles it', () => {
+test('setUnitState: another state removes the ring and dims the visor, the three add exactly one; selection doubles it', () => {
   const u = createUnit({ state: 'paused' });
   assert.equal(ringOf(u), undefined, 'paused: no ring');
   setUnitState(u, 'working');
@@ -148,9 +162,9 @@ test('setUnitState: paused removes the ring, others add exactly one; selection d
   assert.equal(u.children.filter((c) => c.name === 'status-ring').length, 1);
   assert.ok(ringOf(u)!.getObjectByName('select'));
   assert.equal(hex(named(u, 'visor').material as THREE.Material), PALETTE.needsYou);
-  setUnitState(u, 'paused');
+  setUnitState(u, 'idle');
   assert.equal(ringOf(u), undefined);
-  assert.equal(hex(named(u, 'visor').material as THREE.Material), PALETTE.paused);
+  assert.equal(hex(named(u, 'visor').material as THREE.Material), PALETTE[DIM_VISOR]);
   // Units share geometry.
   assert.equal(named(createUnit(), 'cloak').geometry, named(createUnit({ provider: 'codex' }), 'cloak').geometry);
   // updateUnit changes transforms only, and t = 0 is still.
@@ -159,10 +173,10 @@ test('setUnitState: paused removes the ring, others add exactly one; selection d
   assert.equal(named(ringOf(w)!, 'dashes').rotation.y, 0);
 });
 
-test('the crowd: any number of units in 17 draw calls, packed, paused units without rings', () => {
+test('the crowd: any number of units in 17 draw calls, packed, other states without rings', () => {
   const crowd = createUnitCrowd(24);
   assert.equal(drawCalls(crowd), 17);
-  const states: UnitState[] = ['working', 'needs-you', 'done', 'paused'];
+  const states = ['working', 'needs-you', 'done', 'paused'];
   for (let k = 0; k < 20; k++) crowd.set(k, { provider: k % 3 ? 'claude' : 'codex', state: states[k % 4], role: ROLES[k % 4], x: k, z: 0, selected: k === 5 });
   assert.equal(drawCalls(crowd), 17);
   assert.equal(crowd.count, 20);
@@ -171,14 +185,14 @@ test('the crowd: any number of units in 17 draw calls, packed, paused units with
   assert.equal(count('cloak:claude'), 13);
   assert.equal(count('trim'), 20);
   assert.equal(count('face'), 20);
-  for (const s of states) assert.equal(count(`visor:${s}`), 5);
+  for (const s of ['working', 'needs-you', 'done', 'dim']) assert.equal(count(`visor:${s}`), 5);
   // Five working, five needs-you, five done get a band; unit 5 (needs-you) is selected and gets a second one.
   assert.equal(count('ring:working'), 5);
   assert.equal(count('ring:needs-you'), 6);
   assert.equal(count('ring:done'), 5);
   assert.equal(count('dashes'), 5);
   assert.equal(count('ripple'), 5);
-  assert.equal(crowd.ringAt(3), null, 'paused slot has no ring');
+  assert.equal(crowd.ringAt(3), null, 'a paused slot has no ring');
   // Hide one, unset another: their parts go.
   crowd.set(0, { ...crowd.unitAt(0)!, visible: false });
   crowd.unset(1);

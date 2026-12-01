@@ -5,7 +5,7 @@ import { UNITS_CATALOG } from './catalog-units.js';
 import { PALETTE } from './palette.js';
 import { startPreview } from './preview-kit.js';
 import { RING_KEY, RING_STATES, updateStatusRing } from './rings.js';
-import { ROLES, ROLE_KEY, UnitCrowd, updateUnit } from './units.js';
+import { DIM_VISOR, ROLES, ROLE_KEY, UnitCrowd, updateUnit } from './units.js';
 import { createUnitsVignette } from './vignette-units.js';
 
 const vignette = createUnitsVignette();
@@ -15,8 +15,8 @@ function ringsCell(): HTMLElement {
   el.className = 'cell info';
   const label = { working: 'Working · arcs circle', 'needs-you': 'Needs you · ripple', done: 'Done · steady' } as const;
   el.innerHTML = `<h3>Status rings, Stage 2</h3>${RING_STATES.map((s) => `<div class="sw"><i style="background:${PALETTE[RING_KEY[s]]}"></i>${label[s]}<code>${PALETTE[RING_KEY[s]]}</code></div>`).join('')}
-    <div class="sw"><i style="background:transparent;border-style:dashed"></i>Paused · no ring<code>none</code></div>
-    <div>A paused unit keeps its grey visor (${PALETTE.paused}) and shows no ring. A selected unit's ring is doubled, as the mockup thickens it.</div>`;
+    <div class="sw"><i style="background:${PALETTE[DIM_VISOR]}"></i>Any other state · dim visor, no ring<code>${PALETTE[DIM_VISOR]}</code></div>
+    <div>Stage 2 shows no paused cue: every state but these three gets a dim, neutral visor and no ring. A selected unit's ring is doubled, as the mockup thickens it.</div>`;
   return el;
 }
 
