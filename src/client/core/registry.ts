@@ -316,9 +316,9 @@ export interface FrameFilter {
  * What something you can do makes of you and your view while it's going on: holding on to the ladder,
  * the view narrowing at the dart board or widening down a pole, the telescope or a game having the
  * screen to itself, the drunk vision. The office's own ticks (moving you, the building, drawing the
- * frame) ask each effect, in the order they were added. `G` is what you can hold on to, `C` a camera, `P` a point.
+ * frame) ask each effect, in the order they were added. `G` is what you can hold on to, `C` a camera, `P` a point, `S` a scene.
  */
-export interface ViewEffect<G = unknown, C = unknown, P = unknown> {
+export interface ViewEffect<G = unknown, C = unknown, P = unknown, S = unknown> {
   /** What you're holding on to (the ladder, a pole), or null. */
   grip?(): G | null;
   /** The field of view (degrees) as this has it, given what it is so far. */
@@ -336,13 +336,15 @@ export interface ViewEffect<G = unknown, C = unknown, P = unknown> {
    * where your camera is: the commander view's selected desk, or the middle of what it shows. Or null.
    */
   focus?(): P | null;
+  /** The scene the frame is drawn instead of the building's (the archipelago overview's), or null. */
+  scene?(): S | null;
 }
 
 /** How what you're doing changes you and your view each frame (see ViewEffect). */
-export class View<G = unknown, C = unknown, P = unknown> {
-  private readonly effects = new List<ViewEffect<G, C, P>>();
+export class View<G = unknown, C = unknown, P = unknown, S = unknown> {
+  private readonly effects = new List<ViewEffect<G, C, P, S>>();
 
-  add(e: ViewEffect<G, C, P>): Off {
+  add(e: ViewEffect<G, C, P, S>): Off {
     return this.effects.add(e);
   }
 
@@ -379,6 +381,15 @@ export class View<G = unknown, C = unknown, P = unknown> {
     for (const e of this.effects.items) {
       const p = e.focus?.() ?? null;
       if (p !== null) return p;
+    }
+    return yours;
+  }
+
+  /** The scene to draw: the first effect's that has one of its own, else `yours` (the building's). */
+  scene(yours: S): S {
+    for (const e of this.effects.items) {
+      const s = e.scene?.() ?? null;
+      if (s !== null) return s;
     }
     return yours;
   }

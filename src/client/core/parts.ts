@@ -16,6 +16,7 @@ import type { Confetti } from '../world/confetti';
 import type { Hands } from '../world/hands';
 import type { Smoke } from '../world/smoke';
 import type { installArcade } from '../features/arcade';
+import type { installArchipelago } from '../features/archipelago';
 import type { installBar } from '../features/bar';
 import type { installBarGames } from '../features/bargames';
 import type { installBasketball } from '../features/basketball';
@@ -132,4 +133,6 @@ export interface Parts {
   commander: Made<typeof installCommander>;
   /** How workers look: the classic ones, or Icathos units (see features/units). */
   units: Made<typeof installUnits>;
+  /** Every floor at once, as islands, from the commander view (see features/archipelago). */
+  archipelago: Made<typeof installArchipelago>;
 }
