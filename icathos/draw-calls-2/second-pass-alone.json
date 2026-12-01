@@ -1,0 +1,1273 @@
+{
+  "label": "dc2",
+  "login": 200,
+  "hired": 20,
+  "eye": {
+    "fps": 32.2,
+    "drawCalls": 455,
+    "triangles": 346842,
+    "breakdown": {
+      "total": 474.3,
+      "per": {
+        "other": {
+          "main": 35.1,
+          "outline": 16.5,
+          "shadow": 9.3,
+          "total": 60.9
+        },
+        "map": {
+          "main": 92,
+          "outline": 54.8,
+          "shadow": 34.1,
+          "total": 180.9
+        },
+        "laptops": {
+          "main": 47.5,
+          "outline": 28.9,
+          "shadow": 37.2,
+          "total": 113.6
+        },
+        "units": {
+          "main": 20.7,
+          "outline": 20.7,
+          "shadow": 20.7,
+          "total": 62.1
+        },
+        "unit glows": {
+          "main": 1,
+          "outline": 0,
+          "shadow": 0,
+          "total": 1
+        },
+        "worker tags & bubbles": {
+          "main": 49.6,
+          "outline": 0,
+          "shadow": 0,
+          "total": 49.6
+        },
+        "other sprites": {
+          "main": 6.2,
+          "outline": 0,
+          "shadow": 0,
+          "total": 6.2
+        }
+      },
+      "top": [
+        [
+          "laptops | Mesh | - | MeshDepthMaterial | ExtrudeGeometry",
+          37.2,
+          0,
+          37.2
+        ],
+        [
+          "laptops | Mesh | - | MeshToonMaterial | ExtrudeGeometry",
+          19.6,
+          19.6,
+          0
+        ],
+        [
+          "laptops | Mesh | - | OutlineEffect | ExtrudeGeometry",
+          19.6,
+          0,
+          0
+        ],
+        [
+          "laptops | Mesh | - | MeshToonMaterial | BoxGeometry",
+          18.6,
+          18.6,
+          0
+        ],
+        [
+          "map | Mesh | - | MeshToonMaterial | SphereGeometry",
+          16.5,
+          16.5,
+          0
+        ],
+        [
+          "map | Mesh | - | OutlineEffect | SphereGeometry",
+          14.5,
+          0,
+          0
+        ],
+        [
+          "map | Mesh | - | MeshToonMaterial | BufferGeometry",
+          13.4,
+          13.4,
+          0
+        ],
+        [
+          "map | Mesh | - | MeshBasicMaterial | PlaneGeometry",
+          12.4,
+          12.4,
+          0
+        ],
+        [
+          "other | Mesh | - | MeshBasicMaterial | RingGeometry",
+          12.4,
+          12.4,
+          0
+        ],
+        [
+          "map | Mesh | - | MeshDepthMaterial | CapsuleGeometry",
+          10.3,
+          0,
+          10.3
+        ],
+        [
+          "map | Mesh | - | MeshToonMaterial | CapsuleGeometry",
+          10.3,
+          10.3,
+          0
+        ],
+        [
+          "map | Mesh | - | OutlineEffect | CapsuleGeometry",
+          10.3,
+          0,
+          0
+        ],
+        [
+          "map | Mesh | - | OutlineEffect | BufferGeometry",
+          10.3,
+          0,
+          0
+        ],
+        [
+          "laptops | Mesh | - | MeshToonMaterial | CircleGeometry",
+          9.3,
+          9.3,
+          0
+        ],
+        [
+          "laptops | Mesh | - | OutlineEffect | BoxGeometry",
+          9.3,
+          0,
+          0
+        ],
+        [
+          "other | Mesh | - | MeshToonMaterial | SphereGeometry",
+          8.3,
+          8.3,
+          0
+        ],
+        [
+          "map | Sprite | - | SpriteMaterial | BufferGeometry",
+          8.3,
+          8.3,
+          0
+        ],
+        [
+          "other | Mesh | - | OutlineEffect | SphereGeometry",
+          8.3,
+          0,
+          0
+        ],
+        [
+          "map | Mesh | - | MeshDepthMaterial | BufferGeometry",
+          7.2,
+          0,
+          7.2
+        ],
+        [
+          "map | Mesh | - | MeshToonMaterial | CylinderGeometry",
+          7.2,
+          7.2,
+          0
+        ],
+        [
+          "other | Mesh | - | MeshBasicMaterial | CylinderGeometry",
+          6.2,
+          6.2,
+          0
+        ],
+        [
+          "map | Mesh | - | OutlineEffect | CylinderGeometry",
+          6.2,
+          0,
+          0
+        ],
+        [
+          "other | Mesh | - | MeshDepthMaterial | CapsuleGeometry",
+          5.2,
+          0,
+          5.2
+        ],
+        [
+          "map | Mesh | - | MeshDepthMaterial | CylinderGeometry",
+          5.2,
+          0,
+          5.2
+        ],
+        [
+          "other | Mesh | - | MeshToonMaterial | CapsuleGeometry",
+          5.2,
+          5.2,
+          0
+        ],
+        [
+          "other | Mesh | - | OutlineEffect | CapsuleGeometry",
+          5.2,
+          0,
+          0
+        ],
+        [
+          "other | Mesh | - | MeshDepthMaterial | SphereGeometry",
+          4.1,
+          0,
+          4.1
+        ],
+        [
+          "map | Mesh | - | MeshDepthMaterial | SphereGeometry",
+          4.1,
+          0,
+          4.1
+        ],
+        [
+          "map | Mesh | - | MeshBasicMaterial | BufferGeometry",
+          3.1,
+          3.1,
+          0
+        ],
+        [
+          "map | Mesh | - | MeshToonMaterial | TorusGeometry",
+          2.1,
+          2.1,
+          0
+        ],
+        [
+          "map | Points | - | PointsMaterial | BufferGeometry",
+          2.1,
+          2.1,
+          0
+        ],
+        [
+          "map | Instanced×2 | icathos:bridge | MeshDepthMaterial | BufferGeometry",
+          1,
+          0,
+          1
+        ],
+        [
+          "map | Instanced×32 | icathos:desk | MeshDepthMaterial | BoxGeometry",
+          1,
+          0,
+          1
+        ],
+        [
+          "map | Instanced×32 | icathos:desk | MeshDepthMaterial | BufferGeometry",
+          1,
+          0,
+          1
+        ],
+        [
+          "map | Instanced×1 | icathos:arch | MeshDepthMaterial | BufferGeometry",
+          1,
+          0,
+          1
+        ],
+        [
+          "map | Instanced×1 | icathos:obelisk | MeshDepthMaterial | BufferGeometry",
+          1,
+          0,
+          1
+        ],
+        [
+          "map | Instanced×1 | icathos:obelisk | MeshDepthMaterial | CylinderGeometry",
+          1,
+          0,
+          1
+        ],
+        [
+          "map | Instanced×12 | icathos:pylon | MeshDepthMaterial | BufferGeometry",
+          1,
+          0,
+          1
+        ],
+        [
+          "other | Instanced×0 | figures-bodies | MeshToonMaterial | CapsuleGeometry",
+          1,
+          1,
+          0
+        ],
+        [
+          "other | Instanced×0 | figures-heads | MeshToonMaterial | SphereGeometry",
+          1,
+          1,
+          0
+        ]
+      ],
+      "byTop": [
+        [
+          "map | <herald> map#61 Group @4,0,-23",
+          33.1,
+          9.3,
+          "Capsule Sphere Torus Buffer"
+        ],
+        [
+          "other | <your character> scene#13 Group @-1,0,16",
+          28.9,
+          9.3,
+          "Capsule Sphere Torus"
+        ],
+        [
+          "map | map#49 Group @-10,0,-15",
+          28.9,
+          5.2,
+          "Capsule Sphere Cylinder Torus Buffer"
+        ],
+        [
+          "map | <gong> map#0 Group @8,0,-9",
+          20.7,
+          3.1,
+          "Buffer Sphere Cylinder Plane"
+        ],
+        [
+          "map | map#64 Group @0,0,0",
+          9.3,
+          3.1,
+          "Buffer"
+        ],
+        [
+          "laptops | map#31 Group @-16,0,13",
+          8.3,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "laptops | map#25 Group @8,0,17",
+          8.3,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "laptops | map#24 Group @8,0,15",
+          8.3,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "laptops | map#23 Group @8,0,13",
+          8.3,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "laptops | map#22 Group @-8,0,19",
+          8.3,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "laptops | map#21 Group @-8,0,17",
+          8.3,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "laptops | map#20 Group @-8,0,15",
+          8.3,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "laptops | map#19 Group @-8,0,13",
+          8.3,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "laptops | map#15 Group @-16,0,13",
+          8.3,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "laptops | map#16 Group @-16,0,15",
+          2.1,
+          2.1,
+          "Extrude"
+        ],
+        [
+          "worker tags & bubbles | map#47 Group @-10,0,-21",
+          4.1,
+          0,
+          "Buffer"
+        ],
+        [
+          "worker tags & bubbles | map#48 Group @10,0,-21",
+          4.1,
+          0,
+          "Buffer"
+        ],
+        [
+          "worker tags & bubbles | map#15 Group @-16,0,13",
+          4.1,
+          0,
+          "Buffer"
+        ],
+        [
+          "worker tags & bubbles | map#19 Group @-8,0,13",
+          4.1,
+          0,
+          "Buffer"
+        ],
+        [
+          "worker tags & bubbles | map#16 Group @-16,0,15",
+          4.1,
+          0,
+          "Buffer"
+        ],
+        [
+          "worker tags & bubbles | map#20 Group @-8,0,15",
+          4.1,
+          0,
+          "Buffer"
+        ],
+        [
+          "worker tags & bubbles | map#21 Group @-8,0,17",
+          4.1,
+          0,
+          "Buffer"
+        ],
+        [
+          "worker tags & bubbles | map#22 Group @-8,0,19",
+          4.1,
+          0,
+          "Buffer"
+        ],
+        [
+          "other | scene#25 Group @6,0,-5",
+          3.2,
+          0,
+          "Ring Cylinder"
+        ],
+        [
+          "map | map#4 icathos:bridge @0,0,0",
+          2.1,
+          1,
+          "I:Buffer"
+        ],
+        [
+          "map | map#5 icathos:desk @0,0,0",
+          2.1,
+          1,
+          "I:Box"
+        ],
+        [
+          "map | map#6 icathos:desk @0,0,0",
+          2.1,
+          1,
+          "I:Buffer"
+        ],
+        [
+          "map | map#8 icathos:arch @0,0,0",
+          2.1,
+          1,
+          "I:Buffer"
+        ],
+        [
+          "map | map#10 icathos:obelisk @0,0,0",
+          2.1,
+          1,
+          "I:Buffer"
+        ],
+        [
+          "map | map#11 icathos:obelisk @0,0,0",
+          2.1,
+          1,
+          "I:Cylinder"
+        ]
+      ]
+    }
+  },
+  "commander": {
+    "fps": 57.8,
+    "drawCalls": 323,
+    "triangles": 224720,
+    "breakdown": {
+      "total": 333.8,
+      "per": {
+        "map": {
+          "main": 72.3,
+          "outline": 0,
+          "shadow": 24.8,
+          "total": 97.1
+        },
+        "laptops": {
+          "main": 98.2,
+          "outline": 0,
+          "shadow": 37.2,
+          "total": 135.4
+        },
+        "units": {
+          "main": 20.7,
+          "outline": 0,
+          "shadow": 20.7,
+          "total": 41.4
+        },
+        "other": {
+          "main": 20.7,
+          "outline": 0,
+          "shadow": 0,
+          "total": 20.7
+        },
+        "unit glows": {
+          "main": 1,
+          "outline": 0,
+          "shadow": 0,
+          "total": 1
+        },
+        "worker tags & bubbles": {
+          "main": 35.1,
+          "outline": 0,
+          "shadow": 0,
+          "total": 35.1
+        },
+        "other sprites": {
+          "main": 3.1,
+          "outline": 0,
+          "shadow": 0,
+          "total": 3.1
+        }
+      },
+      "top": [
+        [
+          "laptops | Mesh | - | MeshDepthMaterial | ExtrudeGeometry",
+          37.2,
+          0,
+          37.2
+        ],
+        [
+          "laptops | Mesh | - | MeshToonMaterial | BoxGeometry",
+          37.2,
+          37.2,
+          0
+        ],
+        [
+          "laptops | Mesh | - | MeshToonMaterial | ExtrudeGeometry",
+          37.2,
+          37.2,
+          0
+        ],
+        [
+          "laptops | Mesh | - | MeshToonMaterial | CircleGeometry",
+          18.6,
+          18.6,
+          0
+        ],
+        [
+          "map | Mesh | - | MeshToonMaterial | BufferGeometry",
+          13.4,
+          13.4,
+          0
+        ],
+        [
+          "map | Mesh | - | MeshBasicMaterial | PlaneGeometry",
+          12.4,
+          12.4,
+          0
+        ],
+        [
+          "other | Mesh | - | MeshBasicMaterial | RingGeometry",
+          12.4,
+          12.4,
+          0
+        ],
+        [
+          "map | Mesh | - | MeshToonMaterial | SphereGeometry",
+          8.3,
+          8.3,
+          0
+        ],
+        [
+          "map | Mesh | - | MeshDepthMaterial | BufferGeometry",
+          7.2,
+          0,
+          7.2
+        ],
+        [
+          "map | Mesh | - | MeshToonMaterial | CylinderGeometry",
+          7.2,
+          7.2,
+          0
+        ],
+        [
+          "other | Mesh | - | MeshBasicMaterial | CylinderGeometry",
+          6.2,
+          6.2,
+          0
+        ],
+        [
+          "map | Mesh | - | MeshDepthMaterial | CapsuleGeometry",
+          5.2,
+          0,
+          5.2
+        ],
+        [
+          "map | Mesh | - | MeshDepthMaterial | CylinderGeometry",
+          5.2,
+          0,
+          5.2
+        ],
+        [
+          "map | Mesh | - | MeshToonMaterial | CapsuleGeometry",
+          5.2,
+          5.2,
+          0
+        ],
+        [
+          "laptops | Mesh | - | MeshBasicMaterial | PlaneGeometry",
+          5.2,
+          5.2,
+          0
+        ],
+        [
+          "map | Sprite | - | SpriteMaterial | BufferGeometry",
+          4.1,
+          4.1,
+          0
+        ],
+        [
+          "map | Mesh | - | MeshBasicMaterial | BufferGeometry",
+          3.1,
+          3.1,
+          0
+        ],
+        [
+          "map | Instanced×2 | icathos:bridge | MeshDepthMaterial | BufferGeometry",
+          1,
+          0,
+          1
+        ],
+        [
+          "map | Instanced×32 | icathos:desk | MeshDepthMaterial | BoxGeometry",
+          1,
+          0,
+          1
+        ],
+        [
+          "map | Instanced×32 | icathos:desk | MeshDepthMaterial | BufferGeometry",
+          1,
+          0,
+          1
+        ],
+        [
+          "map | Instanced×1 | icathos:arch | MeshDepthMaterial | BufferGeometry",
+          1,
+          0,
+          1
+        ],
+        [
+          "map | Instanced×1 | icathos:obelisk | MeshDepthMaterial | BufferGeometry",
+          1,
+          0,
+          1
+        ],
+        [
+          "map | Instanced×1 | icathos:obelisk | MeshDepthMaterial | CylinderGeometry",
+          1,
+          0,
+          1
+        ],
+        [
+          "map | Instanced×12 | icathos:pylon | MeshDepthMaterial | BufferGeometry",
+          1,
+          0,
+          1
+        ],
+        [
+          "other | Instanced×2 | figures-bodies | MeshToonMaterial | CapsuleGeometry",
+          1,
+          1,
+          0
+        ],
+        [
+          "other | Instanced×2 | figures-heads | MeshToonMaterial | SphereGeometry",
+          1,
+          1,
+          0
+        ],
+        [
+          "map | Mesh | - | MeshToonMaterial | TorusGeometry",
+          1,
+          1,
+          0
+        ],
+        [
+          "map | Instanced×6 | icathos:vacancy | MeshToonMaterial | BufferGeometry",
+          1,
+          1,
+          0
+        ],
+        [
+          "map | Instanced×32 | icathos:desk | MeshToonMaterial | BoxGeometry",
+          1,
+          1,
+          0
+        ],
+        [
+          "map | Instanced×2 | icathos:bridge | MeshToonMaterial | BoxGeometry",
+          1,
+          1,
+          0
+        ],
+        [
+          "map | Instanced×3 | icathos:island | MeshToonMaterial | BoxGeometry",
+          1,
+          1,
+          0
+        ],
+        [
+          "map | Instanced×1 | icathos:obelisk | MeshToonMaterial | BufferGeometry",
+          1,
+          1,
+          0
+        ],
+        [
+          "map | Instanced×1 | icathos:arch | MeshToonMaterial | BufferGeometry",
+          1,
+          1,
+          0
+        ],
+        [
+          "map | Instanced×32 | icathos:desk | MeshToonMaterial | BufferGeometry",
+          1,
+          1,
+          0
+        ],
+        [
+          "map | Instanced×12 | icathos:pylon | MeshToonMaterial | BufferGeometry",
+          1,
+          1,
+          0
+        ],
+        [
+          "map | Instanced×3 | icathos:island | MeshToonMaterial | ConeGeometry",
+          1,
+          1,
+          0
+        ],
+        [
+          "map | Instanced×2 | icathos:bridge | MeshToonMaterial | BufferGeometry",
+          1,
+          1,
+          0
+        ],
+        [
+          "map | Instanced×1 | icathos:obelisk | MeshToonMaterial | CylinderGeometry",
+          1,
+          1,
+          0
+        ],
+        [
+          "map | Mesh | - | MeshBasicMaterial | OctahedronGeometry",
+          1,
+          1,
+          0
+        ],
+        [
+          "map | Instanced×32 | icathos:desk | MeshBasicMaterial | BoxGeometry",
+          1,
+          1,
+          0
+        ]
+      ],
+      "byTop": [
+        [
+          "map | map#49 Group @-10,0,-15",
+          16.5,
+          5.2,
+          "Capsule Sphere Cylinder Torus Buffer"
+        ],
+        [
+          "map | <gong> map#0 Group @8,0,-9",
+          12.4,
+          3.1,
+          "Buffer Sphere Cylinder Plane"
+        ],
+        [
+          "map | map#64 Group @0,0,0",
+          6.2,
+          3.1,
+          "Buffer"
+        ],
+        [
+          "laptops | map#19 Group @-8,0,13",
+          6.2,
+          2.1,
+          "Extrude Box Circle Plane"
+        ],
+        [
+          "laptops | map#20 Group @-8,0,15",
+          6.2,
+          2.1,
+          "Extrude Box Circle Plane"
+        ],
+        [
+          "laptops | map#21 Group @-8,0,17",
+          6.2,
+          2.1,
+          "Extrude Box Circle Plane"
+        ],
+        [
+          "laptops | map#23 Group @8,0,13",
+          6.2,
+          2.1,
+          "Extrude Box Circle Plane"
+        ],
+        [
+          "laptops | map#24 Group @8,0,15",
+          6.2,
+          2.1,
+          "Extrude Box Circle Plane"
+        ],
+        [
+          "laptops | map#15 Group @-16,0,13",
+          5.2,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "laptops | map#16 Group @-16,0,15",
+          5.2,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "laptops | map#17 Group @-16,0,17",
+          5.2,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "laptops | map#18 Group @-16,0,19",
+          5.2,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "laptops | map#22 Group @-8,0,19",
+          5.2,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "laptops | map#25 Group @8,0,17",
+          5.2,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "laptops | map#26 Group @8,0,19",
+          5.2,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "laptops | map#27 Group @16,0,13",
+          5.2,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "laptops | map#28 Group @16,0,15",
+          5.2,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "laptops | map#29 Group @16,0,17",
+          5.2,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "laptops | map#30 Group @16,0,19",
+          5.2,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "laptops | map#31 Group @-16,0,13",
+          5.2,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "laptops | map#32 Group @-16,0,15",
+          5.2,
+          2.1,
+          "Extrude Box Circle"
+        ],
+        [
+          "other | scene#23 Group @0,0,-14",
+          6.2,
+          0,
+          "Ring Cylinder"
+        ],
+        [
+          "other | scene#24 Group @0,0,-12",
+          6.2,
+          0,
+          "Ring Cylinder"
+        ],
+        [
+          "other | scene#25 Group @0,0,-11",
+          6.2,
+          0,
+          "Ring Cylinder"
+        ],
+        [
+          "map | map#56 Group @-10,0,-8",
+          2.1,
+          0,
+          "Plane"
+        ],
+        [
+          "map | map#57 Group @-12,0,-21",
+          2.1,
+          0,
+          "Plane"
+        ],
+        [
+          "map | map#58 Group @-12,0,-15",
+          2.1,
+          0,
+          "Plane"
+        ],
+        [
+          "map | map#59 Group @13,0,-21",
+          2.1,
+          0,
+          "Plane"
+        ],
+        [
+          "map | map#60 Group @13,0,-15",
+          2.1,
+          0,
+          "Plane"
+        ],
+        [
+          "worker tags & bubbles | map#47 Group @-10,0,-21",
+          2.1,
+          0,
+          "Buffer"
+        ]
+      ]
+    }
+  },
+  "commanderSize": 53.40576171875,
+  "identify": [
+    {
+      "at": "scene#3",
+      "who": "",
+      "drawables": 1794,
+      "pos": "0,0,0"
+    },
+    {
+      "at": "scene#22",
+      "who": "the gong",
+      "drawables": 1196,
+      "pos": "0,0,0"
+    },
+    {
+      "at": "scene#11",
+      "who": "",
+      "drawables": 146,
+      "pos": "0,0,0"
+    },
+    {
+      "at": "map#47",
+      "who": "station",
+      "drawables": 92,
+      "pos": "-10,0,-21"
+    },
+    {
+      "at": "map#48",
+      "who": "station",
+      "drawables": 92,
+      "pos": "10,0,-21"
+    },
+    {
+      "at": "map#19",
+      "who": "desk",
+      "drawables": 50,
+      "pos": "-8,0,13"
+    },
+    {
+      "at": "map#20",
+      "who": "desk",
+      "drawables": 50,
+      "pos": "-8,0,15"
+    },
+    {
+      "at": "map#21",
+      "who": "desk",
+      "drawables": 50,
+      "pos": "-8,0,17"
+    },
+    {
+      "at": "map#15",
+      "who": "desk",
+      "drawables": 49,
+      "pos": "-16,0,13"
+    },
+    {
+      "at": "map#16",
+      "who": "desk",
+      "drawables": 49,
+      "pos": "-16,0,15"
+    },
+    {
+      "at": "map#17",
+      "who": "desk",
+      "drawables": 49,
+      "pos": "-16,0,17"
+    },
+    {
+      "at": "map#18",
+      "who": "desk",
+      "drawables": 49,
+      "pos": "-16,0,19"
+    },
+    {
+      "at": "map#22",
+      "who": "desk",
+      "drawables": 49,
+      "pos": "-8,0,19"
+    },
+    {
+      "at": "map#32",
+      "who": "desk",
+      "drawables": 49,
+      "pos": "-16,0,15"
+    },
+    {
+      "at": "map#26",
+      "who": "desk",
+      "drawables": 48,
+      "pos": "8,0,19"
+    }
+  ],
+  "anatomy": {
+    "map": [
+      {
+        "what": "Group(5){interact}",
+        "n": 17,
+        "shadow": 5,
+        "at": "-10.4,0,-15"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 12,
+        "shadow": 3,
+        "at": "7.5,0,-9.5"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 10,
+        "shadow": 3,
+        "at": "-7.7,0,13"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 10,
+        "shadow": 3,
+        "at": "-7.7,0,15"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 10,
+        "shadow": 3,
+        "at": "-7.7,0,17"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 9,
+        "shadow": 3,
+        "at": "-15.7,0,13"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 9,
+        "shadow": 3,
+        "at": "-15.7,0,15"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 9,
+        "shadow": 3,
+        "at": "-15.7,0,17"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 9,
+        "shadow": 3,
+        "at": "-15.7,0,19"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 9,
+        "shadow": 3,
+        "at": "-7.7,0,19"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 9,
+        "shadow": 3,
+        "at": "-16.4,0,15"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 8,
+        "shadow": 3,
+        "at": "7.7,0,19"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 8,
+        "shadow": 3,
+        "at": "15.7,0,13"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 8,
+        "shadow": 3,
+        "at": "15.7,0,15"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 8,
+        "shadow": 3,
+        "at": "15.7,0,17"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 8,
+        "shadow": 3,
+        "at": "15.7,0,19"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 8,
+        "shadow": 3,
+        "at": "-16.4,0,13"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 7,
+        "shadow": 2,
+        "at": "7.7,0,13"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 7,
+        "shadow": 2,
+        "at": "7.7,0,15"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 6,
+        "shadow": 2,
+        "at": "7.7,0,17"
+      },
+      {
+        "what": "Group(6)",
+        "n": 6,
+        "shadow": 3,
+        "at": "0,0,0"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 4,
+        "shadow": 1,
+        "at": "-10.4,0,-21"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 4,
+        "shadow": 1,
+        "at": "10.4,0,-21"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 3,
+        "shadow": 1,
+        "at": "0,-0.1,-13.6"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 3,
+        "shadow": 1,
+        "at": "0,-0.1,-12.3"
+      },
+      {
+        "what": "Group(5){interact}",
+        "n": 3,
+        "shadow": 1,
+        "at": "0,-0.1,-11"
+      },
+      {
+        "what": "Group(2){interact}",
+        "n": 2,
+        "shadow": 0,
+        "at": "-9.6,0,-8.5"
+      },
+      {
+        "what": "Group(2){interact}",
+        "n": 2,
+        "shadow": 0,
+        "at": "-12.5,0,-21"
+      },
+      {
+        "what": "Group(2){interact}",
+        "n": 2,
+        "shadow": 0,
+        "at": "-12.5,0,-15"
+      },
+      {
+        "what": "Group(2){interact}",
+        "n": 2,
+        "shadow": 0,
+        "at": "12.5,0,-21"
+      }
+    ],
+    "other": [
+      {
+        "what": "Group(4)",
+        "n": 4,
+        "shadow": 0
+      },
+      {
+        "what": "Group(4)",
+        "n": 4,
+        "shadow": 0
+      },
+      {
+        "what": "Group(4)",
+        "n": 4,
+        "shadow": 0
+      },
+      {
+        "what": "Group(4)",
+        "n": 1,
+        "shadow": 0
+      },
+      {
+        "what": "unit-visor-glows",
+        "n": 1,
+        "shadow": 0
+      },
+      {
+        "what": "figures-bodies",
+        "n": 1,
+        "shadow": 0
+      },
+      {
+        "what": "figures-heads",
+        "n": 1,
+        "shadow": 0
+      }
+    ]
+  },
+  "errors": [],
+  "serverStopped": true
+}
