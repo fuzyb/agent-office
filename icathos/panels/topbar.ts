@@ -82,7 +82,7 @@ function usageBlock(provider: 'claude' | 'codex', name: string): UsageBlock {
       setAttrs(el, {
         'data-session': v.session.status,
         'data-weekly': v.weekly.status,
-        'data-today': v.today.known ? 'known' : 'unknown',
+        'data-today': v.today.status,
         title: `${v.session.describe}\n${v.weekly.describe}\n${v.today.describe}`,
       });
       setMeter(session, v.session);

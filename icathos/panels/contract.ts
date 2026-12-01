@@ -2,7 +2,8 @@
 //
 // The panels consume icathos/api/ and never redefine it. #21 isn't merged, so icathos/api/ doesn't
 // exist on main yet. Until it does, this file declares ONLY the fields the panels read, with the same
-// names and types as #21 (head 7f91640585863d4602e312fb9119ac0f81740dff, unapproved). It has no logic.
+// names and types as #21's corrected head 07de8e8e48307628f16c8d834ecd77b652f6370b (unapproved; its
+// delta review is in progress). It has no logic.
 // When #21 merges: delete this file and import these types from icathos/api/ (model.js, client.js,
 // protocol.js) instead. Never add a field the contract lacks; contract needs go to the Claude Chief.
 
@@ -62,6 +63,7 @@ export interface TodayShare {
   readonly usedPctOfWeekly: number | null;
   readonly dayStart: string;
   readonly timeZone: string;
+  readonly throughObservedAt: string | null;
   readonly partial: boolean;
   readonly resetCrossed: boolean;
   readonly unknownReason: string | null;
