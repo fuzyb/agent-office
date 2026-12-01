@@ -1,0 +1,171 @@
+// The top bar: the ICATHOS wordmark, the districts, the Claude and Codex usage bars, the gold
+// Approvals button with its count, and Update & restart. Built once; `update` changes text and
+// attributes in place, so keyboard focus survives every data change.
+import type { SyncStatus } from './contract.js';
+import type { DistrictView } from './derive.js';
+import { brandMark, h, isUnavailable, markUnavailable, setAttrs, setText, uid } from './dom.js';
+import { barWidth } from './format.js';
+import type { BarView, ProviderView } from './usage-view.js';
+
+export interface TopBarModel {
+  status: SyncStatus;
+  districts: DistrictView[];
+  selectedDistrict: string | null;
+  /** `null` until a snapshot arrives. */
+  usage: ProviderView[] | null;
+  /** `null` until a snapshot arrives. */
+  approvals: number | null;
+}
+
+export interface TopBarOptions {
+  onDistrict(id: string): void;
+  onApprovals(): void;
+  /** Why the Approvals button can't open anything yet; `null` once the tray exists. */
+  approvalsUnavailable: string | null;
+  /** Why Update & restart is disabled; the API has no update command (Stage 4). */
+  updateUnavailable: string;
+}
+
+export interface TopBar {
+  el: HTMLElement;
+  update(m: TopBarModel): void;
+}
+
+interface Meter {
+  el: HTMLElement;
+  fill: HTMLElement;
+}
+
+function meter(cls: string, label: string): Meter {
+  const fill = h('div', { class: 'icp-bar-fill' });
+  const el = h('div', { class: `icp-bar ${cls}`, role: 'meter', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100 }, fill);
+  return { el, fill };
+}
+
+function setMeter(m: Meter, b: BarView): void {
+  setAttrs(m.el, {
+    'data-status': b.status,
+    'data-warn': b.warn ? 'true' : null,
+    'aria-valuenow': b.fill === null ? null : Math.round(barWidth(b.fill)),
+    'aria-valuetext': b.describe,
+  });
+  m.fill.style.width = `${barWidth(b.fill)}%`;
+}
+
+interface UsageBlock {
+  el: HTMLElement;
+  update(v: ProviderView): void;
+  /** Before the first snapshot: no figures at all, not "unknown". */
+  waiting(): void;
+}
+
+function usageBlock(provider: 'claude' | 'codex', name: string): UsageBlock {
+  const sessionValue = h('span', { class: 'icp-usage-value' });
+  const weeklyValue = h('b', {});
+  const todayValue = h('b', {});
+  const session = meter('icp-bar-session', `${name} session`);
+  const weekly = meter('icp-bar-weekly', `${name} weekly`);
+  const el = h(
+    'div',
+    { class: 'icp-usage', 'data-provider': provider, role: 'group', 'aria-label': `${name} usage, display only`, tabindex: 0 },
+    h('div', { class: 'icp-usage-row' }, h('span', { class: 'icp-usage-name' }, `${name} · session`), sessionValue),
+    session.el,
+    h('div', { class: 'icp-usage-row icp-usage-sub' }, h('span', {}, 'weekly ', weeklyValue), h('span', { class: 'icp-today' }, 'today ', todayValue)),
+    weekly.el,
+  );
+  return {
+    el,
+    update(v) {
+      setText(sessionValue, v.session.note ? `${v.session.value} · ${v.session.note}` : v.session.value);
+      setText(weeklyValue, v.weekly.note && v.weekly.status !== 'fresh' ? `${v.weekly.value} · ${v.weekly.note}` : v.weekly.value);
+      setText(todayValue, v.today.value);
+      setAttrs(el, {
+        'data-session': v.session.status,
+        'data-weekly': v.weekly.status,
+        'data-today': v.today.known ? 'known' : 'unknown',
+        title: `${v.session.describe}\n${v.weekly.describe}\n${v.today.describe}`,
+      });
+      setMeter(session, v.session);
+      setMeter(weekly, v.weekly);
+    },
+    waiting() {
+      for (const t of [sessionValue, weeklyValue, todayValue]) setText(t, '…');
+      setAttrs(el, { 'data-session': 'waiting', 'data-weekly': 'waiting', 'data-today': null, title: `${name} usage: waiting for the first snapshot.` });
+      const w: BarView = { status: 'unknown', fill: null, value: '…', note: null, warn: false, describe: 'waiting for data' };
+      setMeter(session, w);
+      setMeter(weekly, w);
+    },
+  };
+}
+
+export function createTopBar(opts: TopBarOptions): TopBar {
+  const nav = h('nav', { class: 'icp-districts', 'aria-label': 'Districts' });
+  const usage = { claude: usageBlock('claude', 'Claude'), codex: usageBlock('codex', 'Codex') };
+
+  const count = h('span', { class: 'icp-count' });
+  const approvalsNote = h('span', { class: 'icp-sr', id: uid('icp-approvals-why') });
+  const approvals = h('button', { type: 'button', class: 'icp-approvals' }, 'Approvals ', count);
+  markUnavailable(approvals, opts.approvalsUnavailable, approvalsNote);
+  approvals.addEventListener('click', () => {
+    if (!isUnavailable(approvals)) opts.onApprovals();
+  });
+
+  const updateNote = h('span', { class: 'icp-sr', id: uid('icp-update-why') });
+  const update = h('button', { type: 'button', class: 'icp-update' }, 'Update & restart');
+  markUnavailable(update, opts.updateUnavailable, updateNote);
+
+  const conn = h('span', { class: 'icp-conn', role: 'status' });
+
+  const el = h(
+    'header',
+    { class: 'icp-topbar icp-interactive' },
+    h('div', { class: 'icp-brand' }, brandMark(), h('span', { class: 'icp-wordmark' }, 'ICATHOS')),
+    nav,
+    h('div', { class: 'icp-spacer' }),
+    conn,
+    h('div', { class: 'icp-usage-group' }, usage.claude.el, usage.codex.el),
+    approvals,
+    approvalsNote,
+    update,
+    updateNote,
+  );
+
+  let navKey = '';
+  const navButtons = new Map<string, HTMLButtonElement>();
+
+  return {
+    el,
+    update(m) {
+      setText(conn, m.status === 'connecting' ? 'Connecting…' : m.status === 'resyncing' ? 'Resyncing…' : '');
+      setAttrs(el, { 'data-status': m.status });
+
+      const key = m.districts.map((d) => `${d.id}:${d.name}:${d.paused}`).join('|');
+      if (key !== navKey) {
+        navKey = key;
+        const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.district : undefined;
+        navButtons.clear();
+        nav.replaceChildren(
+          ...m.districts.map((d) => {
+            const b = h('button', { type: 'button', class: 'icp-district', 'data-district': d.id, 'data-paused': d.paused ? 'true' : null }, d.paused ? `${d.name} · paused` : d.name);
+            b.addEventListener('click', () => opts.onDistrict(d.id));
+            navButtons.set(d.id, b);
+            return b;
+          }),
+        );
+        if (focused) navButtons.get(focused)?.focus();
+      }
+      for (const [id, b] of navButtons) setAttrs(b, { 'aria-pressed': id === m.selectedDistrict ? 'true' : 'false' });
+
+      if (m.usage) for (const v of m.usage) usage[v.provider].update(v);
+      else for (const b of Object.values(usage)) b.waiting();
+
+      if (m.approvals === null) {
+        setText(count, '…');
+        setAttrs(approvals, { 'aria-label': 'Approvals: waiting for data', 'data-count': null });
+      } else {
+        setText(count, String(m.approvals));
+        setAttrs(approvals, { 'aria-label': `Approvals: ${m.approvals} waiting for you`, 'data-count': m.approvals });
+      }
+    },
+  };
+}
