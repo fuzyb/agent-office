@@ -19,7 +19,7 @@ import { interactionAvailable, type DeskKey } from '../../interaction';
 import { isTyping } from '../../player';
 import { store } from '../../state';
 import { modalOpen } from '../../ui/dom';
-import { CommanderRig, DISTANCE, SIZE } from './rig';
+import { CommanderRig, DISTANCE, SIZE, panInput } from './rig';
 import { SelectionRing, focusOf, pick, type Selection } from './select';
 
 /** How high above your floor the view is cut away (meters), how far [ and ] move it, and its bounds; past the top, nothing's cut. */
@@ -377,22 +377,16 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
       selection = null;
       ctx.hint.invalidate();
     }
-    let right = 0;
-    let up = 0;
-    for (const code of held) {
-      const [r, u] = PAN_KEYS[code];
-      right += r;
-      up += u;
-    }
-    if (mouse && !drag && document.hasFocus()) {
-      const w = canvas.clientWidth;
-      const h = canvas.clientHeight;
-      if (mouse.x < EDGE) right -= 1;
-      else if (mouse.x > w - EDGE) right += 1;
-      if (mouse.y < EDGE) up += 1;
-      else if (mouse.y > h - EDGE) up -= 1;
-    }
-    rig.pan(Math.sign(right), Math.sign(up), dt);
+    // Held still while every floor is shown over it (see panInput): the floors panel is against the edge.
+    const go = panInput(
+      [...held].map((code) => PAN_KEYS[code]),
+      mouse,
+      canvas.clientWidth,
+      canvas.clientHeight,
+      EDGE,
+      { paused: parts.archipelago.active(), dragging: !!drag, focused: document.hasFocus() },
+    );
+    rig.pan(go.right, go.up, dt);
     rig.update(dt, snapping());
     const p = rig.pose(aspect());
     camera.left = -p.halfWidth;
@@ -416,6 +410,14 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
   let fogWas: { near: number; far: number } | null = null;
   let clipWas: THREE.Plane[] = [];
   let outlineWas = true;
+  /**
+   * The sun's shadows only round where you're looking (meters each way from the focus): what casts one
+   * further off isn't drawn in the shadow pass at all, and the shadows near are sharper for it (the same
+   * shadow map over less ground). Put back after the frame, for walking about.
+   */
+  const SHADOW_REACH = 16;
+  const sunWas = { l: 0, r: 0, t: 0, b: 0, pos: new THREE.Vector3(), target: new THREE.Vector3() };
+  const shift = new THREE.Vector3();
   ctx.view.add({
     camera: () => (on ? camera : null),
     // The screens near what you're looking at (or have selected) repaint often, not the ones near where you stand.
@@ -435,6 +437,19 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
           fog.near = DISTANCE * 4;
           fog.far = DISTANCE * 5;
         }
+        // The sun and its target moved together onto the focus (the light keeps its direction), its shadow camera drawn in close.
+        const { sun } = parts.stage;
+        const cam = sun.shadow.camera;
+        Object.assign(sunWas, { l: cam.left, r: cam.right, t: cam.top, b: cam.bottom });
+        sunWas.pos.copy(sun.position);
+        sunWas.target.copy(sun.target.position);
+        shift.subVectors(focus, sun.target.position);
+        sun.position.add(shift);
+        sun.target.position.copy(focus);
+        sun.updateMatrixWorld();
+        sun.target.updateMatrixWorld();
+        Object.assign(cam, { left: -SHADOW_REACH, right: SHADOW_REACH, top: SHADOW_REACH, bottom: -SHADOW_REACH });
+        cam.updateProjectionMatrix();
         return true;
       },
       end() {
@@ -443,6 +458,14 @@ export function installCommander(ctx: Ctx, parts: CommanderParts) {
         const fog = ctx.scene.fog;
         if (fogWas && fog instanceof THREE.Fog) Object.assign(fog, fogWas);
         fogWas = null;
+        const { sun } = parts.stage;
+        const cam = sun.shadow.camera;
+        Object.assign(cam, { left: sunWas.l, right: sunWas.r, top: sunWas.t, bottom: sunWas.b });
+        cam.updateProjectionMatrix();
+        sun.position.copy(sunWas.pos);
+        sun.target.position.copy(sunWas.target);
+        sun.updateMatrixWorld();
+        sun.target.updateMatrixWorld();
       },
     },
   });

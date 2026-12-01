@@ -13,6 +13,8 @@ import type { FloorInfo } from '../../../shared/protocol';
 /** How far apart neighbouring islands are, at the least (meters), and how big one is with nobody on it. */
 export const SPACING = 26;
 export const BASE_RADIUS = 6;
+/** The most islands there are (the instanced meshes are made this big): floors past it aren't shown as islands. */
+export const MAX_ISLANDS = 64;
 /** How much bigger an island grows for each worker it has, and the most it grows. */
 const PER_WORKER = 0.55;
 const MAX_RADIUS = 13;
@@ -54,9 +56,12 @@ export function radiusFor(workers: number): number {
   return Math.min(MAX_RADIUS, BASE_RADIUS + Math.sqrt(Math.max(0, workers)) * PER_WORKER * 2);
 }
 
-/** Every floor's island, in the order the floors come (the building's order). */
-export function layOut(floors: readonly FloorInfo[]): Island[] {
-  return floors.map((floor, i) => {
+/**
+ * Every floor's island, in the order the floors come (the building's order), the first `max` of them:
+ * what the scene draws, and what the labels are put over (so the two never disagree on how many).
+ */
+export function layOut(floors: readonly FloorInfo[], max = MAX_ISLANDS): Island[] {
+  return floors.slice(0, max).map((floor, i) => {
     // The sunflower: the i-th seed at radius ∝ √i, turned by the golden angle each time.
     const r = SPACING * Math.sqrt(i) * 1.15;
     const a = i * GOLDEN;
@@ -132,4 +137,17 @@ export function figures(f: Pick<FloorInfo, 'workers' | 'busy' | 'waiting'>, max 
   const busy = Math.min(f.busy, f.workers - waiting);
   for (let i = 0; i < f.workers && out.length < max; i++) out.push(i < waiting ? 'needs-you' : i < waiting + busy ? 'working' : 'idle');
   return out;
+}
+
+/** A box on the screen (pixels). */
+export interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** Whether a label's box is clear of every one of `over` (the floors panel, the hint bar): one under them is hidden, its floor still in the panel. */
+export function clearOf(label: Box, over: readonly Box[]): boolean {
+  return over.every((b) => label.right <= b.left || label.left >= b.right || label.bottom <= b.top || label.top >= b.bottom);
 }
