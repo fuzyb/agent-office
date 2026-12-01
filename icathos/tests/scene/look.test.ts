@@ -1,55 +1,14 @@
-// Baked shading reproduces the mockup's stone; stations look the way their state says; reduced motion and the clock.
+// The world on the Art desk's kit: stations show the feed's three Stage 2 states and nothing else; role marks;
+// reduced motion and the clock.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import * as THREE from 'three';
+import { STATIONS } from '../../scene/layout.js';
 import { createClock, motionPreference } from '../../scene/motion.js';
 import { STATE_COLOR, shownState } from '../../scene/palette.js';
-import { stationLook } from '../../scene/world/station-look.js';
-import { hexToRgb, seeded, shadeHex } from '../../scene/world/shade.js';
-
-const close = (a: string, b: string, tol = 2 / 255) => {
-  const [x, y] = [hexToRgb(a), hexToRgb(b)];
-  return x.every((v, k) => Math.abs(v - y[k]) <= tol);
-};
-
-test("the fixed light gives the mockup's stone faces from its top colour", () => {
-  assert.ok(close(shadeHex('#5c5f72', 0, 1, 0), '#5c5f72'), 'top');
-  assert.ok(close(shadeHex('#5c5f72', 0, 0, 1), '#4b4d5e'), '+j (left) face');
-  assert.ok(close(shadeHex('#5c5f72', 1, 0, 0), '#3a3b4a', 3 / 255), '+i (right) face');
-});
-
-test('the seeded generator is deterministic', () => {
-  const a = seeded(7);
-  const b = seeded(7);
-  for (let n = 0; n < 5; n++) assert.equal(a(), b());
-});
-
-test('an idle station is dim, with no screen and no glow', () => {
-  const l = stationLook(null, 3, false);
-  assert.equal(l.screen, 0);
-  assert.equal(l.glow, 0);
-  assert.notEqual(l.top, STATE_COLOR.working);
-});
-
-test('a station glows cyan while its unit works, steadily', () => {
-  const a = stationLook('working', 0, false);
-  const b = stationLook('working', 0.4, false);
-  assert.equal(a.top, STATE_COLOR.working);
-  assert.ok(a.glow > 0 && a.screen > 0);
-  assert.deepEqual(a, b);
-});
-
-test('it pulses gold on needs-you, and holds a steady, brighter gold with reduced motion', () => {
-  const t = [0, 0.2, 0.45, 0.7].map((s) => stationLook('needs-you', s, false).glow);
-  assert.ok(Math.max(...t) - Math.min(...t) > 0.3, 'the glow pulses');
-  assert.equal(stationLook('needs-you', 0, false).top, STATE_COLOR['needs-you']);
-  const r = [0, 0.2, 0.45].map((s) => stationLook('needs-you', s, true));
-  assert.ok(r.every((l) => l.glow === r[0].glow && !l.pulsing));
-  assert.ok(r[0].glow >= 0.7);
-});
-
-test('it turns green when done', () => {
-  assert.equal(stationLook('done', 0, false).top, STATE_COLOR.done);
-});
+import { buildCitadel } from '../../scene/world/citadel.js';
+import { createStation } from '../../scene/world/stations.js';
+import { roleMark } from '../../scene/world/units.js';
 
 test('Stage 2 shows three states only: there is no paused colour, and any other state shows none', () => {
   assert.deepEqual(Object.keys(STATE_COLOR).sort(), ['done', 'needs-you', 'working']);
@@ -57,8 +16,44 @@ test('Stage 2 shows three states only: there is no paused colour, and any other 
   assert.equal(shownState('paused'), null);
   assert.equal(shownState('unknown'), null);
   assert.equal(shownState(undefined), null);
-  // a station whose unit has no shown state is simply idle
-  assert.deepEqual(stationLook(shownState('paused'), 0, false), stationLook(null, 0, false));
+});
+
+test("a station takes the feed's state, and idle for anything else; its conduit bead runs only while working", () => {
+  const s = createStation(STATIONS[0], [5.75, 5.75]);
+  const bead = () => s.object.children.find((c) => c.visible && c.name.startsWith('conduit-pulse'));
+  s.setState('working');
+  assert.equal(s.state, 'working');
+  s.update(1.2, false);
+  assert.ok(bead(), 'the bead runs while working');
+  s.update(1.2, true);
+  assert.equal(bead(), undefined, 'and not with reduced motion');
+  s.setState(shownState('paused')); // a reported paused shows as idle
+  assert.equal(s.state, null);
+  s.update(1.2, false);
+  assert.equal(bead(), undefined);
+});
+
+test("the citadel is built from the kit: its lights, the six workstations and the obelisk, at the mockup's positions", () => {
+  const c = buildCitadel();
+  const names = new Set<string>();
+  c.group.traverse((o) => names.add(o.name));
+  assert.ok(names.has('icathos-iso-lights'), "the kit's calibrated light");
+  assert.ok(names.has('obelisk'));
+  assert.equal(c.stations.length, 6);
+  const obelisk = c.group.children.find((o) => o.name === 'obelisk')!;
+  assert.deepEqual(obelisk.position.toArray(), [5.75, 0, 5.75]);
+  let lights = 0;
+  c.group.traverse((o) => {
+    if (o instanceof THREE.Light) lights++;
+  });
+  assert.equal(lights, 2, 'one ambient and one directional light, nothing else');
+});
+
+test('role marks: the kit has four; any other role wears the nearest (builder)', () => {
+  assert.equal(roleMark('chief'), 'chief');
+  assert.equal(roleMark('Reviewer'), 'reviewer');
+  assert.equal(roleMark('designer'), 'designer');
+  assert.equal(roleMark('developer'), 'builder');
 });
 
 test('reduced motion follows the system setting unless the URL forces it', () => {
