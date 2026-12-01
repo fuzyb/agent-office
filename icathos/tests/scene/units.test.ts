@@ -36,8 +36,10 @@ function run(reduced: boolean) {
   const feed = createFixtureFeed();
   let opening = true;
   let now = 0;
-  store.subscribe((s) => layer.sync(s.snapshot!, now, opening));
-  store.applySnapshot(feed.snapshot());
+  store.subscribe((s, c) => {
+    if (s.snapshot && c.kind !== 'status') layer.sync(s.snapshot, now, opening);
+  });
+  store.receiveSnapshot(store.connect(), feed.snapshot());
   opening = false;
   const until = (ms: number) => {
     for (; now * 1000 < ms; now += 0.05) {

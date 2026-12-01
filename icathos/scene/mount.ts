@@ -116,7 +116,8 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
     // a selected unit that has left (or is walking out) is no longer selected
     if (selection.current && !units.canSelect(selection.current)) selection.set(null, 'left');
   });
-  store.applySnapshot(fixture.snapshot());
+  // connect: ask for a snapshot, and the fixture "server" answers that request
+  store.receiveSnapshot(store.connect(), fixture.snapshot());
 
   // Clicking a unit on the map selects it.
   const raycaster = new THREE.Raycaster();
@@ -132,12 +133,14 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
   let resyncAt: number | null = null;
   stage.onFrame((seconds, reduced) => {
     for (const e of fixture.due(seconds * 1000)) store.applyEvent(e);
-    // after a gap, ask the fixture "server" for its current snapshot (a real transport sends a hello)
-    if (store.state.status === 'resyncing') {
+    // after a gap the store has asked for a snapshot (a real transport sends that hello); the fixture "server"
+    // answers it a moment later, echoing the request's id, which is the only thing that ends the resync
+    const pending = store.state.status === 'resyncing' ? store.state.pending : null;
+    if (pending) {
       if (resyncAt === null) resyncAt = seconds + 0.8;
       else if (seconds >= resyncAt) {
         resyncAt = null;
-        store.applySnapshot(fixture.current());
+        store.receiveSnapshot(pending, fixture.current());
       }
     } else resyncAt = null;
     units.update(seconds, reduced);

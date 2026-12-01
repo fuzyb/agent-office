@@ -11,7 +11,7 @@ const state = (workerId: string, s: 'working' | 'needs-you' | 'done' | 'paused')
 
 test('a snapshot, then events with seq exactly +1, change exactly what they say', () => {
   const s = createFeedStore();
-  s.applySnapshot(fixtureSnapshot());
+  s.receiveSnapshot(s.connect(), fixtureSnapshot());
   assert.equal(s.worker('fx3-reviewer')?.state, 'working');
   assert.equal(s.applyEvent(env(1, state('fx3-reviewer', 'needs-you'))), true);
   assert.equal(s.worker('fx3-reviewer')?.state, 'needs-you');
@@ -22,7 +22,7 @@ test('a snapshot, then events with seq exactly +1, change exactly what they say'
 
 test('old and duplicate events are ignored', () => {
   const s = createFeedStore();
-  s.applySnapshot(fixtureSnapshot());
+  s.receiveSnapshot(s.connect(), fixtureSnapshot());
   s.applyEvent(env(1, state('fx3-reviewer', 'done')));
   assert.equal(s.applyEvent(env(1, state('fx3-reviewer', 'working'))), false);
   assert.equal(s.worker('fx3-reviewer')?.state, 'done');
@@ -32,21 +32,24 @@ test('old and duplicate events are ignored', () => {
 test('a gap, or another epoch, starts a resync; nothing applies until a fresh snapshot', () => {
   for (const bad of [env(3, state('fx3-reviewer', 'done')), env(1, state('fx3-reviewer', 'done'), 'other-epoch')]) {
     const s = createFeedStore();
-    s.applySnapshot(fixtureSnapshot());
+    s.receiveSnapshot(s.connect(), fixtureSnapshot());
     assert.equal(s.applyEvent(bad), false);
     assert.equal(s.state.status, 'resyncing');
     assert.equal(s.applyEvent(env(1, state('fx3-reviewer', 'done'))), false, 'not even an in-order-looking push ends a resync');
     assert.equal(s.state.status, 'resyncing');
     assert.equal(s.worker('fx3-reviewer')?.state, 'working');
-    s.applySnapshot({ ...fixtureSnapshot(), seq: 10 });
-    assert.equal(s.state.status, 'live', 'only a fresh snapshot ends it');
+    assert.equal(s.receiveSnapshot('r-old', { ...fixtureSnapshot(), seq: 10 }), false, "a snapshot that doesn't answer the resync is ignored");
+    assert.equal(s.state.status, 'resyncing');
+    assert.ok(s.state.pending, 'the resync has its own request id');
+    assert.equal(s.receiveSnapshot(s.state.pending!, { ...fixtureSnapshot(), seq: 10 }), true);
+    assert.equal(s.state.status, 'live', "only the resync's own answer ends it");
     assert.equal(s.applyEvent(env(11, state('fx3-reviewer', 'done'))), true);
   }
 });
 
 test('workers join (kept sorted by id, as the contract does) and leave', () => {
   const s = createFeedStore();
-  s.applySnapshot(fixtureSnapshot());
+  s.receiveSnapshot(s.connect(), fixtureSnapshot());
   const hired = FIXTURE_TIMELINE.find((t) => t.event.type === 'worker.hired')!.event;
   s.applyEvent(env(1, hired));
   assert.ok(s.worker('fx6-builder'));
@@ -58,8 +61,8 @@ test('workers join (kept sorted by id, as the contract does) and leave', () => {
 
 test('snapshots are read-only: deep-frozen, and every event makes a new one', () => {
   const s = createFeedStore();
-  const input = fixtureSnapshot();
-  s.applySnapshot(input);
+  const input = structuredClone(fixtureSnapshot()); // the fixture itself is frozen: copy before changing anything
+  s.receiveSnapshot(s.connect(), input);
   (input.workers[0] as { state: string }).state = 'paused';
   assert.equal(s.worker(input.workers[0].id)?.state, 'working', 'the store keeps its own copy');
   const before = s.state.snapshot!;
@@ -78,11 +81,11 @@ test('status: connecting before the first snapshot, live after it, resyncing aft
   s.subscribe((st) => seen.push(st.status));
   assert.equal(s.state.status, 'connecting');
   assert.equal(s.applyEvent(env(1, state('fx3-reviewer', 'done'))), false, 'nothing applies before a snapshot');
-  s.applySnapshot(fixtureSnapshot());
+  s.receiveSnapshot(s.connect(), fixtureSnapshot());
   s.applyEvent(env(1, state('fx3-reviewer', 'done')));
   s.applyEvent(env(9, state('fx3-reviewer', 'working')));
   s.applyEvent(env(1, state('fx3-reviewer', 'working'))); // a duplicate while resyncing: ignored, still resyncing
-  assert.deepEqual(seen, ['live', 'live', 'resyncing']);
+  assert.deepEqual(seen, ['connecting', 'live', 'live', 'resyncing']);
 });
 
 test("the fixture is labelled as fixture data, in the contract's words", () => {
@@ -101,7 +104,28 @@ test('the fixture hands out its timeline once, in order, and answers a resync wi
   assert.deepEqual(rest.map((e) => e.seq), rest.map((_, n) => 2 + n));
   assert.equal(f.due(120_000).length, 0);
   const s = createFeedStore();
-  s.applySnapshot(f.snapshot());
+  s.receiveSnapshot(s.connect(), f.snapshot());
   for (const e of [...first, ...rest]) assert.equal(s.applyEvent(e), true, `${e.seq} ${e.event.type}`);
   assert.deepEqual(f.current(), s.state.snapshot, "the fixture's current snapshot is what the events built");
+});
+
+test('every snapshot request has an id, and only the snapshot answering it is applied', () => {
+  const s = createFeedStore();
+  const first = s.connect();
+  assert.equal(s.state.status, 'connecting');
+  const second = s.connect(); // a reconnect supersedes the first request
+  assert.notEqual(first, second);
+  assert.equal(s.receiveSnapshot(first, fixtureSnapshot()), false, 'an answer to an older request is ignored');
+  assert.equal(s.state.snapshot, null);
+  assert.equal(s.receiveSnapshot(second, fixtureSnapshot()), true);
+  assert.equal(s.state.status, 'live');
+  assert.equal(s.state.pending, null);
+  assert.equal(s.receiveSnapshot(second, fixtureSnapshot()), false, 'a repeated answer while live is ignored');
+});
+
+test("the fixture data is frozen, like the contract's", () => {
+  const snap = fixtureSnapshot();
+  assert.ok(Object.isFrozen(snap) && Object.isFrozen(snap.workers[0]) && Object.isFrozen(snap.origin));
+  assert.ok(Object.isFrozen(FIXTURE_TIMELINE) && Object.isFrozen(FIXTURE_TIMELINE[0].event));
+  assert.ok(createFixtureFeed().due(1000).every((e) => Object.isFrozen(e)));
 });

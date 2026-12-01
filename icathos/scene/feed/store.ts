@@ -5,8 +5,10 @@
 // - Read-only: every snapshot it holds is deep-frozen, and each event makes a new one (copy, fold, freeze).
 // - Order: a snapshot, then events of the same epoch with seq exactly +1. An old or duplicate event is ignored.
 // - Status: `connecting` until the first snapshot, `live` while events follow on, `resyncing` after a gap or a
-//   foreign epoch. While resyncing nothing applies, not even a duplicate or an in-order-looking push: only the
-//   next snapshot (the resync's answer) makes it live again. The map shows anything but live as NOT live.
+//   foreign epoch. Every request for a snapshot (connect, or a resync after a gap) has an id, as the contract's
+//   `hello` does; ONLY the snapshot answering that id ends it. While connecting or resyncing nothing applies, not
+//   even a duplicate, an in-order-looking push, or a snapshot answering an older request. The map shows anything
+//   but live as NOT live.
 import type { EventEnvelope, Snapshot, Worker } from './api-temporary.js';
 
 export type FeedStatus = 'connecting' | 'live' | 'resyncing';
@@ -15,13 +17,18 @@ export interface FeedState {
   /** Deep-frozen; null until the first snapshot. */
   readonly snapshot: Snapshot | null;
   readonly status: FeedStatus;
+  /** The id of the snapshot request waiting for its answer; null when live. */
+  readonly pending: string | null;
 }
 
 export type Change = { kind: 'snapshot' } | { kind: 'event'; envelope: EventEnvelope } | { kind: 'status' };
 
 export interface FeedStore {
   readonly state: FeedState;
-  applySnapshot(s: Snapshot): void;
+  /** Ask for a snapshot (on connect or reconnect): returns the request id its answer must carry. */
+  connect(): string;
+  /** A snapshot answering request `replyTo`. Returns false (and changes nothing) unless it answers the pending one. */
+  receiveSnapshot(replyTo: string, s: Snapshot): boolean;
   /** Apply one event. Returns false if it was ignored (old, duplicate, not live, or a gap, which starts a resync). */
   applyEvent(e: EventEnvelope): boolean;
   subscribe(fn: (state: FeedState, change: Change) => void): () => void;
@@ -66,7 +73,13 @@ export function fold(s: Snapshot, e: EventEnvelope): Snapshot {
 }
 
 export function createFeedStore(): FeedStore {
-  let state: FeedState = { snapshot: null, status: 'connecting' };
+  let state: FeedState = { snapshot: null, status: 'connecting', pending: null };
+  let nextId = 1;
+  const request = (status: FeedStatus) => {
+    const id = `r${nextId++}`;
+    set({ snapshot: state.snapshot, status, pending: id }, { kind: 'status' });
+    return id;
+  };
   const listeners = new Set<(s: FeedState, c: Change) => void>();
   const set = (next: FeedState, c: Change) => {
     state = deepFreeze({ ...next });
@@ -77,19 +90,24 @@ export function createFeedStore(): FeedStore {
     get state() {
       return state;
     },
-    applySnapshot(s) {
+    connect() {
+      return request(state.snapshot ? 'resyncing' : 'connecting');
+    },
+    receiveSnapshot(replyTo, s) {
+      if (replyTo !== state.pending) return false; // not the answer we are waiting for
       if (s.apiVersion !== 1) throw new Error(`icathos: API version ${s.apiVersion} is not 1`);
-      set({ snapshot: deepFreeze(structuredClone(s)), status: 'live' }, { kind: 'snapshot' });
+      set({ snapshot: deepFreeze(structuredClone(s)), status: 'live', pending: null }, { kind: 'snapshot' });
+      return true;
     },
     applyEvent(e) {
       const snap = state.snapshot;
       if (!snap || state.status !== 'live') return false;
       if (e.epoch === snap.epoch && e.seq <= snap.seq) return false;
       if (e.epoch !== snap.epoch || e.seq !== snap.seq + 1) {
-        set({ snapshot: snap, status: 'resyncing' }, { kind: 'status' });
+        request('resyncing');
         return false;
       }
-      set({ snapshot: fold(snap, e), status: 'live' }, { kind: 'event', envelope: e });
+      set({ snapshot: fold(snap, e), status: 'live', pending: null }, { kind: 'event', envelope: e });
       return true;
     },
     subscribe(fn) {
