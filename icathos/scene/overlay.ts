@@ -1,7 +1,7 @@
 // HTML over the map: each unit's name under it (a button, so units can be chosen by keyboard too) and the
 // selected unit's last message in a bubble over its head, as in the mockup. Crisp text, zero draw calls.
 import * as THREE from 'three';
-import type { Snapshot } from './feed/api-temporary.js';
+import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
 import { heightToWorld } from './iso.js';
 import { STATE_LABEL, shownState } from './palette.js';
 

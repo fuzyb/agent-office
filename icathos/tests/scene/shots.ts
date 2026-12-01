@@ -30,19 +30,19 @@ export interface Shot {
 
 export const SHOTS: Shot[] = [
   // Builder 2 at its desk and selected; Codex Chief needs you; Designer done; R1 reported paused (no state shown)
-  { name: 'map-1920x1080', width: 1920, height: 1080, at: 6000, select: 'fx6-builder' },
-  { name: 'map-1440x900', width: 1440, height: 900, at: 6000, select: 'fx6-builder' },
-  { name: 'map-1366x768', width: 1366, height: 768, at: 6000, select: 'fx6-builder' },
+  { name: 'map-1920x1080', width: 1920, height: 1080, at: 6000, select: 'fx-builder' },
+  { name: 'map-1440x900', width: 1440, height: 900, at: 6000, select: 'fx-builder' },
+  { name: 'map-1366x768', width: 1366, height: 768, at: 6000, select: 'fx-builder' },
   // Builder 2 walking in from the gate to its desk
   { name: 'walking-1366x768', width: 1366, height: 768, at: 2600 },
   // later: Reviewer H needs you, Codex Chief back at work, the Designer gone, Reviewer K walking in
-  { name: 'later-1366x768', width: 1366, height: 768, at: 22_500, select: 'fx3-reviewer' },
+  { name: 'later-1366x768', width: 1366, height: 768, at: 22_500, select: 'fx-reviewer' },
   // reduced motion at the same moment: everyone already where they are going, no pulse
-  { name: 'later-1366x768-reduced-motion', width: 1366, height: 768, at: 22_500, select: 'fx3-reviewer', query: 'motion=reduced' },
+  { name: 'later-1366x768-reduced-motion', width: 1366, height: 768, at: 22_500, select: 'fx-reviewer', query: 'motion=reduced' },
   // a gap in the feed (seq 3 seen while at 1): the map is not live through the late reply (the fixture is only at seq 1
   // when it first answers) and comes back once a fresh snapshot covers seq 3 (the fixture reaches it at 8 s)
-  { name: 'resyncing-1366x768', width: 1366, height: 768, gapAt: 6000, at: 6300, select: 'fx6-builder' },
-  { name: 'resynced-1366x768', width: 1366, height: 768, gapAt: 6000, at: 9500, select: 'fx6-builder' },
+  { name: 'resyncing-1366x768', width: 1366, height: 768, gapAt: 6000, at: 6300, select: 'fx-builder' },
+  { name: 'resynced-1366x768', width: 1366, height: 768, gapAt: 6000, at: 9500, select: 'fx-builder' },
 ];
 
 const CHROME = process.env.ICATHOS_CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -63,7 +63,7 @@ export async function takeShots(out: string, port: number, shots: Shot[]): Promi
       await page.waitForFunction(() => window.__icathos?.ready === true, null, { timeout: 60_000 });
       if (s.gapAt !== undefined) {
         await page.evaluate((ms) => window.__icathos!.advance(ms), s.gapAt);
-        await page.evaluate(() => window.__icathos!.inject({ epoch: 'scene-fixture-1', seq: 3, at: '2026-12-01T19:00:06.000Z', event: { type: 'worker.message', workerId: 'fx1-chief', text: 'seen early' } }));
+        await page.evaluate(() => window.__icathos!.injectGap());
         await page.evaluate((ms) => window.__icathos!.advance(ms), s.at - s.gapAt);
       } else await page.evaluate((ms) => window.__icathos!.advance(ms), s.at);
       if (s.select) await page.evaluate((id) => window.__icathos!.select(id), s.select);

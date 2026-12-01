@@ -19,9 +19,7 @@ obelisk and conduits, and its palette. A fixed orthographic camera reproduces th
 | `camera.ts`, `stage.ts` | The fixed camera; the renderer and the frame loop. |
 | `world/citadel.ts` | The island, its rock, the ruins, the obelisk. |
 | `world/stations.ts`, `world/station-look.ts` | A workstation and its conduit, and how they look in each state (pure). |
-| `feed/api-temporary.ts` | **TEMPORARY until #21 merges:** a minimal, logic-free copy of only the Backend contract types the scene reads (from #21 head `07de8e8`). Then it's deleted and the scene imports `icathos/api/`. |
-| `feed/store.ts` | **TEMPORARY** stand-in for the contract's `ClientStore`: a snapshot, then same-epoch events in strict order; frozen state; `connecting`, `live` or `resyncing` (pure). |
-| `feed/fixture.ts` | Deterministic fixture data in the contract's shapes, labelled on screen with its `origin.label`. |
+| `feed/source.ts` | The map's feed: the contract's `ClientStore` (`icathos/api`) over its fixture backend (`icathos/server/fixtures.ts`), snapshot-only recovery, and a fixture timeline that drives the backend's own drivers and commands. |
 | `seats.ts` | Which desk each worker stands at: **scene-local placement**, not assigned by the runtime (the contract has no desk for a worker). Pure. |
 | `paths.ts`, `walk.ts` | A* routes round the ruins; where each unit is over time: walking in from the gate, across, or out (pure). |
 | `world/unit-mesh.ts`, `world/units.ts` | The hooded units, kept in step with the feed; each station shows its unit's state once the unit is there. |
@@ -69,7 +67,7 @@ Unit ids are the feed's worker ids.
 ## Rules
 
 - **Snapshots, events and fixture data are read-only.** The fixture is frozen, the store hands out deep-frozen snapshots and makes a new one per event; scene code copies before it changes anything (the units-layer tests run against frozen data). The Backend contract (#21) makes the same promise.
-- **Not live is shown as not live.** While the feed is connecting or resyncing after a gap, the map is greyed and says so ("Resyncing with the feed: the map is not live"). Each snapshot request has an id, like the contract's `hello`, and only the snapshot answering that id makes the map live again. A duplicate, an in-order-looking push, or an answer to an older request does not. The store also tracks the highest `seq` it has seen (applied or not), and the map is never shown live while any observed gap is uncovered. A late reply that doesn't reach it leaves the map not live, and a fresh snapshot is requested.
+- **Not live is shown as not live.** While the contract's `ClientStore` is connecting or resyncing, the map is greyed and says so. Resyncs, gap coverage and frozen state are the `ClientStore`'s; the transport asks for a fresh snapshot (`resume: null`, keeping the store's own `hello` id).
 - Every visible state comes from the event feed. Animation never stands in for a state: walking is
   movement only, and a unit's ring, visor and station show the feed's state for it.
 - Reduced motion: nothing bobs, hovers or pulses; the needs-you pulse becomes a steady, brighter glow.

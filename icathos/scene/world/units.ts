@@ -4,7 +4,11 @@
 // show its state from the feed; its station lights up with that state once it is there, and goes dark when it
 // leaves. Feed data is read-only here: nothing is ever written back to a worker or a snapshot.
 import * as THREE from 'three';
-import type { Snapshot, Worker } from '../feed/api-temporary.js';
+import type { ReadonlySnapshot } from '../../api/events.js';
+import type { Worker as ApiWorker } from '../../api/model.js';
+import type { DeepReadonly } from '../../api/own.js';
+
+type Worker = DeepReadonly<ApiWorker>;
 import { STATE_COLOR, shownState } from '../palette.js';
 import { assignSeats, seatOrder } from '../seats.js';
 import { arrive, leave, placement, standPoint, walkTo, type Placement, type Walk } from '../walk.js';
@@ -25,7 +29,7 @@ interface Tracked {
 export interface UnitsLayer {
   group: THREE.Group;
   /** Bring the map in line with the feed's state (call after every snapshot or event). */
-  sync(snapshot: Snapshot, now: number, opening: boolean): void;
+  sync(snapshot: ReadonlySnapshot, now: number, opening: boolean): void;
   update(now: number, reducedMotion: boolean): void;
   select(id: string | null): void;
   readonly selected: string | null;

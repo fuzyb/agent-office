@@ -86,9 +86,9 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename
   const out = process.argv[2];
   if (!out) throw new Error('usage: node --import tsx icathos/tests/scene/record.ts <out.webm> [port] [seconds] [query]');
   const n = await record(resolve(out), Number(process.argv[3] ?? 4793), Number(process.argv[4] ?? 27), process.argv[5] ?? '', undefined, [
-    { at: 5, id: 'fx6-builder' },
-    { at: 7.5, id: 'fx3-reviewer' },
-    { at: 21.5, id: 'fx7-reviewer-k' },
+    { at: 5, id: 'fx-builder' },
+    { at: 7.5, id: 'fx-reviewer' },
+    { at: 21.5, id: 'fx-reviewer-k' },
   ]);
   console.log(`wrote ${out} (${(n / 1e6).toFixed(1)} MB)`);
 }
