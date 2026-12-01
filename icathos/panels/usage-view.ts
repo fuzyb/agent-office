@@ -2,16 +2,32 @@
 //
 // DISPLAY ONLY: nothing here gates hiring, spending or budgets.
 // Rules (icathos/api/README.md, "Usage bars"):
-// - `describeWindow` decides fresh / stale / reset / unknown; a fresh number shows, a stale one shows
-//   greyed with its age, reset and unknown show no number and say why.
+// - Each window is fresh / stale / reset / unknown (`windowStatus`, below); a fresh number shows, a
+//   stale one shows greyed with its age, reset and unknown show no number and say why.
 // - Today's share is `today.usedPctOfWeekly`: "≥ N%" when partial, the unknown reason when null.
 //   The panels also refuse to show it (unknown, never 0%) unless a weekly reading was taken since
 //   today's midnight; see `todayUnknownReason`. This checks the data, it doesn't redefine the contract.
 // - The panels never write to a snapshot: every function here only reads (a test runs them on a
 //   deep-frozen snapshot).
 // - A provider missing from the snapshot is "not reported", never zero.
-import { describeWindow, type Provider, type ProviderUsage, type UsageWindow, type WindowStatus } from './contract.js';
+import type { Provider, ProviderUsage, UsageWindow } from './contract.js';
 import { ageText, localDate, pctText, resetText } from './format.js';
+
+export type WindowStatus = 'fresh' | 'stale' | 'reset' | 'unknown';
+
+/**
+ * How the panels show one usage window: the display rule in icathos/api/README.md ("Usage bars").
+ * The panels' own display code, not part of the contract shim. When #21 merges, this is replaced by
+ * the contract's `describeWindow` from icathos/api/usage.js, which the panels then call instead.
+ */
+export function windowStatus(w: UsageWindow, nowMs: number, staleAfterMs: number): { status: WindowStatus; ageMs: number | null } {
+  const observed = w.observedAt ? Date.parse(w.observedAt) : NaN;
+  if (w.usedPct === null || !Number.isFinite(observed)) return { status: 'unknown', ageMs: null };
+  const ageMs = Math.max(0, nowMs - observed);
+  const resets = w.resetsAt ? Date.parse(w.resetsAt) : NaN;
+  if (Number.isFinite(resets) && resets <= nowMs) return { status: 'reset', ageMs };
+  return { status: ageMs > staleAfterMs ? 'stale' : 'fresh', ageMs };
+}
 
 /** The spec's warning line: a bar warns at 80% of its limit. */
 export const WARN_AT = 80;
@@ -47,8 +63,8 @@ export interface ProviderView {
 const NAMES: Record<Provider, string> = { claude: 'Claude', codex: 'Codex' };
 
 function bar(w: UsageWindow, what: string, nowMs: number, staleAfterMs: number, timeZone: string): BarView {
-  const r = describeWindow(w, nowMs, staleAfterMs);
-  const resets = r.resetsAt ? Date.parse(r.resetsAt) : NaN;
+  const r = { ...windowStatus(w, nowMs, staleAfterMs), usedPct: w.usedPct };
+  const resets = w.resetsAt ? Date.parse(w.resetsAt) : NaN;
   const resetNote = Number.isFinite(resets) && resets > nowMs ? resetText(resets, nowMs, timeZone) : null;
   const source = w.source.label ? ` Source: ${w.source.label}.` : '';
   switch (r.status) {
@@ -137,7 +153,7 @@ function today(u: ProviderUsage, name: string, nowMs: number): TodayView {
   };
 }
 
-const NOT_REPORTED: UsageWindow = { usedPct: null, resetsAt: null, observedAt: null, source: { kind: 'none', label: 'Not reported' } };
+const NOT_REPORTED: UsageWindow = { usedPct: null, resetsAt: null, observedAt: null, source: { label: 'Not reported' } };
 
 /** The view for one provider; `usage` is that provider's entry in the snapshot, if it has one. */
 export function providerView(provider: Provider, usage: ProviderUsage | undefined, nowMs: number, fallbackTimeZone: string): ProviderView {

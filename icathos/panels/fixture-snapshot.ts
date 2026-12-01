@@ -10,7 +10,7 @@ import type { Snapshot } from './contract.js';
 /** The fixture's fixed clock: 2026-12-01 12:30 in New York. */
 export const FIXTURE_NOW = Date.parse('2026-12-01T17:30:00.000Z');
 
-export const FIXTURE_SNAPSHOT: Snapshot = {
+const DATA = {
   "apiVersion": 1,
   "epoch": "fixture-epoch-1",
   "seq": 2,
@@ -278,4 +278,6 @@ export const FIXTURE_SNAPSHOT: Snapshot = {
       "staleAfterMs": 600000
     }
   ]
-};
+} as const;
+
+export const FIXTURE_SNAPSHOT: Snapshot = DATA;

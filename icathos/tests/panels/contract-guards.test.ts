@@ -18,7 +18,7 @@ function claude(weeklyObservedAt: string | null, todayPct: number | null, daySta
     provider: 'claude',
     session: { usedPct: null, resetsAt: null, observedAt: null, source: src },
     weekly: { usedPct: weeklyObservedAt ? 11 : null, resetsAt: '2026-12-04T15:00:00.000Z', observedAt: weeklyObservedAt, source: src },
-    today: { usedPctOfWeekly: todayPct, dayStart, timeZone: TZ, baselineObservedAt: weeklyObservedAt, partial: false, resetCrossed: false, unknownReason: todayPct === null ? 'No weekly reading since midnight.' : null },
+    today: { usedPctOfWeekly: todayPct, dayStart, timeZone: TZ, partial: false, resetCrossed: false, unknownReason: todayPct === null ? 'No weekly reading since midnight.' : null },
     staleAfterMs: 600_000,
   };
 }

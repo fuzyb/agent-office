@@ -23,7 +23,7 @@ test('the fixture rundown: 0 shipped today, 3 in progress, 0 blocked, 1 needs yo
 test('rundown counts: done today only, blocked excludes the owner\'s items, the headline names the blocker', () => {
   const doneToday: Task = { ...task('fx-t5'), id: 'x-done', column: 'done', updatedAt: '2026-12-01T14:00:00.000Z' };
   const doneYesterday: Task = { ...task('fx-t5'), id: 'x-old', column: 'done', updatedAt: '2026-12-01T04:00:00.000Z' }; // 23:00 the day before in New York
-  const stuck: Task = { ...task('fx-t2'), id: 'x-stuck', blockers: [{ kind: 'environment', text: "Reviewer H's sandbox has no network", since: S.generatedAt, waitingOn: null }] };
+  const stuck: Task = { ...task('fx-t2'), id: 'x-stuck', blockers: [{ kind: 'environment', text: "Reviewer H's sandbox has no network" }] };
   const r = rundownView(snap({ tasks: [...S.tasks, doneToday, doneYesterday, stuck] }), FIXTURE_NOW, TZ);
   assert.equal(r.shippedToday, 1);
   assert.equal(r.inProgress, 4);
@@ -106,8 +106,8 @@ test('the Chief the chat bar talks to: the Claude Chief first', () => {
 
 test('command results in plain words: sent, busy and not-available are all said', () => {
   const talk: Command = { type: 'worker.talk', workerId: 'fx-builder', text: 'hi' };
-  assert.match(resultText(talk, 'Builder 2', { ok: true, seq: 3 }), /^Sent to Builder 2\./);
+  assert.match(resultText(talk, 'Builder 2', { ok: true }), /^Sent to Builder 2\./);
   assert.match(resultText(talk, 'Builder 2', { ok: false, code: 'busy', message: 'mid-turn' }), /mid-turn, so nothing was sent/);
   assert.equal(resultText(talk, 'Builder 2', { ok: false, code: 'not-available', message: 'no adapter' }), 'Not sent: no adapter');
-  assert.equal(resultText({ type: 'worker.send-home', workerId: 'x' }, 'Designer', { ok: true, seq: 4 }), 'Designer is going home.');
+  assert.equal(resultText({ type: 'worker.send-home', workerId: 'x' }, 'Designer', { ok: true }), 'Designer is going home.');
 });

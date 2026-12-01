@@ -77,7 +77,6 @@ window.__icathosPanels = {
   setUsage(usage) {
     snap = deepFreeze({
       ...snap,
-      seq: snap.seq + 1,
       usage: [...snap.usage.filter((u) => u.provider !== usage.provider), structuredClone(usage)].sort((a, b) => (a.provider < b.provider ? -1 : 1)),
     });
     panels.update(snap, status);

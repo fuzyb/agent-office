@@ -142,10 +142,9 @@ export async function run(out: string, port: number): Promise<{ failures: string
       const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
       await open(page, port);
       await page.evaluate(() => {
-        const u = structuredClone(window.__icathosPanels!.snapshot().usage.find((x) => x.provider === 'claude')!);
-        u.weekly.observedAt = '2026-12-01T04:55:00.000Z'; // 23:55 the night before, New York
-        u.today.usedPctOfWeekly = 0;
-        window.__icathosPanels!.setUsage(u);
+        const u = window.__icathosPanels!.snapshot().usage.find((x) => x.provider === 'claude')!;
+        // 23:55 the night before (New York), and a server "today" of 0
+        window.__icathosPanels!.setUsage({ ...u, weekly: { ...u.weekly, observedAt: '2026-12-01T04:55:00.000Z' }, today: { ...u.today, usedPctOfWeekly: 0 } });
       });
       const bar = await readTopBar(page);
       results.todayBeforeMidnight = bar.claude;
@@ -183,9 +182,8 @@ export async function run(out: string, port: number): Promise<{ failures: string
       await page.screenshot({ path: resolve(out, 'panels-main-1366x768-keyboard-focus.png'), clip: { x: 0, y: 0, width: 1366, height: 120 } });
       // Data changes don't steal focus.
       await page.evaluate(() => {
-        const u = structuredClone(window.__icathosPanels!.snapshot().usage.find((x) => x.provider === 'claude')!);
-        u.session.usedPct = 41;
-        window.__icathosPanels!.setUsage(u);
+        const u = window.__icathosPanels!.snapshot().usage.find((x) => x.provider === 'claude')!;
+        window.__icathosPanels!.setUsage({ ...u, session: { ...u.session, usedPct: 41 } });
       });
       const still = await page.evaluate(() => (document.activeElement as HTMLElement).className);
       check(failures, still === 'icp-approvals', `focus kept across an update (${still})`);
@@ -227,9 +225,8 @@ export async function run(out: string, port: number): Promise<{ failures: string
       await page.click('.icp-unit [data-action="home"]');
       await rec.hold(1300);
       await page.evaluate(() => {
-        const u = structuredClone(window.__icathosPanels!.snapshot().usage.find((x) => x.provider === 'claude')!);
-        u.session.usedPct = 48;
-        window.__icathosPanels!.setUsage(u);
+        const u = window.__icathosPanels!.snapshot().usage.find((x) => x.provider === 'claude')!;
+        window.__icathosPanels!.setUsage({ ...u, session: { ...u.session, usedPct: 48 } });
       });
       await rec.hold(1200);
       await page.evaluate(() => window.__icathosPanels!.setStatus('resyncing')); // the store lost its place: not live
