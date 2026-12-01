@@ -88,5 +88,6 @@ test('the workers’ views draw laptops through one batch, and name tags only ne
   assert.ok(views.includes("new Laptop(world.device, world.device === 'laptop' ? laptopBatch : undefined)"));
   assert.ok(views.includes('laptopBatch.sync();'));
   assert.ok(views.includes('const wide = wideView(ctx);'));
-  assert.ok(views.includes("v.status === 'needs_input' || (!wide && Math.hypot(workerPos.x - camPos.x, workerPos.z - camPos.z) < LABEL_NEAR)"));
+  assert.ok(views.includes('const labelCut = wide ? 0 : nearCut(labelDistances, LABEL_NEAR, LABEL_MAX, labelScratch);'));
+  assert.ok(views.includes("v.status === 'needs_input' || Math.hypot(workerPos.x - camPos.x, workerPos.z - camPos.z) < labelCut"));
 });

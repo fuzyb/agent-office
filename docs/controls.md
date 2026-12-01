@@ -53,7 +53,7 @@ On a phone, use the 2D view at `/lite` instead: a terminal there has a row of ke
 | F | **All floors**: every floor of the building at once, each an island (see below). The wheel turned out past the farthest it zooms brings it up too |
 | C / Esc | Back to walking about |
 
-Your character stays put while you look about; N, T, H, Tab, voice and the emotes work as usual. With *reduce motion* asked for by your system, the view doesn't ease or pulse. The view is drawn without the toon outlines, which would otherwise show the ceiling it cuts away. Zoomed out (more than 40 m of the map top to bottom), the workers' name tags and the Icathos units' shadows are left out, as too small to read there; a worker waiting on you keeps its tag. Zoom in and they're back.
+Your character stays put while you look about; N, T, H, Tab, voice and the emotes work as usual. With *reduce motion* asked for by your system, the view doesn't ease or pulse. The view is drawn without the toon outlines, which would otherwise show the ceiling it cuts away. Zoomed out (more than 40 m of the map top to bottom), the workers' name tags and the Icathos units' shadows are left out, as too small to read there; a worker waiting on you keeps its tag. Zoom in and they're back, for the workers nearest where you're looking (at most 8 tags and 6 shadows, however close the desks are packed).
 
 ### All floors
 

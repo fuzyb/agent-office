@@ -46,6 +46,18 @@ export function holdStill(now = performance.now()): boolean {
   return still;
 }
 
+let liteAt = -Infinity;
+let liteNow = false;
+
+/** Whether Icathos lite is on (see icathosLite): checked at most once a second, for what asks every frame. */
+export function icathosLiteNow(now = performance.now()): boolean {
+  if (now - liteAt > 1000) {
+    liteAt = now;
+    liteNow = icathosLite();
+  }
+  return liteNow;
+}
+
 /**
  * How much of the map's ambient effects to show (world/icathos/effects.ts): all of them, moving; in lite,
  * only the still ones (the sky and the islands' rim light); with reduced motion, none.

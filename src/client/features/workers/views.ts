@@ -32,7 +32,7 @@ import { Worker } from '../../world/character';
 import { Drifters } from './adrift';
 import { Jail } from './jail';
 import { Laptop } from './laptop';
-import { wideView } from '../../core/viewscale';
+import { nearCut, wideView } from '../../core/viewscale';
 import { LaptopBatch } from './laptop-batch';
 import { Arrivals, Departures } from './leaving';
 import { Sendoffs } from './sendhome';
@@ -64,6 +64,11 @@ const HOLD_LEAVE = 5;
  * you shows its bubble wherever it is, however wide the view.
  */
 export const LABEL_NEAR = 14;
+/**
+ * The most workers with a name tag and bubble for being near (those waiting on you aren't counted: theirs
+ * always show). With desks packed close, LABEL_NEAR alone takes in a whole island; this keeps it to the nearest.
+ */
+export const LABEL_MAX = 8;
 /** How long a worker sent out from the herald has to turn up before its seat's forgotten. */
 const HERALD_WAIT = 30_000;
 
@@ -308,6 +313,13 @@ export function installWorkerViews(ctx: Ctx, core: CoreState, parts: WorkerViews
   }
   store.on('workers', syncWorkers);
   const workerPos = new THREE.Vector3();
+  const labelDistances: number[] = [];
+  const labelScratch: number[] = [];
+  /** How far `o` is from `focus` across the floor. */
+  const focusDistance = (o: THREE.Object3D, focus: THREE.Vector3) => {
+    o.getWorldPosition(workerPos);
+    return Math.hypot(workerPos.x - focus.x, workerPos.z - focus.z);
+  };
   /** When (performance.now()) the workers' looks were last brought up to how long they've worked. */
   let agedAt = 0;
   ctx.ticks.add('others', ({ dt, t, now }) => {
@@ -315,6 +327,10 @@ export function installWorkerViews(ctx: Ctx, core: CoreState, parts: WorkerViews
     // what the commander view is looking at (see ctx.view's focus).
     const camPos = ctx.view.focus(camera.position);
     const wide = wideView(ctx);
+    // How near is near enough for a name tag: LABEL_NEAR, or closer with more than LABEL_MAX inside it.
+    labelDistances.length = 0;
+    if (!wide) for (const v of workerViews.values()) if (v.status !== 'needs_input') labelDistances.push(focusDistance(v.model.root, camPos));
+    const labelCut = wide ? 0 : nearCut(labelDistances, LABEL_NEAR, LABEL_MAX, labelScratch);
     // How worn out each looks, as they work on (every second or so is plenty).
     const aging = !!plan().agents.ageMinutes && now - agedAt > 1000;
     if (aging) agedAt = now;
@@ -330,8 +346,8 @@ export function installWorkerViews(ctx: Ctx, core: CoreState, parts: WorkerViews
       // A jumping worker holds still while you're near enough to read its card, and jumps again once you walk away.
       const d = v.model.root.getWorldPosition(workerPos).distanceTo(player.pos);
       v.model.held = d < (v.model.held ? HOLD_LEAVE : HOLD_NEAR);
-      // Its name tag and bubble: near where you're looking, or waiting on you (see LABEL_NEAR).
-      const labelled = v.status === 'needs_input' || (!wide && Math.hypot(workerPos.x - camPos.x, workerPos.z - camPos.z) < LABEL_NEAR);
+      // Its name tag and bubble: near where you're looking, or waiting on you (see LABEL_NEAR, LABEL_MAX).
+      const labelled = v.status === 'needs_input' || Math.hypot(workerPos.x - camPos.x, workerPos.z - camPos.z) < labelCut;
       for (const c of v.model.root.children) if ((c as THREE.Sprite).isSprite) c.visible = labelled;
       v.model.update(dt, t);
       // A board agent's kiosk has no laptop to paint (see buildKiosk).
