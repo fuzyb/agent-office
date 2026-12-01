@@ -13,6 +13,7 @@
 //   frames=<n>           how many frames to time before it says it's ready (default 240)
 //   icathos=lite         Icathos lite (see world/icathos/motion.ts)
 //   shadows=0            no shadow pass (to tell its draw calls from the scene's)
+//   fx=0                 Icathos without its ambient effects (world/icathos/effects.ts), to tell theirs from the rest
 // Once it has timed its frames, window.__ready holds its draw calls, triangles and frame times.
 
 import * as THREE from 'three';
@@ -108,6 +109,7 @@ const lights = { sun, hemi, ambient, scene };
 function frame(dt: number) {
   t += dt;
   world.update(t, dt, []);
+  if (q.get('fx') === '0') world.group.getObjectByName('icathos-fx')?.removeFromParent();
   world.mood?.(lights, 1, t, camPos);
   for (const s of seated) {
     s.model.update(dt, t);

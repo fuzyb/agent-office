@@ -6,7 +6,7 @@
  * - Lite: this browser's own switch, `localStorage['agent-office.icathos.lite'] = '1'` (or `?icathos=lite`
  *   in the address). Everything reduced motion stops, stops, and nothing on the map casts a shadow.
  *
- * Both are looked at again every second or so, so flipping either takes effect without a reload
+ * The ambient effects follow both too (effectsMode). Both are looked at again every second or so, so flipping either takes effect without a reload
  * (shadows on the next time the map is built).
  */
 
@@ -44,4 +44,22 @@ export function holdStill(now = performance.now()): boolean {
     still = !!reduce?.matches || icathosLite();
   }
   return still;
+}
+
+/**
+ * How much of the map's ambient effects to show (world/icathos/effects.ts): all of them, moving; in lite,
+ * only the still ones (the sky and the islands' rim light); with reduced motion, none.
+ */
+export type EffectsMode = 'full' | 'lite' | 'off';
+
+let effectsAt = -Infinity;
+let effects: EffectsMode = 'full';
+
+/** The effects' mode now: checked at most once a second, like holdStill. */
+export function effectsMode(now = performance.now()): EffectsMode {
+  if (now - effectsAt > 1000) {
+    effectsAt = now;
+    effects = reduce?.matches ? 'off' : icathosLite() ? 'lite' : 'full';
+  }
+  return effects;
 }
