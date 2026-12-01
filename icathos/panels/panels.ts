@@ -58,6 +58,7 @@ export interface Panels {
 
 export const UPDATE_UNAVAILABLE = 'Update & restart is not available yet: the API has no update command until Stage 4.';
 export const APPROVALS_UNAVAILABLE = "Approvals aren't in the feed yet, so there is no count and no tray to open.";
+export const BOARD_UNAVAILABLE = 'The Task board screen comes in the next panels PR.';
 
 export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels {
   const now = opts.now ?? (() => Date.now());
@@ -75,6 +76,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       opts.onDistrict?.(id);
     },
     approvalsUnavailable: APPROVALS_UNAVAILABLE,
+    boardUnavailable: BOARD_UNAVAILABLE,
     updateUnavailable: UPDATE_UNAVAILABLE,
   });
 

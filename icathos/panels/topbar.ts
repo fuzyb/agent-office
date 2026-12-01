@@ -23,6 +23,8 @@ export interface TopBarOptions {
   onDistrict(id: string): void;
   /** Why the Approvals button is disabled: approvals aren't in the feed yet. */
   approvalsUnavailable: string;
+  /** Why the Task board tab is disabled: the board screen isn't built yet. */
+  boardUnavailable: string;
   /** Why Update & restart is disabled; the API has no update command (Stage 4). */
   updateUnavailable: string;
 }
@@ -114,6 +116,12 @@ export function createTopBar(opts: TopBarOptions): TopBar {
   const update = h('button', { type: 'button', class: 'icp-update' }, 'Update & restart');
   markUnavailable(update, opts.updateUnavailable, updateNote);
 
+  // The mockup's "Task board" tab (idea from the Scene desk's icathos/scene-hud hud.ts). The board screen
+  // isn't built yet, so the tab is disabled with its reason until the Task board PR enables it.
+  const boardNote = h('span', { class: 'icp-sr', id: uid('icp-board-why') });
+  const board = h('button', { type: 'button', class: 'icp-board-tab' }, 'Task board');
+  markUnavailable(board, opts.boardUnavailable, boardNote);
+
   const conn = h('span', { class: 'icp-conn', role: 'status', tabindex: 0 });
   const usageGroup = h('div', { class: 'icp-usage-group', role: 'group' }, usage.claude.el, usage.codex.el);
 
@@ -122,6 +130,8 @@ export function createTopBar(opts: TopBarOptions): TopBar {
     { class: 'icp-topbar icp-interactive' },
     h('div', { class: 'icp-brand' }, brandMark(), h('span', { class: 'icp-wordmark' }, 'ICATHOS')),
     nav,
+    board,
+    boardNote,
     h('div', { class: 'icp-spacer' }),
     conn,
     usageGroup,

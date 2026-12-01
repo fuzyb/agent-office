@@ -109,6 +109,9 @@ export async function sideChecks(browser: Browser, open: Open, out: string, chec
     check(JSON.stringify(s.chat.targets) === JSON.stringify(['Chief', 'Builder 2 [on]', 'District [disabled]']), `chat targets: ${JSON.stringify(s.chat.targets)}`);
     check(s.chat.why === "Talking to a whole district isn't in the API yet.", `the chat bar shows why District is disabled: ${s.chat.why}`);
     check(s.chat.placeholder === 'Message Builder 2…', `chat placeholder: ${s.chat.placeholder}`);
+    // The mockup's Task board tab is there, disabled with its reason, until the board screen exists.
+    const tab = (await page.evaluate("(() => { const b = document.querySelector('.icp-board-tab'); return { text: b.textContent, disabled: b.disabled, title: b.title }; })()")) as { text: string; disabled: boolean; title: string };
+    check(tab.text === 'Task board' && tab.disabled && /Task board screen comes in the next panels PR/.test(tab.title), `Task board tab disabled with its reason (${JSON.stringify(tab)})`);
     check(!/paus/i.test(s.overlayText.replace(/Pause comes later|\bPause\b/g, '')), 'no "paused" state anywhere on the panels');
     check(/FIXTURE: sample data, not live workers/.test(s.overlayText), 'the fixture label is on screen');
 

@@ -115,6 +115,9 @@ export async function run(out: string, port: number): Promise<{ failures: string
       results[s.name] = { bar, topbarHeight: height, errors };
       check(failures, errors.length === 0, `${s.name}: console errors ${errors.join('; ')}`);
       check(failures, height < 80, `${s.name}: the top bar wrapped (${height}px)`);
+      // No usage row spills out of its block (text overlapping the next block).
+      const spill = await page.evaluate(() => [...document.querySelectorAll('.icp-usage-row')].filter((r) => r.scrollWidth > r.clientWidth + 1).map((r) => (r as HTMLElement).innerText));
+      check(failures, spill.length === 0, `${s.name}: usage text overflows its block: ${JSON.stringify(spill)}`);
       await page.close();
     }
 

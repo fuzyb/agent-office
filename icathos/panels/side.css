@@ -447,3 +447,64 @@
   opacity: 0.55;
   filter: grayscale(0.6);
 }
+
+/* The mockup's "Task board" tab, disabled until the board screen exists (reason in its tooltip). */
+.icp-board-tab {
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--icp-dim);
+  font-size: 13px;
+}
+
+.icp-overlay .icp-board-tab:disabled {
+  color: #5d6380;
+}
+
+/* Short windows (the 1366x768 laptop): tighter glass panels and a smaller media box, so nothing
+   crowds. Adapted from the Scene desk's icathos/scene-hud hud.css (max-height: 800px rule). */
+@media (max-height: 800px) {
+  .icp-glass {
+    padding: 13px 14px;
+  }
+
+  .icp-media {
+    height: 48px;
+  }
+
+  .icp-last {
+    margin-top: 10px;
+  }
+}
+
+/* Narrower windows (up to 1400px): tighter top-bar gaps, so the bar stays on one row even with the
+   "Resyncing · not live" badge. Adapted from the Scene desk's icathos/scene-hud hud.css
+   (max-width: 1400px rule). */
+@media (max-width: 1400px) {
+  .icp-topbar {
+    gap: 8px;
+  }
+
+  .icp-usage-group {
+    gap: 10px;
+  }
+
+  .icp-usage {
+    width: 188px;
+  }
+
+  .icp-usage-row {
+    gap: 6px;
+  }
+
+  .icp-district,
+  .icp-board-tab {
+    padding: 7px 8px;
+  }
+
+  .icp-approvals,
+  .icp-update {
+    padding: 9px 10px;
+  }
+}
