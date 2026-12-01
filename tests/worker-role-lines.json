@@ -56,5 +56,9 @@
   "const r = floor.workers.spawn(str(msg.deskId, 32), who, str(msg.prompt, 20000) || undefined, msg.worktree === true, kind, msg.provider, model, effort, undefined, c.accountId, repos, msg.via === 'herald' ? 'herald' : undefined, { name: given(msg.name), role: given(msg.role) });",
   "const r = floor.workers.identity.update(wid, { name: msg.name, role: msg.role, expect: { name: typeof seen.name === 'string' ? seen.name : undefined, role: typeof seen.role === 'string' ? seen.role : undefined } });",
   "const said = [r.changed.includes('name') && `renamed ${r.was.name} to ${r.info.name}`, r.changed.includes('role') && `gave ${r.info.name} the ${roleLabel(r.info.role ?? '')} role`].filter(Boolean).join(' and ');"
+ ],
+ "observer.ts": [
+  "role: string | null;",
+  "role: text(w.role, 40),"
  ]
 }

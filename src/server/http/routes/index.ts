@@ -8,6 +8,7 @@ import { codeStackRoutes } from './codestack.js';
 import { fileRoutes } from './files.js';
 import { githubRoutes } from './github.js';
 import { pageRoutes } from './pages.js';
+import { observerRoutes } from './observer.js';
 import { searchRoutes } from './search.js';
 import { serviceRoutes } from './services.js';
 
@@ -35,6 +36,7 @@ export const routes: readonly Route[] = [
   fileRoutes.changedFile,
   fileRoutes.docs,
   searchRoutes.search,
+  observerRoutes.feed,
   serviceRoutes.forwards,
   codeStackRoutes.state,
   githubRoutes.github,
