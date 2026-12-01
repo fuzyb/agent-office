@@ -142,12 +142,19 @@ export async function run(out: string, port: number): Promise<{ failures: string
       await open(page, port);
       await page.evaluate(() => {
         const u = window.__icathosPanels!.snapshot().usage.find((x) => x.provider === 'claude')!;
-        // 23:55 the night before (New York), and a server "today" of 0
-        window.__icathosPanels!.setUsage({ ...u, weekly: { ...u.weekly, observedAt: '2026-12-01T04:55:00.000Z' }, today: { ...u.today, usedPctOfWeekly: 0 } });
+        // Last reading 23:55 the night before (New York): a server "today" of 0 with nothing measured since midnight.
+        window.__icathosPanels!.setUsage({ ...u, weekly: { ...u.weekly, observedAt: '2026-12-01T04:55:00.000Z' }, today: { ...u.today, usedPctOfWeekly: 0, throughObservedAt: null } });
       });
       const bar = await readTopBar(page);
       results.todayBeforeMidnight = bar.claude;
       check(failures, bar.claude.today === 'unknown' && / today unknown$/.test(bar.claude.text), `today before midnight (${bar.claude.text})`);
+      // describeToday's stale rule: 15 minutes on, the latest reading in today's number is older than staleAfterMs (10 min).
+      await page.goto(page.url());
+      await page.waitForFunction(() => window.__icathosPanels?.ready === true);
+      await page.evaluate(() => window.__icathosPanels!.advance(15 * 60_000));
+      const later = await readTopBar(page);
+      results.todayStale = later.claude;
+      check(failures, later.claude.today === 'stale' && / today 5%$/.test(later.claude.text), `today stale after 15 min (${later.claude.today}: ${later.claude.text})`);
       await page.close();
     }
 

@@ -235,6 +235,11 @@
   font-weight: 500;
 }
 
+/* A stale "today" (the latest reading in it is old): greyed, its age in the tooltip. */
+.icp-usage[data-today='stale'] .icp-today b {
+  color: #6c7190;
+}
+
 .icp-approvals {
   display: flex;
   align-items: center;

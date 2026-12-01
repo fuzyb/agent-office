@@ -4,9 +4,9 @@
 // Rules (icathos/api/README.md, "Usage bars"):
 // - Each window is fresh / stale / reset / unknown (`windowStatus`, below); a fresh number shows, a
 //   stale one shows greyed with its age, reset and unknown show no number and say why.
-// - Today's share is `today.usedPctOfWeekly`: "≥ N%" when partial, the unknown reason when null.
-//   The panels also refuse to show it (unknown, never 0%) unless a weekly reading was taken since
-//   today's midnight; see `todayUnknownReason`. This checks the data, it doesn't redefine the contract.
+// - Today's share is `today.usedPctOfWeekly`, shown by the contract's `describeToday` rule
+//   (`todayStatus`, below): unknown without `throughObservedAt` (never a false 0%) or on a new day,
+//   stale (greyed) when the latest reading in it is old, "≥ N%" when partial.
 // - The panels never write to a snapshot: every function here only reads (a test runs them on a
 //   deep-frozen snapshot).
 // - A provider missing from the snapshot is "not reported", never zero.
@@ -46,6 +46,8 @@ export interface BarView {
 }
 
 export interface TodayView {
+  /** fresh, stale (greyed, its age in the description) or unknown. */
+  status: TodayStatus;
   known: boolean;
   /** "5%", "≥ 5%" or "unknown". */
   value: string;
@@ -112,41 +114,52 @@ function bar(w: UsageWindow, what: string, nowMs: number, staleAfterMs: number, 
   }
 }
 
+export type TodayStatus = 'fresh' | 'stale' | 'unknown';
+
 /**
- * Why today's share can't be shown, checked by the panels themselves so a backend bug can never put a
- * false "0%" on screen: the number needs a weekly reading taken since today's midnight, and a
- * `dayStart` that is still today on the owner's clock. `null` when the number may be shown.
+ * How the panels show today's share: the contract's `describeToday` rule (#21 07de8e8,
+ * icathos/api/usage.ts), keyed on `throughObservedAt`, the latest reading the number covers.
+ * - No value, or no `throughObservedAt`: unknown, with the contract's `unknownReason`. Never 0%.
+ * - A value measured on an earlier local day: unknown ("a new day has started").
+ * - Otherwise fresh, or stale when `throughObservedAt` is older than `staleAfterMs`.
+ * The panels' own display code, not part of the contract shim (which holds no logic). When #21
+ * merges, this is replaced by a call to the contract's `describeToday`.
  */
-export function todayUnknownReason(u: ProviderUsage, nowMs: number): string | null {
+export function todayStatus(u: ProviderUsage, nowMs: number): { status: TodayStatus; ageMs: number | null; reason: string | null } {
   const t = u.today;
-  if (t.usedPctOfWeekly === null || !Number.isFinite(t.usedPctOfWeekly)) return t.unknownReason ?? 'Not reported.';
-  const dayStart = Date.parse(t.dayStart);
-  if (!Number.isFinite(dayStart)) return 'The start of today was not reported.';
-  let tzOk = true;
-  try {
-    // An hour after midnight is safely inside the measured day, even across a DST change.
-    if (localDate(dayStart + 3600_000, t.timeZone) !== localDate(nowMs, t.timeZone)) return 'The day has turned since this was measured; waiting for a new reading.';
-  } catch {
-    tzOk = false;
+  const through = t.throughObservedAt ? Date.parse(t.throughObservedAt) : NaN;
+  if (t.usedPctOfWeekly === null || !Number.isFinite(t.usedPctOfWeekly) || !Number.isFinite(through)) {
+    return { status: 'unknown', ageMs: null, reason: t.unknownReason ?? 'Not measured.' };
   }
-  if (!tzOk) return `Unknown time zone "${t.timeZone}".`;
-  const observed = u.weekly.observedAt ? Date.parse(u.weekly.observedAt) : NaN;
-  if (!Number.isFinite(observed) || observed < dayStart) return 'No weekly reading since midnight.';
-  return null;
+  // describeToday compares startOfLocalDay(now) with dayStart; without the contract's helper the
+  // panels compare the local calendar dates (an hour after midnight is safely inside that day).
+  const dayStart = Date.parse(t.dayStart);
+  if (!Number.isFinite(dayStart)) return { status: 'unknown', ageMs: null, reason: 'The start of today was not reported.' };
+  let sameDay: boolean;
+  try {
+    sameDay = localDate(dayStart + 3600_000, t.timeZone) === localDate(nowMs, t.timeZone);
+  } catch {
+    return { status: 'unknown', ageMs: null, reason: `Unknown time zone "${t.timeZone}".` };
+  }
+  if (!sameDay) return { status: 'unknown', ageMs: null, reason: 'A new day has started; waiting for readings.' };
+  const ageMs = Math.max(0, nowMs - through);
+  return { status: ageMs > u.staleAfterMs ? 'stale' : 'fresh', ageMs, reason: null };
 }
 
 function today(u: ProviderUsage, name: string, nowMs: number): TodayView {
   const t = u.today;
-  const why = todayUnknownReason(u, nowMs);
-  if (why !== null || t.usedPctOfWeekly === null) {
-    return { known: false, value: 'unknown', describe: `${name} today: unknown. ${why ?? 'Not reported.'}` };
+  const r = todayStatus(u, nowMs);
+  if (r.status === 'unknown' || t.usedPctOfWeekly === null) {
+    return { status: 'unknown', known: false, value: 'unknown', describe: `${name} today: unknown. ${r.reason ?? 'Not measured.'}` };
   }
   const value = `${t.partial ? '≥ ' : ''}${pctText(t.usedPctOfWeekly)}`;
   const notes = [
+    r.status === 'stale' ? `the latest reading in it is ${ageText(r.ageMs ?? 0)}, so usage since then is missing` : null,
     t.partial ? 'a lower bound, because the first reading today came after midnight' : null,
     t.resetCrossed ? 'the weekly limit reset during the day' : null,
   ].filter(Boolean);
   return {
+    status: r.status,
     known: true,
     value,
     describe: `${name} today: ${value} of the weekly limit used since midnight (${t.timeZone})${notes.length ? `; ${notes.join('; ')}` : ''}. Display only.`,
@@ -164,7 +177,7 @@ export function providerView(provider: Provider, usage: ProviderUsage | undefine
       name,
       session: bar(NOT_REPORTED, `${name} session`, nowMs, 0, fallbackTimeZone),
       weekly: bar(NOT_REPORTED, `${name} weekly`, nowMs, 0, fallbackTimeZone),
-      today: { known: false, value: 'unknown', describe: `${name} today: unknown. The snapshot has no usage entry for ${name}.` },
+      today: { status: 'unknown', known: false, value: 'unknown', describe: `${name} today: unknown. The snapshot has no usage entry for ${name}.` },
     };
   }
   const tz = usage.today.timeZone || fallbackTimeZone;

@@ -19,7 +19,7 @@ function usage(p: Partial<ProviderUsage> = {}): ProviderUsage {
     provider: 'claude',
     session: win({}),
     weekly: win({}),
-    today: { usedPctOfWeekly: null, dayStart: iso(FIXTURE_NOW - 12 * 3600_000), timeZone: TZ, partial: false, resetCrossed: false, unknownReason: 'No weekly reading has been reported.' },
+    today: { usedPctOfWeekly: null, dayStart: iso(FIXTURE_NOW - 12 * 3600_000), timeZone: TZ, throughObservedAt: null, partial: false, resetCrossed: false, unknownReason: 'No weekly reading has been reported.' },
     staleAfterMs: 600_000,
     ...p,
   };
@@ -31,7 +31,7 @@ test('the fixture: Claude 34% session resetting 3:10 PM, 16% weekly, 5% today; C
   assert.deepEqual([claude.session.status, claude.session.value, claude.session.note, claude.session.fill], ['fresh', '34%', 'resets 3:10 PM', 34]);
   assert.deepEqual([claude.weekly.status, claude.weekly.value], ['fresh', '16%']);
   assert.match(claude.weekly.note ?? '', /^resets Fri 10:00 AM$/);
-  assert.deepEqual([claude.today.known, claude.today.value], [true, '5%']);
+  assert.deepEqual([claude.today.status, claude.today.known, claude.today.value], ['fresh', true, '5%']);
   assert.match(claude.today.describe, /since midnight \(America\/New_York\)/);
 
   assert.equal(codex.name, 'Codex');
@@ -64,7 +64,7 @@ test('the 80% warning line', () => {
 });
 
 test("today's share: a partial reading is a lower bound; a reset during the day is said", () => {
-  const today = { usedPctOfWeekly: 3, dayStart: iso(FIXTURE_NOW - 12 * 3600_000), timeZone: TZ, partial: true, resetCrossed: true, unknownReason: null };
+  const today = { usedPctOfWeekly: 3, dayStart: iso(FIXTURE_NOW - 12 * 3600_000), timeZone: TZ, throughObservedAt: iso(FIXTURE_NOW - 60_000), partial: true, resetCrossed: true, unknownReason: null };
   const weekly = win({ usedPct: 20, observedAt: iso(FIXTURE_NOW - 60_000) });
   const v = providerView('claude', usage({ today, weekly }), FIXTURE_NOW, TZ);
   assert.equal(v.today.value, '≥ 3%');
