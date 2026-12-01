@@ -1,0 +1,288 @@
+{
+ "checks": {
+  "default map is Icathos (no map.json)": {
+   "ok": true,
+   "detail": {
+    "map": "icathos",
+    "style": "icathos"
+   }
+  },
+  "workers look like Icathos units by default": {
+   "ok": true,
+   "detail": "units"
+  },
+  "Icathos HUD shows by default": {
+   "ok": true
+  },
+  "floor 1 has its 5 saved workers at their desks": {
+   "ok": true,
+   "detail": [
+    {
+     "id": "lab-claude-1",
+     "desk": "desk-1",
+     "provider": "claude",
+     "status": "needs_input"
+    },
+    {
+     "id": "lab-claude-2",
+     "desk": "desk-2",
+     "provider": "claude",
+     "status": "needs_input"
+    },
+    {
+     "id": "lab-claude-3",
+     "desk": "desk-3",
+     "provider": "claude",
+     "status": "needs_input"
+    },
+    {
+     "id": "lab-codex-4",
+     "desk": "desk-4",
+     "provider": "codex",
+     "status": "needs_input"
+    },
+    {
+     "id": "lab-codex-5",
+     "desk": "desk-5",
+     "provider": "codex",
+     "status": "needs_input"
+    }
+   ]
+  },
+  "Claude and Codex workers both there": {
+   "ok": true,
+   "detail": [
+    "claude",
+    "claude",
+    "claude",
+    "codex",
+    "codex"
+   ]
+  },
+  "the stand-ins run, not real agents": {
+   "ok": true,
+   "detail": 8
+  },
+  "hire dialog opens, offering Claude and Codex": {
+   "ok": true,
+   "detail": [
+    "Claude Code",
+    "Codex"
+   ]
+  },
+  "QA view opens; its merge section shows (gated off in this copy: the operator gate is closed, so no emergency stop or record to show, and an agent may not open it)": {
+   "ok": true,
+   "detail": {
+    "stop": false,
+    "gatedOff": true,
+    "record": false
+   }
+  },
+  "merge section renders with the emergency stop and the record (fixture, page only, nothing pressed)": {
+   "ok": true,
+   "detail": {
+    "stopButton": true,
+    "record": true,
+    "entries": 3
+   }
+  },
+  "the stopped state renders (fixture, page only)": {
+   "ok": true
+  },
+  "one click: classic office, classic workers, no HUD": {
+   "ok": true,
+   "detail": {
+    "map": "office",
+    "look": "classic",
+    "hud": false
+   }
+  },
+  "Switch to Icathos button offered on classic": {
+   "ok": true
+  },
+  "every worker kept its desk across the switch": {
+   "ok": true,
+   "detail": [
+    "lab-claude-1@desk-1",
+    "lab-claude-2@desk-2",
+    "lab-claude-3@desk-3",
+    "lab-codex-4@desk-4",
+    "lab-codex-5@desk-5"
+   ]
+  },
+  "no worker process restarted by the switch": {
+   "ok": true,
+   "detail": {
+    "before": 8,
+    "after": 8
+   }
+  },
+  "one click back to Icathos, units and HUD again": {
+   "ok": true,
+   "detail": {
+    "map": "icathos",
+    "look": "units",
+    "hud": true
+   }
+  },
+  "desks unchanged after switching back": {
+   "ok": true
+  },
+  "both floors there; HQ floor on Icathos with its 3 workers": {
+   "ok": true,
+   "detail": {
+    "floors": [
+     "agent-office",
+     "hq"
+    ],
+    "workers": [
+     {
+      "id": "lab-claude-6",
+      "desk": "desk-1",
+      "provider": "claude",
+      "status": "idle"
+     },
+     {
+      "id": "lab-codex-7",
+      "desk": "desk-2",
+      "provider": "codex",
+      "status": "needs_input"
+     },
+     {
+      "id": "lab-codex-8",
+      "desk": "desk-3",
+      "provider": "codex",
+      "status": "needs_input"
+     }
+    ]
+   }
+  },
+  "all 8 stand-in workers running (both floors)": {
+   "ok": true,
+   "detail": 8
+  },
+  "Icathos lite loads": {
+   "ok": true
+  },
+  "reduced motion loads": {
+   "ok": true
+  },
+  "no page errors": {
+   "ok": true,
+   "detail": []
+  }
+ },
+ "errors": [],
+ "first": {
+  "map": "icathos",
+  "style": "icathos",
+  "look": "units",
+  "hud": true,
+  "floor": "agent-office",
+  "workers": [
+   {
+    "id": "lab-claude-1",
+    "desk": "desk-1",
+    "provider": "claude",
+    "status": "needs_input"
+   },
+   {
+    "id": "lab-claude-2",
+    "desk": "desk-2",
+    "provider": "claude",
+    "status": "needs_input"
+   },
+   {
+    "id": "lab-claude-3",
+    "desk": "desk-3",
+    "provider": "claude",
+    "status": "needs_input"
+   },
+   {
+    "id": "lab-codex-4",
+    "desk": "desk-4",
+    "provider": "codex",
+    "status": "needs_input"
+   },
+   {
+    "id": "lab-codex-5",
+    "desk": "desk-5",
+    "provider": "codex",
+    "status": "needs_input"
+   }
+  ]
+ },
+ "stubsAfterStart": 8,
+ "qaSample": "🧪 QA🔄 Refresh✕🔒 Automatic merging is not available in this installation: whoever starts the office has not enabled it. A person merges every pull request.No open pull requests on this floor (or GitHub has not been read yet).It updates when GitHub is read, never on a timer of its own, and costs no model usage. A review counts only for the commit it was about. Humans merge.",
+ "classic": {
+  "map": "office",
+  "style": "office",
+  "look": "classic",
+  "hud": false,
+  "floor": "agent-office",
+  "workers": [
+   {
+    "id": "lab-claude-1",
+    "desk": "desk-1",
+    "provider": "claude",
+    "status": "working"
+   },
+   {
+    "id": "lab-claude-2",
+    "desk": "desk-2",
+    "provider": "claude",
+    "status": "needs_input"
+   },
+   {
+    "id": "lab-claude-3",
+    "desk": "desk-3",
+    "provider": "claude",
+    "status": "done"
+   },
+   {
+    "id": "lab-codex-4",
+    "desk": "desk-4",
+    "provider": "codex",
+    "status": "working"
+   },
+   {
+    "id": "lab-codex-5",
+    "desk": "desk-5",
+    "provider": "codex",
+    "status": "idle"
+   }
+  ]
+ },
+ "floors": [
+  "agent-office",
+  "hq"
+ ],
+ "hq": {
+  "map": "icathos",
+  "style": "icathos",
+  "look": "units",
+  "hud": true,
+  "floor": "hq",
+  "workers": [
+   {
+    "id": "lab-claude-6",
+    "desk": "desk-1",
+    "provider": "claude",
+    "status": "idle"
+   },
+   {
+    "id": "lab-codex-7",
+    "desk": "desk-2",
+    "provider": "codex",
+    "status": "needs_input"
+   },
+   {
+    "id": "lab-codex-8",
+    "desk": "desk-3",
+    "provider": "codex",
+    "status": "needs_input"
+   }
+  ]
+ },
+ "stubsAll": 8
+}
