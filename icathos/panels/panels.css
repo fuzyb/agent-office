@@ -126,7 +126,20 @@
 
 .icp-conn {
   font-size: 12px;
+  font-weight: 600;
   color: var(--icp-gold-text);
+  padding: 4px 10px;
+  border-radius: 10px;
+  border: 1px dashed rgba(242, 193, 78, 0.6);
+  background: rgba(242, 193, 78, 0.1);
+  white-space: nowrap;
+}
+
+/* Not live: the figures are the last synced ones, so they are dimmed and the bars stop looking current. */
+.icp-topbar[data-status='resyncing'] .icp-usage-group,
+.icp-topbar[data-status='resyncing'] .icp-count {
+  opacity: 0.5;
+  filter: grayscale(0.6);
 }
 
 .icp-conn:empty {

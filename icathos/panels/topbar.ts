@@ -114,7 +114,8 @@ export function createTopBar(opts: TopBarOptions): TopBar {
   const update = h('button', { type: 'button', class: 'icp-update' }, 'Update & restart');
   markUnavailable(update, opts.updateUnavailable, updateNote);
 
-  const conn = h('span', { class: 'icp-conn', role: 'status' });
+  const conn = h('span', { class: 'icp-conn', role: 'status', tabindex: 0 });
+  const usageGroup = h('div', { class: 'icp-usage-group', role: 'group' }, usage.claude.el, usage.codex.el);
 
   const el = h(
     'header',
@@ -123,7 +124,7 @@ export function createTopBar(opts: TopBarOptions): TopBar {
     nav,
     h('div', { class: 'icp-spacer' }),
     conn,
-    h('div', { class: 'icp-usage-group' }, usage.claude.el, usage.codex.el),
+    usageGroup,
     approvals,
     approvalsNote,
     update,
@@ -136,8 +137,19 @@ export function createTopBar(opts: TopBarOptions): TopBar {
   return {
     el,
     update(m) {
-      setText(conn, m.status === 'connecting' ? 'Connecting…' : m.status === 'resyncing' ? 'Resyncing…' : '');
+      // Anything but `live` is said plainly: the figures below are then the last synced ones (or none).
+      setText(conn, m.status === 'connecting' ? 'Connecting… · not live' : m.status === 'resyncing' ? 'Resyncing · not live' : '');
+      setAttrs(conn, {
+        title:
+          m.status === 'resyncing'
+            ? 'Not live: the panels lost their place in the event stream and are catching up. The figures shown are the last synced ones and may be out of date.'
+            : m.status === 'connecting'
+              ? 'Not live: waiting for the first snapshot.'
+              : null,
+      });
       setAttrs(el, { 'data-status': m.status });
+      const notLive = m.status !== 'live' ? 'Not live, last synced figures: ' : '';
+      setAttrs(usageGroup, { 'aria-label': `${notLive}usage limits, display only` });
 
       const key = m.districts.map((d) => `${d.id}:${d.name}:${d.paused}`).join('|');
       if (key !== navKey) {
@@ -156,7 +168,13 @@ export function createTopBar(opts: TopBarOptions): TopBar {
       }
       for (const [id, b] of navButtons) setAttrs(b, { 'aria-pressed': id === m.selectedDistrict ? 'true' : 'false' });
 
-      if (m.usage) for (const v of m.usage) usage[v.provider].update(v);
+      if (m.usage) {
+        for (const v of m.usage) {
+          const b = usage[v.provider];
+          b.update(v);
+          if (m.status !== 'live') b.el.title = `NOT LIVE (${m.status}): the last synced figures, which may be out of date.\n${b.el.title}`;
+        }
+      }
       else for (const b of Object.values(usage)) b.waiting();
 
       if (m.approvals === null) {
@@ -164,7 +182,8 @@ export function createTopBar(opts: TopBarOptions): TopBar {
         setAttrs(approvals, { 'aria-label': 'Approvals: waiting for data', 'data-count': null });
       } else {
         setText(count, String(m.approvals));
-        setAttrs(approvals, { 'aria-label': `Approvals: ${m.approvals} waiting for you`, 'data-count': m.approvals });
+        const stale = m.status === 'live' ? '' : ' (last synced, not live)';
+        setAttrs(approvals, { 'aria-label': `Approvals: ${m.approvals} waiting for you${stale}`, 'data-count': m.approvals });
       }
     },
   };

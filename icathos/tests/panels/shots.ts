@@ -25,6 +25,7 @@ const SHOTS: Shot[] = [
   { name: 'panels-hud-1366x768', width: 1366, height: 768 },
   { name: 'panels-hud-1440x900', width: 1440, height: 900 },
   { name: 'panels-hud-1366x768-connecting', width: 1366, height: 768, query: 'status=connecting' },
+  { name: 'panels-hud-1366x768-resyncing', width: 1366, height: 768, query: 'status=resyncing' },
 ];
 
 const CHROME = process.env.ICATHOS_CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -127,7 +128,29 @@ export async function run(out: string, port: number): Promise<{ failures: string
     check(failures, live.origin === 'FIXTURE: sample data, not live workers', `origin badge ${live.origin}`);
     check(failures, live.pointerEvents === 'none', 'the overlay lets clicks through to the canvas');
     const connecting = (results['panels-hud-1366x768-connecting'] as { bar: Awaited<ReturnType<typeof readTopBar>> }).bar;
-    check(failures, connecting.conn === 'Connecting…' && connecting.approvalsCount === '…' && connecting.claude.text.includes('…') && connecting.origin === null, 'connecting shows no figures');
+    check(failures, connecting.conn === 'Connecting… · not live' && connecting.approvalsCount === '…' && connecting.claude.text.includes('…') && connecting.origin === null, `connecting shows no figures and says not live (${connecting.conn})`);
+    check(failures, live.conn === '', 'live shows no connection badge');
+    // Resyncing: the last synced figures stay, dimmed, and the bar says plainly it is not live.
+    const resync = (results['panels-hud-1366x768-resyncing'] as { bar: Awaited<ReturnType<typeof readTopBar>> }).bar;
+    check(failures, resync.conn === 'Resyncing · not live', `resyncing badge (${resync.conn})`);
+    check(failures, resync.claude.text === live.claude.text, 'resyncing keeps the last synced figures');
+    check(failures, /not live/.test(resync.approvals), `approvals says not live while resyncing (${resync.approvals})`);
+
+    // "today" never shows a false 0%: a server "today 0%" whose last weekly reading is from before midnight reads unknown.
+    {
+      const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+      await open(page, port);
+      await page.evaluate(() => {
+        const u = structuredClone(window.__icathosPanels!.snapshot().usage.find((x) => x.provider === 'claude')!);
+        u.weekly.observedAt = '2026-12-01T04:55:00.000Z'; // 23:55 the night before, New York
+        u.today.usedPctOfWeekly = 0;
+        window.__icathosPanels!.setUsage(u);
+      });
+      const bar = await readTopBar(page);
+      results.todayBeforeMidnight = bar.claude;
+      check(failures, bar.claude.today === 'unknown' && / today unknown$/.test(bar.claude.text), `today before midnight (${bar.claude.text})`);
+      await page.close();
+    }
 
     // Keyboard: Tab reaches the districts, both usage groups, Approvals and Update, in that order, with a visible focus ring.
     {
@@ -188,6 +211,10 @@ export async function run(out: string, port: number): Promise<{ failures: string
         await page.keyboard.press('Enter');
         await rec.hold(600);
       }
+      await page.evaluate(() => window.__icathosPanels!.setStatus('resyncing')); // the store lost its place: not live
+      await rec.hold(1500);
+      await page.evaluate(() => window.__icathosPanels!.setStatus('live'));
+      await rec.hold(800);
       await page.evaluate(() => window.__icathosPanels!.advance(15 * 60_000)); // 15 min on: readings go stale
       await rec.hold(1500);
       await page.evaluate(() => window.__icathosPanels!.advance(3 * 3600_000)); // past 3:10 PM: the session window resets

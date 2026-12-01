@@ -26,8 +26,9 @@ panels.select(workerId);
 - `mountPanels(host)` appends one `div.icp-overlay[data-icathos-panels]` to `host`: `position:
   absolute; inset: 0; z-index: 10; pointer-events: none`. Only the panels themselves take pointer
   events, so the map stays clickable between them. Mount it after the canvas, in the same host.
-- `update(state, status)` takes exactly what `ClientStore.onChange` gives. Before the first
-  snapshot (`state === null`) the panels show "Connecting…" and no figures.
+- `update(state, status)` takes exactly what `ClientStore.onChange` gives, and never writes to
+  `state`. Before the first snapshot (`state === null`) the panels show "Connecting… · not live"
+  and no figures.
 - `select(id)` is the map's unit selection; the unit card (next PR) reads it.
 - `setReducedMotion(r)` follows the scene's `?motion=reduced`; the system setting and the scene's
   `ic-reduced-motion` class already turn transitions off.
@@ -42,6 +43,15 @@ panels.select(workerId);
   number), stale (greyed, with its age), reset and unknown (no number, with the reason in the
   tooltip). Today's share of the weekly limit is `today.usedPctOfWeekly` ("≥ N%" when partial). A
   bar warns at 80%.
+- **Today's share is never a false 0%.** Besides the server's `usedPctOfWeekly`, the panels check the
+  data themselves: no weekly reading since today's midnight, or a `dayStart` that is no longer today
+  on the owner's clock, shows "unknown" with the reason (`todayUnknownReason`). This guards against
+  contract bugs without redefining the contract.
+- **Snapshots are read-only.** The panels only read them; the preview and the tests deep-freeze every
+  snapshot they pass in, so a write would throw.
+- **Not live is said plainly.** While the store is `resyncing`, the top bar shows "Resyncing · not
+  live", dims the last synced figures, and says so in their tooltips and labels; while `connecting`,
+  it shows no figures at all.
 - **Fixture data says so on screen** (the `origin.label` note under the top bar).
 - **A button with no contract command yet** stays focusable, is marked `aria-disabled`, and says why
   (tooltip and a described-by note). Update & restart has no command until Stage 4. The Approvals

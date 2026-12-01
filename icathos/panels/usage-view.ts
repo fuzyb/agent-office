@@ -5,9 +5,13 @@
 // - `describeWindow` decides fresh / stale / reset / unknown; a fresh number shows, a stale one shows
 //   greyed with its age, reset and unknown show no number and say why.
 // - Today's share is `today.usedPctOfWeekly`: "≥ N%" when partial, the unknown reason when null.
+//   The panels also refuse to show it (unknown, never 0%) unless a weekly reading was taken since
+//   today's midnight; see `todayUnknownReason`. This checks the data, it doesn't redefine the contract.
+// - The panels never write to a snapshot: every function here only reads (a test runs them on a
+//   deep-frozen snapshot).
 // - A provider missing from the snapshot is "not reported", never zero.
 import { describeWindow, type Provider, type ProviderUsage, type UsageWindow, type WindowStatus } from './contract.js';
-import { ageText, pctText, resetText } from './format.js';
+import { ageText, localDate, pctText, resetText } from './format.js';
 
 /** The spec's warning line: a bar warns at 80% of its limit. */
 export const WARN_AT = 80;
@@ -92,10 +96,34 @@ function bar(w: UsageWindow, what: string, nowMs: number, staleAfterMs: number, 
   }
 }
 
-function today(u: ProviderUsage, name: string): TodayView {
+/**
+ * Why today's share can't be shown, checked by the panels themselves so a backend bug can never put a
+ * false "0%" on screen: the number needs a weekly reading taken since today's midnight, and a
+ * `dayStart` that is still today on the owner's clock. `null` when the number may be shown.
+ */
+export function todayUnknownReason(u: ProviderUsage, nowMs: number): string | null {
   const t = u.today;
-  if (t.usedPctOfWeekly === null) {
-    return { known: false, value: 'unknown', describe: `${name} today: unknown. ${t.unknownReason ?? 'Not reported.'}` };
+  if (t.usedPctOfWeekly === null || !Number.isFinite(t.usedPctOfWeekly)) return t.unknownReason ?? 'Not reported.';
+  const dayStart = Date.parse(t.dayStart);
+  if (!Number.isFinite(dayStart)) return 'The start of today was not reported.';
+  let tzOk = true;
+  try {
+    // An hour after midnight is safely inside the measured day, even across a DST change.
+    if (localDate(dayStart + 3600_000, t.timeZone) !== localDate(nowMs, t.timeZone)) return 'The day has turned since this was measured; waiting for a new reading.';
+  } catch {
+    tzOk = false;
+  }
+  if (!tzOk) return `Unknown time zone "${t.timeZone}".`;
+  const observed = u.weekly.observedAt ? Date.parse(u.weekly.observedAt) : NaN;
+  if (!Number.isFinite(observed) || observed < dayStart) return 'No weekly reading since midnight.';
+  return null;
+}
+
+function today(u: ProviderUsage, name: string, nowMs: number): TodayView {
+  const t = u.today;
+  const why = todayUnknownReason(u, nowMs);
+  if (why !== null || t.usedPctOfWeekly === null) {
+    return { known: false, value: 'unknown', describe: `${name} today: unknown. ${why ?? 'Not reported.'}` };
   }
   const value = `${t.partial ? '≥ ' : ''}${pctText(t.usedPctOfWeekly)}`;
   const notes = [
@@ -129,7 +157,7 @@ export function providerView(provider: Provider, usage: ProviderUsage | undefine
     name,
     session: bar(usage.session, `${name} session`, nowMs, usage.staleAfterMs, tz),
     weekly: bar(usage.weekly, `${name} weekly`, nowMs, usage.staleAfterMs, tz),
-    today: today(usage, name),
+    today: today(usage, name, nowMs),
   };
 }
 

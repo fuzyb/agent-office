@@ -65,7 +65,8 @@ test('the 80% warning line', () => {
 
 test("today's share: a partial reading is a lower bound; a reset during the day is said", () => {
   const today = { usedPctOfWeekly: 3, dayStart: iso(FIXTURE_NOW - 12 * 3600_000), timeZone: TZ, baselineObservedAt: iso(FIXTURE_NOW), partial: true, resetCrossed: true, unknownReason: null };
-  const v = providerView('claude', usage({ today }), FIXTURE_NOW, TZ);
+  const weekly = win({ usedPct: 20, observedAt: iso(FIXTURE_NOW - 60_000) });
+  const v = providerView('claude', usage({ today, weekly }), FIXTURE_NOW, TZ);
   assert.equal(v.today.value, '≥ 3%');
   assert.match(v.today.describe, /lower bound/);
   assert.match(v.today.describe, /reset during the day/);

@@ -4,9 +4,14 @@
 //   ?clock=manual      the clock stays at the fixture's "now" until the test hook moves it
 //   ?motion=reduced    transitions off
 //   ?status=connecting show the panels before the first snapshot
+//   ?status=resyncing  show the last synced snapshot while not live
+//
+// Every snapshot handed to the panels is deep-frozen, so a panel that wrote to one would throw
+// (modules run in strict mode) and the screenshot checks would catch the error.
 import './preview.css';
 import { mountPanels } from '../index.js';
-import type { ProviderUsage, Snapshot } from '../contract.js';
+import type { ProviderUsage, Snapshot, SyncStatus } from '../contract.js';
+import { deepFreeze } from '../freeze.js';
 import { FIXTURE_NOW, FIXTURE_SNAPSHOT } from '../fixture-snapshot.js';
 
 declare global {
@@ -17,6 +22,9 @@ declare global {
       advance(ms: number): void;
       /** Replace one provider's usage, the way a `usage.updated` event would (fixture driver). */
       setUsage(usage: ProviderUsage): void;
+      /** The sync status a ClientStore would report. */
+      setStatus(status: SyncStatus): void;
+      /** The current (frozen) snapshot; clone it before changing anything. */
       snapshot(): Snapshot;
     };
   }
@@ -34,9 +42,10 @@ if (!app) throw new Error('icathos panels preview: #app is missing');
 const reduced = params.get('motion') === 'reduced' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const panels = mountPanels(app, { now, timeZone: 'America/New_York', tickMs: manual ? 0 : 30_000, reducedMotion: reduced });
 
-let snap: Snapshot = structuredClone(FIXTURE_SNAPSHOT);
-if (params.get('status') === 'connecting') panels.update(null, 'connecting');
-else panels.update(snap, 'live');
+let snap: Snapshot = deepFreeze(structuredClone(FIXTURE_SNAPSHOT));
+const asked = params.get('status');
+let status: SyncStatus = asked === 'connecting' || asked === 'resyncing' ? asked : 'live';
+panels.update(status === 'connecting' ? null : snap, status);
 
 window.__icathosPanels = {
   ready: true,
@@ -45,12 +54,16 @@ window.__icathosPanels = {
     panels.refresh();
   },
   setUsage(usage) {
-    snap = {
+    snap = deepFreeze({
       ...snap,
       seq: snap.seq + 1,
-      usage: [...snap.usage.filter((u) => u.provider !== usage.provider), usage].sort((a, b) => (a.provider < b.provider ? -1 : 1)),
-    };
-    panels.update(snap, 'live');
+      usage: [...snap.usage.filter((u) => u.provider !== usage.provider), structuredClone(usage)].sort((a, b) => (a.provider < b.provider ? -1 : 1)),
+    });
+    panels.update(snap, status);
+  },
+  setStatus(s) {
+    status = s;
+    panels.update(s === 'connecting' ? null : snap, s);
   },
   snapshot: () => snap,
 };

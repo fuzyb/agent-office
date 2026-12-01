@@ -16,6 +16,11 @@ export function resetText(resetsAtMs: number, nowMs: number, timeZone: string): 
   return `resets ${clockTime(resetsAtMs, timeZone, resetsAtMs - nowMs >= 20 * 3600_000)}`;
 }
 
+/** The calendar date ("2026-12-01") at `ms` on the clock of `timeZone`. Throws for an unknown zone. */
+export function localDate(ms: number, timeZone: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+}
+
 /** A reading's age in plain words: "just now", "4 min old", "2 h old", "3 d old". */
 export function ageText(ageMs: number): string {
   const min = Math.floor(ageMs / 60_000);
