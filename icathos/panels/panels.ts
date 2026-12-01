@@ -11,6 +11,7 @@
 import type { Snapshot, SyncStatus, WorkerId } from './contract.js';
 import { approvalItems, districtViews } from './derive.js';
 import { h, setText } from './dom.js';
+import { shownSync } from './sync-view.js';
 import { createTopBar } from './topbar.js';
 import { usageViews } from './usage-view.js';
 
@@ -72,10 +73,12 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
 
   function render(): void {
     const t = now();
+    // Never "live" unless the store says exactly live and there is a snapshot (sync-view.ts).
+    const shown = shownSync(state, status);
     const districts = state ? districtViews(state) : [];
     if (!districts.some((d) => d.id === district)) district = districts[0]?.id ?? null;
     topbar.update({
-      status,
+      status: shown,
       districts,
       selectedDistrict: district,
       usage: state ? usageViews(state.usage, t, tz) : null,
@@ -85,7 +88,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
     const fixture = state?.origin.kind === 'fixture';
     origin.hidden = !fixture;
     setText(origin, fixture ? state!.origin.label : '');
-    root.dataset.status = status;
+    root.dataset.status = shown;
   }
 
   const tick = opts.tickMs ?? 30_000;

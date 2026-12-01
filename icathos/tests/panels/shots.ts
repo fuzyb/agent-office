@@ -136,6 +136,18 @@ export async function run(out: string, port: number): Promise<{ failures: string
     check(failures, resync.claude.text === live.claude.text, 'resyncing keeps the last synced figures');
     check(failures, /not live/.test(resync.approvals), `approvals says not live while resyncing (${resync.approvals})`);
 
+    // Fail closed: a status the panels don't know (a later API's, or a bug's) is never shown as live.
+    {
+      const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+      await open(page, port);
+      await page.evaluate("window.__icathosPanels.setStatus('gap')");
+      const odd = await readTopBar(page);
+      const dimmed = await page.evaluate(() => document.querySelector('.icp-topbar')!.getAttribute('data-status'));
+      results.unknownStatus = { conn: odd.conn, dimmed };
+      check(failures, odd.conn === 'Resyncing · not live' && dimmed === 'resyncing' && /not live/.test(odd.approvals), `an unknown status shows "Resyncing · not live" (${odd.conn}, ${dimmed})`);
+      await page.close();
+    }
+
     // "today" never shows a false 0%: a server "today 0%" whose last weekly reading is from before midnight reads unknown.
     {
       const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });

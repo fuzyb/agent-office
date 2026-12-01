@@ -137,15 +137,16 @@ export function createTopBar(opts: TopBarOptions): TopBar {
   return {
     el,
     update(m) {
-      // Anything but `live` is said plainly: the figures below are then the last synced ones (or none).
-      setText(conn, m.status === 'connecting' ? 'Connecting… · not live' : m.status === 'resyncing' ? 'Resyncing · not live' : '');
+      // Fail closed: only exactly `live` drops the badge. Anything else is said plainly; the figures
+      // below are then the last synced ones (or none).
+      setText(conn, m.status === 'live' ? '' : m.status === 'connecting' ? 'Connecting… · not live' : 'Resyncing · not live');
       setAttrs(conn, {
         title:
-          m.status === 'resyncing'
-            ? 'Not live: the panels lost their place in the event stream and are catching up. The figures shown are the last synced ones and may be out of date.'
+          m.status === 'live'
+            ? null
             : m.status === 'connecting'
               ? 'Not live: waiting for the first snapshot.'
-              : null,
+              : 'Not live: the feed may have a gap it has not caught up on yet. The figures shown are the last synced ones and may be out of date.',
       });
       setAttrs(el, { 'data-status': m.status });
       const notLive = m.status !== 'live' ? 'Not live, last synced figures: ' : '';

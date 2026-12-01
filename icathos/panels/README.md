@@ -53,9 +53,14 @@ panels.select(workerId);
   - When `partial` is set, it's a lower bound ("≥ N%").
 - **Snapshots are read-only.** The panels only read them; the preview and the tests deep-freeze every
   snapshot they pass in, so a write would throw.
-- **Not live is said plainly.** While the store is `resyncing`, the top bar shows "Resyncing · not
-  live", dims the last synced figures, and says so in their tooltips and labels; while `connecting`,
-  it shows no figures at all.
+- **Never "live" while the feed may have a gap; not live is said plainly** (`sync-view.ts`). The
+  panels can't see the event stream, so they never claim more than the store does, and they fail
+  closed:
+  - they show "live" only when there is a snapshot and the store reports exactly `live`;
+  - with no snapshot, they show "Connecting… · not live" and no figures at all;
+  - with a snapshot and any other status, they show "Resyncing · not live". That includes a status a
+    later API might add, or a bad value. The last synced figures are dimmed, and their tooltips and
+    labels say so.
 - **Stage 2 has three real states: working, needs you and done** (Sky, #26 7320139175; `stage.ts`).
   Pause moves to Stage 3, so "paused" is never shown as a state, label or count, even when a worker
   reports it: no district says "paused", and the unit card's Pause button (PR 2) stays disabled with
