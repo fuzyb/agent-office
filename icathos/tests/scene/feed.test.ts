@@ -85,9 +85,8 @@ test('the fixture is labelled as sample data and hands out its timeline once, in
   for (const e of [...first, ...rest]) assert.equal(s.applyEvent(e), true, `${e.seq} ${e.type}`);
 });
 
-test("the fixture's Codex reading is stale, to show the unknown state", () => {
-  const snap = fixtureSnapshot();
-  const codex = snap.usage.find((u) => u.provider === 'codex')!;
-  const age = (Date.parse(snap.at) - Date.parse(codex.readAt!)) / 1000;
-  assert.ok(age > codex.staleAfterSec);
+test("the fixture's Codex usage is unknown: nothing reported, never a guessed number", () => {
+  const codex = fixtureSnapshot().usage.find((u) => u.provider === 'codex')!;
+  assert.equal(codex.readAt, null);
+  assert.deepEqual([codex.session.usedPct, codex.weekly.usedPct, codex.todayShareOfWeeklyPct], [null, null, null]);
 });

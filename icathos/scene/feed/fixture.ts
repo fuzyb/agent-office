@@ -50,13 +50,14 @@ export function fixtureSnapshot(): Snapshot {
     readAt: iso(-1 * MIN),
     staleAfterSec: 15 * 60,
   };
+  // Codex usage is unknown until an approved reader exists: nothing reported, so every number stays unknown.
   const codex: ProviderUsage = {
     provider: 'codex',
-    session: { usedPct: 22, resetsAt: iso(2 * 60 * MIN) },
-    weekly: { usedPct: 9, resetsAt: null },
-    todayShareOfWeeklyPct: 3,
-    source: 'Codex usage (fixture)',
-    readAt: iso(-3 * 60 * MIN), // three hours old: stale, so shown as unknown
+    session: { usedPct: null, resetsAt: null },
+    weekly: { usedPct: null, resetsAt: null },
+    todayShareOfWeeklyPct: null,
+    source: 'Not reported (no approved Codex usage reader yet)',
+    readAt: null,
     staleAfterSec: 15 * 60,
   };
   return {
