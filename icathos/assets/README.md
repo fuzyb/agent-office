@@ -87,9 +87,9 @@ npx vite build --config icathos/assets/vite.config.ts     # icathos/dist/assets-
 
 ```
 npx tsc -p icathos/assets/tsconfig.json
-node --import tsx --test icathos/tests/assets/*.test.ts
+node --import tsx --test icathos/assets/tests/*.test.ts
 npx vite build --config icathos/assets/vite.config.ts
-node --import tsx icathos/tests/assets/shots.ts <out-dir> [port] [--record]
+node --import tsx icathos/assets/tests/shots.ts <out-dir> [port] [--record]
 ```
 
 The last one serves the build on a unique port (default 4796), takes the screenshots in headless Chrome with

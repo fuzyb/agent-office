@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { CATALOG } from '../../assets/catalog.js';
-import { AMBIENT, DIRECT, createIsoLights, faceBrightness, material, sharedMaterials } from '../../assets/materials.js';
-import { PALETTE, PALETTE_HEX } from '../../assets/palette.js';
-import { createTileField, mockupIslandCells } from '../../assets/rock.js';
+import { CATALOG } from '../catalog.js';
+import { AMBIENT, DIRECT, createIsoLights, faceBrightness, material, sharedMaterials } from '../materials.js';
+import { PALETTE, PALETTE_HEX } from '../palette.js';
+import { createTileField, mockupIslandCells } from '../rock.js';
 
 const hex = (c: THREE.Color) => `#${c.getHexString()}`;
 

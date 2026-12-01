@@ -5,12 +5,12 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { CATALOG } from '../../assets/catalog.js';
-import { triangleCount } from '../../assets/geometry.js';
-import { exportGlb } from '../../assets/glb.js';
-import { PALETTE_HEX } from '../../assets/palette.js';
+import { CATALOG } from '../catalog.js';
+import { triangleCount } from '../geometry.js';
+import { exportGlb } from '../glb.js';
+import { PALETTE_HEX } from '../palette.js';
 
-const GLB_DIR = resolve(import.meta.dirname, '../../assets/glb');
+const GLB_DIR = resolve(import.meta.dirname, '../glb');
 
 const load = (bytes: ArrayBuffer) => new Promise<GLTF>((ok, fail) => new GLTFLoader().parse(bytes, '', ok, fail));
 

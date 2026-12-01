@@ -1,12 +1,12 @@
 // The factories return valid, low-poly, shared geometry, at the mockup's sizes.
-//   node --import tsx --test icathos/tests/assets/*.test.ts
+//   node --import tsx --test icathos/assets/tests/*.test.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { CATALOG } from '../../assets/catalog.js';
-import { PX, box, drawCalls, prismFromRings, triangleCount } from '../../assets/geometry.js';
-import { createRockTile, createTileField, mockupIslandCells, mockupTileVariant } from '../../assets/rock.js';
-import { FOOTPRINT, createArch, createBrokenWall, createPillar } from '../../assets/stone.js';
+import { CATALOG } from '../catalog.js';
+import { PX, box, drawCalls, prismFromRings, triangleCount } from '../geometry.js';
+import { createRockTile, createTileField, mockupIslandCells, mockupTileVariant } from '../rock.js';
+import { FOOTPRINT, createArch, createBrokenWall, createPillar } from '../stone.js';
 
 function meshes(o: THREE.Object3D): THREE.Mesh[] {
   const out: THREE.Mesh[] = [];

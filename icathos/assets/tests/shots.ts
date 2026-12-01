@@ -1,7 +1,7 @@
 // Deterministic headless screenshots, and a turntable recording, of the built preview page.
 //
 //   npx vite build --config icathos/assets/vite.config.ts
-//   node --import tsx icathos/tests/assets/shots.ts <out-dir> [port] [--record]
+//   node --import tsx icathos/assets/tests/shots.ts <out-dir> [port] [--record]
 //
 // Serves icathos/dist/assets-preview with `vite preview` on a unique port (default 4796), opens it in headless
 // Chrome through playwright-core (already in the repo) with the clock on manual and software WebGL
@@ -94,7 +94,7 @@ async function record(browser: Browser, port: number, out: string): Promise<{ fr
 
 export async function takeShots(out: string, port: number, shots: Shot[], withRecording: boolean): Promise<Record<string, unknown>> {
   mkdirSync(out, { recursive: true });
-  const server = await preview({ configFile: resolve(import.meta.dirname, '../../assets/vite.config.ts'), preview: { port, strictPort: true, host: '127.0.0.1' } });
+  const server = await preview({ configFile: resolve(import.meta.dirname, '../vite.config.ts'), preview: { port, strictPort: true, host: '127.0.0.1' } });
   const results: Record<string, unknown> = {};
   const browser = await chromium.launch({
     executablePath: CHROME,
@@ -121,7 +121,7 @@ export async function takeShots(out: string, port: number, shots: Shot[], withRe
 if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {
   const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
   const out = args[0];
-  if (!out) throw new Error('usage: node --import tsx icathos/tests/assets/shots.ts <out-dir> [port] [--record]');
+  if (!out) throw new Error('usage: node --import tsx icathos/assets/tests/shots.ts <out-dir> [port] [--record]');
   const port = Number(args[1] ?? 4796);
   console.log(JSON.stringify(await takeShots(resolve(out), port, SHOTS, process.argv.includes('--record')), null, 2));
 }

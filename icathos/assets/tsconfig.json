@@ -9,5 +9,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["./**/*.ts", "../tests/assets/**/*.ts"]
+  "include": ["./**/*.ts"]
 }
