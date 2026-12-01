@@ -8,10 +8,17 @@
 // The overlay is `position: absolute; inset: 0` above the canvas and lets pointer events through
 // everywhere except on the panels themselves, so the map stays clickable between them.
 // Every number and state it shows comes from the snapshot it was given; nothing is invented.
-import type { Snapshot, SyncStatus, WorkerId } from './contract.js';
+//
+// Layout (the mockup's command map): the top bar; the rundown and districts on the left; the unit
+// card on the right; the chat bar and team channel along the bottom.
+import { createChatBar } from './chatbar.js';
+import type { Command, CommandResult, Snapshot, SyncStatus, WorkerId } from './contract.js';
 import { approvalItems, districtViews } from './derive.js';
 import { h, setText } from './dom.js';
+import { createLeftColumn } from './sidepanels.js';
+import { chiefOf, channelLines, districtRows, rundownView, unitView } from './side-view.js';
 import { createTopBar } from './topbar.js';
+import { createUnitCard } from './unitcard.js';
 import { usageViews } from './usage-view.js';
 
 export interface PanelsOptions {
@@ -27,6 +34,11 @@ export interface PanelsOptions {
   onDistrict?(id: string): void;
   /** Turn transitions off (the system setting already does; this is for ?motion=reduced). */
   reducedMotion?: boolean;
+  /**
+   * Sends a unit-card or chat command (Talk, Send home) and resolves with the contract's result.
+   * Without it, the panels have no command channel and those buttons say so.
+   */
+  onCommand?(command: Command): Promise<CommandResult>;
 }
 
 export interface Panels {
@@ -65,8 +77,13 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
     updateUnavailable: UPDATE_UNAVAILABLE,
   });
 
+  const send = opts.onCommand ? (c: Command) => opts.onCommand!(c) : undefined;
+  const left = createLeftColumn();
+  const chat = createChatBar(send);
+  const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit') });
+
   const origin = h('div', { class: 'icp-origin', role: 'note', hidden: true });
-  const root = h('div', { class: 'icp-overlay', 'data-icathos-panels': '' }, topbar.el, origin);
+  const root = h('div', { class: 'icp-overlay', 'data-icathos-panels': '' }, topbar.el, origin, left.el, card.el, chat.el);
   root.classList.toggle('icp-reduced', Boolean(opts.reducedMotion));
   host.append(root);
 
@@ -80,6 +97,16 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       selectedDistrict: district,
       usage: state ? usageViews(state.usage, t, tz) : null,
       approvals: state ? approvalItems(state).length : null,
+    });
+    left.update(state ? rundownView(state, t, tz) : null, state ? districtRows(state) : []);
+    const unit = state ? unitView(state, selected, t, tz) : null;
+    card.update(unit);
+    const chief = state ? chiefOf(state) : null;
+    chat.update({
+      chief: chief ? { id: chief.id, name: chief.name } : null,
+      unit: unit ? { id: unit.id, name: unit.name } : null,
+      channel: state ? channelLines(state) : [],
+      ready: state !== null,
     });
     // Fixture data must say so on screen (api/README.md).
     const fixture = state?.origin.kind === 'fixture';

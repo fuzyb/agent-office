@@ -12,6 +12,7 @@ import { resolve } from 'node:path';
 import { chromium, type Page } from 'playwright-core';
 import { preview } from 'vite';
 import { recorder } from './record.js';
+import { sideChecks } from './side-checks.js';
 
 interface Shot {
   name: string;
@@ -21,11 +22,11 @@ interface Shot {
 }
 
 const SHOTS: Shot[] = [
-  { name: 'panels-hud-1920x1080', width: 1920, height: 1080 },
-  { name: 'panels-hud-1366x768', width: 1366, height: 768 },
-  { name: 'panels-hud-1440x900', width: 1440, height: 900 },
-  { name: 'panels-hud-1366x768-connecting', width: 1366, height: 768, query: 'status=connecting' },
-  { name: 'panels-hud-1366x768-resyncing', width: 1366, height: 768, query: 'status=resyncing' },
+  { name: 'panels-main-1920x1080', width: 1920, height: 1080 },
+  { name: 'panels-main-1366x768', width: 1366, height: 768 },
+  { name: 'panels-main-1440x900', width: 1440, height: 900 },
+  { name: 'panels-main-1366x768-connecting', width: 1366, height: 768, query: 'status=connecting' },
+  { name: 'panels-main-1366x768-resyncing', width: 1366, height: 768, query: 'status=resyncing' },
 ];
 
 const CHROME = process.env.ICATHOS_CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -116,7 +117,7 @@ export async function run(out: string, port: number): Promise<{ failures: string
     }
 
     // What the live fixture says.
-    const live = (results['panels-hud-1366x768'] as { bar: Awaited<ReturnType<typeof readTopBar>> }).bar;
+    const live = (results['panels-main-1366x768'] as { bar: Awaited<ReturnType<typeof readTopBar>> }).bar;
     check(failures, live.wordmark === 'ICATHOS', 'wordmark');
     check(failures, JSON.stringify(live.districts) === JSON.stringify(['Icathos [on]', 'Galexii']), `districts ${JSON.stringify(live.districts)}`);
     check(failures, live.claude.text === 'Claude · session 34% · resets 3:10 PM weekly 16% today 5%', `claude: ${live.claude.text}`);
@@ -127,11 +128,11 @@ export async function run(out: string, port: number): Promise<{ failures: string
     check(failures, live.update.disabled === 'true' && /no update command/.test(live.update.why ?? ''), 'update disabled with its reason');
     check(failures, live.origin === 'FIXTURE: sample data, not live workers', `origin badge ${live.origin}`);
     check(failures, live.pointerEvents === 'none', 'the overlay lets clicks through to the canvas');
-    const connecting = (results['panels-hud-1366x768-connecting'] as { bar: Awaited<ReturnType<typeof readTopBar>> }).bar;
+    const connecting = (results['panels-main-1366x768-connecting'] as { bar: Awaited<ReturnType<typeof readTopBar>> }).bar;
     check(failures, connecting.conn === 'Connecting… · not live' && connecting.approvalsCount === '…' && connecting.claude.text.includes('…') && connecting.origin === null, `connecting shows no figures and says not live (${connecting.conn})`);
     check(failures, live.conn === '', 'live shows no connection badge');
     // Resyncing: the last synced figures stay, dimmed, and the bar says plainly it is not live.
-    const resync = (results['panels-hud-1366x768-resyncing'] as { bar: Awaited<ReturnType<typeof readTopBar>> }).bar;
+    const resync = (results['panels-main-1366x768-resyncing'] as { bar: Awaited<ReturnType<typeof readTopBar>> }).bar;
     check(failures, resync.conn === 'Resyncing · not live', `resyncing badge (${resync.conn})`);
     check(failures, resync.claude.text === live.claude.text, 'resyncing keeps the last synced figures');
     check(failures, /not live/.test(resync.approvals), `approvals says not live while resyncing (${resync.approvals})`);
@@ -157,7 +158,8 @@ export async function run(out: string, port: number): Promise<{ failures: string
       const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
       await open(page, port);
       const text = await page.evaluate(() => (document.querySelector('.icp-overlay') as HTMLElement).innerText);
-      check(failures, !/paus/i.test(text), `"paused" shown on the panels: ${text}`);
+      // The unit card's disabled "Pause" button and its "Pause comes later" reason are allowed; a paused state is not.
+      check(failures, !/paus/i.test(text.replace(/Pause comes later|\bPause\b/g, '')), `"paused" shown on the panels: ${text}`);
       await page.close();
     }
 
@@ -178,7 +180,7 @@ export async function run(out: string, port: number): Promise<{ failures: string
       check(failures, JSON.stringify(order) === JSON.stringify(['icathos', 'galexii', 'claude', 'codex', 'icp-approvals', 'icp-update']), `tab order ${JSON.stringify(order)}`);
       await page.keyboard.press('Shift+Tab');
       await page.keyboard.press('Enter'); // Approvals is marked unavailable: nothing happens, no error
-      await page.screenshot({ path: resolve(out, 'panels-hud-1366x768-keyboard-focus.png'), clip: { x: 0, y: 0, width: 1366, height: 120 } });
+      await page.screenshot({ path: resolve(out, 'panels-main-1366x768-keyboard-focus.png'), clip: { x: 0, y: 0, width: 1366, height: 120 } });
       // Data changes don't steal focus.
       await page.evaluate(() => {
         const u = structuredClone(window.__icathosPanels!.snapshot().usage.find((x) => x.provider === 'claude')!);
@@ -200,35 +202,41 @@ export async function run(out: string, port: number): Promise<{ failures: string
       await page.close();
     }
 
-    // A short recording: usage readings arrive (fixture driver), the bars follow, one crosses the
-    // 80% warning line, then the clock runs on until the reading goes stale and later resets.
+    // The side panels: rundown, districts, unit card, chat bar, team channel.
+    await sideChecks(browser, (page, query) => open(page, port, query), out, (ok, what) => check(failures, ok, what), results);
+
+    // A short recording: units are selected in turn (as clicks on the map would), the card follows;
+    // a message is typed and sent (the preview refuses it, and says so); Send home asks to confirm;
+    // a usage reading arrives; the store goes "Resyncing · not live" and back.
     {
       const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
       await open(page, port);
       const rec = recorder(page, 10);
       await rec.hold(1000);
-      for (const pct of [48, 63, 82]) {
-        await page.evaluate((p) => {
-          const u = structuredClone(window.__icathosPanels!.snapshot().usage.find((x) => x.provider === 'claude')!);
-          u.session.usedPct = p;
-          window.__icathosPanels!.setUsage(u);
-        }, pct);
-        await rec.hold(1200);
+      for (const id of ['fx-codex-chief', 'fx-designer', 'fx-reviewer', 'fx-builder']) {
+        await page.evaluate((w) => window.__icathosPanels!.select(w), id);
+        await rec.hold(900);
       }
-      for (const b of ['galexii', 'icathos']) {
-        await page.focus(`.icp-district[data-district="${b}"]`);
-        await page.keyboard.press('Enter');
-        await rec.hold(600);
-      }
+      await page.click('.icp-unit [data-action="talk"]');
+      await page.keyboard.type('Status on the lighting pass?', { delay: 25 });
+      await rec.hold(300);
+      await page.keyboard.press('Enter');
+      await rec.hold(1400);
+      await page.click('.icp-unit [data-action="home"]');
+      await rec.hold(1000);
+      await page.click('.icp-unit [data-action="home"]');
+      await rec.hold(1300);
+      await page.evaluate(() => {
+        const u = structuredClone(window.__icathosPanels!.snapshot().usage.find((x) => x.provider === 'claude')!);
+        u.session.usedPct = 48;
+        window.__icathosPanels!.setUsage(u);
+      });
+      await rec.hold(1200);
       await page.evaluate(() => window.__icathosPanels!.setStatus('resyncing')); // the store lost its place: not live
       await rec.hold(1500);
       await page.evaluate(() => window.__icathosPanels!.setStatus('live'));
-      await rec.hold(800);
-      await page.evaluate(() => window.__icathosPanels!.advance(15 * 60_000)); // 15 min on: readings go stale
-      await rec.hold(1500);
-      await page.evaluate(() => window.__icathosPanels!.advance(3 * 3600_000)); // past 3:10 PM: the session window resets
-      await rec.hold(1500);
-      results.recordingFrames = await rec.save(browser, resolve(out, 'panels-hud-recording.webm'));
+      await rec.hold(1000);
+      results.recordingFrames = await rec.save(browser, resolve(out, 'panels-main-recording.webm'));
       await page.close();
     }
   } finally {

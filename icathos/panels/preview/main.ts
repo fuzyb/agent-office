@@ -10,7 +10,7 @@
 // (modules run in strict mode) and the screenshot checks would catch the error.
 import './preview.css';
 import { mountPanels } from '../index.js';
-import type { ProviderUsage, Snapshot, SyncStatus } from '../contract.js';
+import type { Command, CommandResult, ProviderUsage, Snapshot, SyncStatus } from '../contract.js';
 import { deepFreeze } from '../freeze.js';
 import { FIXTURE_NOW, FIXTURE_SNAPSHOT } from '../fixture-snapshot.js';
 
@@ -26,6 +26,10 @@ declare global {
       setStatus(status: SyncStatus): void;
       /** The current (frozen) snapshot; clone it before changing anything. */
       snapshot(): Snapshot;
+      /** Select a unit, as a click on the map would. */
+      select(id: string | null): void;
+      /** Commands the panels asked to send (the preview refuses them all). */
+      sent(): Command[];
     };
   }
 }
@@ -40,12 +44,29 @@ const app = document.getElementById('app');
 if (!app) throw new Error('icathos panels preview: #app is missing');
 
 const reduced = params.get('motion') === 'reduced' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-const panels = mountPanels(app, { now, timeZone: 'America/New_York', tickMs: manual ? 0 : 30_000, reducedMotion: reduced });
+
+// The preview has no backend, so it never sends a command anywhere. With ?commands=refuse (the
+// default) every command gets the contract's `not-available` refusal, which the panels must show;
+// with ?commands=none there is no command channel at all.
+const commands = params.get('commands') ?? 'refuse';
+const sent: Command[] = [];
+const onCommand =
+  commands === 'none'
+    ? undefined
+    : async (c: Command): Promise<CommandResult> => {
+        sent.push(c);
+        return { ok: false, code: 'not-available', message: 'this is the fixture preview, which has no backend; nothing was sent.' };
+      };
+
+const panels = mountPanels(app, { now, timeZone: 'America/New_York', tickMs: manual ? 0 : 30_000, reducedMotion: reduced, onCommand });
 
 let snap: Snapshot = deepFreeze(structuredClone(FIXTURE_SNAPSHOT));
 const asked = params.get('status');
 let status: SyncStatus = asked === 'connecting' || asked === 'resyncing' ? asked : 'live';
 panels.update(status === 'connecting' ? null : snap, status);
+// The mockup shows Builder 2 selected; ?select= picks another unit, ?select=none none.
+const pick = params.get('select') ?? 'fx-builder';
+if (pick !== 'none') panels.select(pick);
 
 window.__icathosPanels = {
   ready: true,
@@ -66,4 +87,6 @@ window.__icathosPanels = {
     panels.update(s === 'connecting' ? null : snap, s);
   },
   snapshot: () => snap,
+  select: (id) => panels.select(id),
+  sent: () => sent.slice(),
 };

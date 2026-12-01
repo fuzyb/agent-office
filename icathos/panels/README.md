@@ -1,8 +1,8 @@
 # Icathos panels: the HUD over the map
 
 The DOM overlay of the Icathos command map, in glass panels over the Scene desk's canvas: the top bar
-with the usage bars (this PR), then the unit card and side panels, the Task board and the Approvals
-tray (`../board/`). Plain TypeScript and DOM: no React, no lit, no new package. It imports nothing
+with the usage bars (PR 1), the side panels (PR 2: the rundown, the districts, the unit card, the chat
+bar and the team channel), then the Task board and the Approvals tray (`../board/`). Plain TypeScript and DOM: no React, no lit, no new package. It imports nothing
 from `src/client` or from outside `icathos/` (a test checks this).
 
 Owner of `icathos/panels/`, `icathos/board/` and `icathos/tests/panels/`: the Icathos Panels desk.
@@ -17,6 +17,7 @@ import { mountPanels } from '../panels/index.js';
 const panels = mountPanels(document.getElementById('app')!, {
   onSelectWorker: (id) => highlightUnit(id), // a panel picked a unit (board card, later PRs)
   reducedMotion: motion.reduced,
+  onCommand: (command) => sendCommand(command), // resolves with the contract's CommandResult
 });
 const store = new ClientStore({ send, onChange: (state, status) => panels.update(state, status) });
 // when the player clicks a unit on the map:
@@ -29,10 +30,14 @@ panels.select(workerId);
 - `update(state, status)` takes exactly what `ClientStore.onChange` gives, and never writes to
   `state`. Before the first snapshot (`state === null`) the panels show "Connecting… · not live"
   and no figures.
-- `select(id)` is the map's unit selection; the unit card (next PR) reads it.
+- `select(id)` is the map's unit selection; the unit card shows that unit (or asks for one).
+- `onCommand(command)` sends the unit card's and chat bar's commands (`worker.talk`,
+  `worker.send-home`) and resolves with the contract's `CommandResult`. Without it the panels have no
+  command channel, and Send and Send home say so. Every result, including a refusal such as `busy` or
+  `not-available`, is said on screen; a refused chat message stays in the box.
 - `setReducedMotion(r)` follows the scene's `?motion=reduced`; the system setting and the scene's
   `ic-reduced-motion` class already turn transitions off.
-- Every class is prefixed `icp-`; the stylesheet is imported by `index.ts`.
+- Every class is prefixed `icp-`; the stylesheets (`panels.css`, `side.css`) are imported by `index.ts`.
 
 ## Rules the panels keep
 
@@ -54,8 +59,9 @@ panels.select(workerId);
   it shows no figures at all.
 - **Stage 2 has three real states: working, needs you and done** (Sky, #26 7320139175; `stage.ts`).
   Pause moves to Stage 3, so "paused" is never shown as a state, label or count, even when a worker
-  reports it: no district says "paused", and the unit card's Pause button (PR 2) stays disabled with
-  "Pause comes later".
+  reports it: no district says "paused"; a unit in any state but those three reads "State
+  unavailable", and its own last message (which can describe that state) is left off its card and the
+  team channel; and the unit card's Pause button stays disabled with "Pause comes later".
 - **Fixture data says so on screen** (the `origin.label` note under the top bar) until Backend's
   read-only live feed lands.
 - **A button with no contract command yet** stays focusable, is marked `aria-disabled`, and says why
@@ -72,6 +78,11 @@ panels.select(workerId);
 | Usage bars, reset times, today's share | `snapshot.usage[]` via `describeWindow`, in the reading's time zone |
 | Districts | the `district` ids on workers and tasks, most workers in a Stage 2 state first |
 | Approvals count | tasks in Ready to merge, tasks with a `needs-owner` blocker, and workers with a `needs-owner` blocker whose task isn't already counted |
+| Rundown | counts from the snapshot, "as of" the owner's clock: tasks done today, tasks in progress, things blocked on anything but the owner, and things that need the owner (the Approvals items plus any needs-you worker not among them). The headline is the first blocker, else the first thing waiting for the owner. No Chief-written rundown exists in the contract yet. |
+| Districts panel | tasks done out of tasks listed in each district; no milestone is claimed |
+| Unit card | the selected worker: name, role and provider; its state (Working, Needs you, Done, or "State unavailable"); its blocker; its linked task's title and `progress` ("No task linked", "Its task is not in the snapshot" and "No progress reported" are said as such, never 0%); `lastMessage`; and its provider's usage (the contract has no per-worker usage) |
+| Team channel | each unit's `lastMessage`, units in a Stage 2 state, most recent state change first: the contract has no worker-to-worker messages yet, and the panel says so |
+| Chat targets | "Chief" is a worker whose role is chief (Claude first); the unit is the selection; "District" is unavailable (no command) |
 
 ## The contract shim (temporary)
 
@@ -88,6 +99,13 @@ When #21 merges, `contract.ts` becomes re-exports of `../api/`, the preview feed
 - **Approvals**: there is no approvals model (plain summary, review verdict, risk, media, head). The
   count is derived from tasks and blockers until one exists.
 - **Update & restart**: no command (Stage 4, owner-gated).
+- **The rundown**: no Chief-written briefing (what shipped overnight, blockers in words, the time it was
+  written). The panel counts from the snapshot until one exists.
+- **The team channel**: no worker-to-worker messages (from, to, text, time). The panel shows each
+  unit's latest words until they exist.
+- **Per-worker usage**: the unit card shows its provider's usage, labelled "all workers".
+- **District talk**: no command to message a whole district.
+- **Media**: no screenshots or recordings on workers or tasks, so the card's media box says none are reported.
 
 ## Commands (from the repository root)
 
@@ -101,8 +119,9 @@ node --import tsx icathos/tests/panels/shots.ts <out-dir> 4796  # screenshots, D
 
 The screenshot run serves the build with `vite preview` on the given port and stops it afterwards. It
 uses the system Chrome (`ICATHOS_CHROME` to point elsewhere), the fixture's fixed clock, and checks
-what the top bar says, the Tab order and focus ring, focus surviving a data update, and reduced
-motion. The recording is encoded by Chrome's own MediaRecorder from captured frames, so no ffmpeg
+what the top bar and side panels say (`side-checks.ts`), that nothing overlaps at 1366×768, the
+chat and Send home commands and their refusals, Pause doing nothing, the Tab order and focus ring,
+focus surviving a data update, and reduced motion. The recording is encoded by Chrome's own MediaRecorder from captured frames, so no ffmpeg
 or download is needed.
 
 Fonts: Space Grotesk and Inter are not bundled (no font files were approved, nothing is fetched at

@@ -3,7 +3,9 @@
 // The panels must import the contract's types, never redefine them. PR #21 is not merged yet, so
 // `icathos/api/` does not exist on main and cannot be imported. Until it lands, this file carries
 // the SAME shapes, copied without change from PR #21's head 7f91640585863d4602e312fb9119ac0f81740dff
-// (api/model.ts, and `describeWindow` from api/usage.ts). It is UNAPPROVED material.
+// (api/model.ts, `describeWindow` from api/usage.ts, and the command shapes from api/protocol.ts).
+// It is UNAPPROVED material, and #21 is being revised after review: the panels rely on these shapes
+// only, not on #21's current behaviour, and guard the data themselves (see usage-view.ts).
 //
 // When #21 merges, this file is replaced by re-exports, and nothing else in the panels changes:
 //
@@ -123,6 +125,20 @@ export interface Snapshot {
 
 /** From api/client.ts. */
 export type SyncStatus = 'connecting' | 'live' | 'resyncing';
+
+// ── From api/protocol.ts (unchanged): the unit card's commands ──────────────
+// After #21: export type { Command, CommandResult, CommandErrorCode } from '../api/protocol.js';
+
+export type Command =
+  | { type: 'worker.pause'; workerId: WorkerId }
+  | { type: 'worker.resume'; workerId: WorkerId }
+  | { type: 'worker.send-home'; workerId: WorkerId }
+  | { type: 'worker.talk'; workerId: WorkerId; text: string }
+  | { type: 'worker.assign'; workerId: WorkerId; taskId: TaskId };
+
+export type CommandErrorCode = 'invalid' | 'unknown-worker' | 'unknown-task' | 'invalid-transition' | 'busy' | 'not-available';
+
+export type CommandResult = { ok: true; seq: number } | { ok: false; code: CommandErrorCode; message: string };
 
 // ── From api/usage.ts (unchanged) ────────────────────────────────────────────
 
