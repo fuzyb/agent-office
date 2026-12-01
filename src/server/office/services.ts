@@ -9,6 +9,8 @@ import { Services } from '../services.js';
 import { ImageProxy } from '../decor.js';
 import { Ledger } from '../usage.js';
 import { PlanLimitsReader } from '../limits.js';
+import { appServerLauncher, CodexLimitsReader } from '../codex-limits.js';
+import { Observer } from '../observer.js';
 import { Webhook } from '../webhook.js';
 import { Machine } from '../machine.js';
 import type { Floor } from '../floor.js';
@@ -64,14 +66,18 @@ export function createServices(ctx: Ctx): BuildingServices {
   // Accounts revoked from the terminal while the office was closed leave their sign-ins behind.
   if (!accounts.unreadableFile) signins.prune(new Set(accounts.state(new Set()).accounts.map((a) => a.id)));
 
+  // The read-only feed Icathos reads (GET /api/observer): worker states, task links and plan limits.
+  const observer = new Observer();
+
   // The Claude plan's 5-hour and weekly limits, for the meter under the workers: the office's own
   // plan, and each account's own once it runs on a Claude sign-in of its own.
   const limits = new PlanLimitsReader(
     claudeBin,
     childEnv(),
-    () => [...clients.values()].some((c) => limitsOf(c) === limits),
+    () => observer.watching() || [...clients.values()].some((c) => limitsOf(c) === limits),
     (state) => {
       for (const c of clients.values()) if (limitsOf(c) === limits) ctx.sendTo(c, { t: 'limits', state });
+      observer.setLimits('claude', state);
     },
   );
   const accountLimits = new Map<string, { key: string; reader: PlanLimitsReader }>();
@@ -96,6 +102,13 @@ export function createServices(ctx: Ctx): BuildingServices {
     }
     return a.reader;
   };
+
+  // The Codex plan's limits, for Icathos only: read while it watches, through `codex app-server`.
+  const codexLimits = new CodexLimitsReader({
+    launcher: appServerLauncher(resolveCommand('codex'), childEnv()),
+    wanted: () => observer.watching(),
+    onChange: (state) => observer.setLimits('codex', state),
+  });
 
   // Slack / Discord pings for workers that need input or finish (set from ⚙️ Settings or --webhook).
   const webhook = new Webhook(cfg.dataDir, (workerId) => (workerId && ctx.workerFloor(workerId)?.def.name) || ctx.officeName, (state) => ctx.broadcast({ t: 'notify', state }));
@@ -126,7 +139,7 @@ export function createServices(ctx: Ctx): BuildingServices {
     });
   };
 
-  return { sky, themes, maps, prompts, leaveOnMerge, ledger, signins, limits, accountLimits, webhook, machine, limitsOf, pumpQueues };
+  return { sky, themes, maps, prompts, leaveOnMerge, ledger, signins, limits, accountLimits, webhook, machine, limitsOf, pumpQueues, observer, codexLimits };
 }
 
 /** What's made once the floors are open: the SSH team, the tailnet, workers' web servers, pictures and upgrades. */
