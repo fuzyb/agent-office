@@ -1,5 +1,6 @@
 // The units on the map, kept in step with the feed: one hooded figure per worker, walking to its desk when it
-// joins and out by the gate when it leaves (desks are the map's own placement: seats.ts). Its ring and visor
+// joins and out by the gate when it leaves. Desks are SCENE-LOCAL placement (seats.ts), not assigned by the
+// runtime: the feed has no desk for a worker, and nothing here implies it chose one. Its ring and visor
 // show its state from the feed; its station lights up with that state once it is there, and goes dark when it
 // leaves. Feed data is read-only here: nothing is ever written back to a worker or a snapshot.
 import * as THREE from 'three';
@@ -37,7 +38,8 @@ export interface UnitsLayer {
   /** The unit under a normalised device point, if any. */
   pick(raycaster: THREE.Raycaster): string | null;
   /** The desk a unit has (s1..s6), or null. */
-  station(id: string): string | null;
+  /** The desk the scene placed a unit at (scene-local placement, never from the runtime), or null. */
+  sceneDesk(id: string): string | null;
   /** World position of a unit's head (for its label and speech bubble). */
   anchor(id: string): THREE.Vector3 | null;
   ids(): string[];
@@ -136,7 +138,7 @@ export function createUnitsLayer(stations: StationVisual[]): UnitsLayer {
       );
       return (hits[0]?.object.userData.unitId as string | undefined) ?? null;
     },
-    station(id) {
+    sceneDesk(id) {
       return tracked.get(id)?.station ?? null;
     },
     anchor(id) {

@@ -52,7 +52,7 @@ function run(reduced: boolean) {
 test('on opening, each worker has a desk and each station shows the state of the worker at it', () => {
   const { states, layer } = run(false);
   assert.deepEqual(
-    ['fx-builder', 'fx-chief', 'fx-codex-chief', 'fx-designer', 'fx-paused', 'fx-reviewer'].map((id) => layer.station(id)),
+    ['fx-builder', 'fx-chief', 'fx-codex-chief', 'fx-designer', 'fx-paused', 'fx-reviewer'].map((id) => layer.sceneDesk(id)),
     ['s1', 's3', 's4', 's6', 's5', 's2'],
   );
   assert.deepEqual(states(), { s1: 'working', s2: 'working', s3: 'working', s4: 'needs-you', s5: null, s6: 'done' });
@@ -65,7 +65,7 @@ test("a worker sent home darkens its desk at once and walks out; a newcomer walk
   assert.ok(layer.ids().includes('fx-designer'), 'walking out');
   assert.equal(feed.store.state?.workers.some((w) => w.id === 'fx-designer'), false);
   until(4100);
-  assert.equal(layer.station('fx-reviewer-k'), 's6');
+  assert.equal(layer.sceneDesk('fx-reviewer-k'), 's6');
   assert.equal(states().s6, null, 'still walking in');
   until(9000);
   assert.equal(states().s6, 'working');
