@@ -50,9 +50,9 @@ export function createStage(container: HTMLElement): Stage {
     citadel,
     size,
     render(seconds, reducedMotion) {
+      for (const fn of hooks) fn(seconds, reducedMotion); // the feed and the units first, so stations show this frame's state
       citadel.update(seconds, reducedMotion);
       for (const s of citadel.stations) s.update(seconds, reducedMotion);
-      for (const fn of hooks) fn(seconds, reducedMotion);
       renderer.render(scene, camera);
     },
     toScreen(p) {

@@ -17,28 +17,58 @@ obelisk and conduits, and its palette. A fixed orthographic camera reproduces th
 | `layout.ts` | The island, ruins, arch, workstations, obelisk and gate, in the mockup's tiles and pixels (pure). |
 | `palette.ts` | The mockup's palette and the state colours. |
 | `camera.ts`, `stage.ts` | The fixed camera; the renderer and the frame loop. |
-| `world/citadel.ts` | The island, its rock, the ruins, the obelisk, the conduits. |
-| `world/stations.ts`, `world/station-look.ts` | A workstation, and how it looks in each state (pure). |
-| `world/shade.ts`, `world/mesh.ts`, `world/glow.ts` | Baked flat shading in the mockup's light; geometry helpers; glows. |
+| `world/citadel.ts` | The island, rock, ruins, arch, wall and obelisk: the Art desk's kit (`icathos/assets`) placed at the mockup's positions, under the kit's calibrated light. |
+| `world/stations.ts` | A workstation from the kit with its conduit from the obelisk and a bead of light while working; the feed's state or idle (no paused look). |
+| `feed/source.ts` | The map's feed: the contract's `ClientStore` (`icathos/api`) over its fixture backend (`icathos/server/fixtures.ts`), snapshot-only recovery, and a fixture timeline that drives the backend's own drivers and commands. |
+| `seats.ts` | Which desk each worker stands at: **scene-local placement**, not assigned by the runtime (the contract has no desk for a worker). Pure. |
+| `paths.ts`, `walk.ts` | A* routes round the ruins; where each unit is over time: walking in from the gate, across, or out (pure). |
+| `world/units.ts` | The hooded units, drawn by the kit's unit crowd, kept in step with the feed; each station shows its unit's state once the unit is there. |
+| `overlay.ts` | Unit names (buttons, so units can be chosen by keyboard) and the selected unit's speech bubble. |
+| `mount.ts` | `mountScene(container)`: the scene layer at the bottom of a container, under any DOM overlay. |
+| `selection.ts` | The selection seam: `icathos:selection` and `icathos:select-request` DOM events (pure, tested). |
 | `motion.ts` | Reduced motion (system setting or `?motion=reduced`) and the clock (`?clock=manual` for tests). |
 | `sky.ts` | The mockup's night sky and stars, behind the canvas. |
 
 ## Commands (from the repository root)
 
 ```sh
-npx tsc -p icathos/scene/tsconfig.json                       # typecheck (scene, board and their tests)
+npx tsc -p icathos/scene/tsconfig.json                       # typecheck (the scene and its tests)
 node --import tsx --test icathos/tests/scene/*.test.ts       # tests
 npx vite build --config icathos/scene/vite.config.ts         # build to icathos/dist/renderer
 npx vite --config icathos/scene/vite.config.ts               # dev server on 127.0.0.1:4790 (ICATHOS_PORT to change)
 node --import tsx icathos/tests/scene/shots.ts <out-dir> 4791  # deterministic screenshots of the build
+node --import tsx icathos/tests/scene/record.ts <out.webm> 4793 27  # a short recording (page-only, deterministic)
 ```
 
 The screenshots use the system Chrome (`ICATHOS_CHROME` to point elsewhere) with software WebGL
-(SwiftShader), a manual clock, and fixed times, so the same build gives the same pictures.
+(SwiftShader), a manual clock, and fixed times, so the same build gives the same pictures. The recording
+steps the same manual clock and screenshots the page at 15 fps, then plays the frames into a canvas that
+MediaRecorder encodes: it can only ever contain the page. Both go through `tests/scene/capture-guard.ts`, which:
+- launches headless Chrome only, with fixed flags, and refuses any screen- or tab-capture flag;
+- disables `getDisplayMedia` and `getUserMedia` inside the page;
+- before every capture, aborts unless the page is the app on its own loopback origin in headless Chrome.
+
+## Mounting under an overlay, and selection
+
+`mountScene(container)` adds `<div class="ic-scene">` (z-index 0) as the container's first child: the sky, the
+WebGL canvas, the unit labels and the fixture badge. An overlay (the Panels desk's HUD) is added after it in the
+same container, with `pointer-events: none` except on its own panels, so clicks fall through to the map.
+
+Selection needs no Scene import. Both events are dispatched on the container, and they bubble:
+
+| Event | Direction | `detail` |
+| --- | --- | --- |
+| `icathos:selection` | map → everyone | `{ unitId: string | null, source: 'map' | 'label' | 'request' | 'opening' | 'left' }`, on every change, including the selected unit leaving (`null`) |
+| `icathos:select-request` | anyone → map | `{ unitId: string | null }`. The map selects only a unit that is on it and not walking out, then announces it. |
+
+Unit ids are the feed's worker ids.
 
 ## Rules
 
-- Every visible state comes from the event feed. Animation never stands in for a state.
+- **Snapshots, events and fixture data are read-only.** The fixture is frozen, the store hands out deep-frozen snapshots and makes a new one per event; scene code copies before it changes anything (the units-layer tests run against frozen data). The Backend contract (#21) makes the same promise.
+- **Not live is shown as not live.** While the contract's `ClientStore` is connecting or resyncing, the map is greyed and says so. Resyncs, gap coverage and frozen state are the `ClientStore`'s; the transport asks for a fresh snapshot (`resume: null`, keeping the store's own `hello` id).
+- Every visible state comes from the event feed. Animation never stands in for a state: walking is
+  movement only, and a unit's ring, visor and station show the feed's state for it.
 - Reduced motion: nothing bobs, hovers or pulses; the needs-you pulse becomes a steady, brighter glow.
 - Fonts: Space Grotesk and Inter are not bundled (no font files were approved), so the stacks fall back to
   Bahnschrift and Segoe UI on Windows. Nothing is fetched from the network at run time.

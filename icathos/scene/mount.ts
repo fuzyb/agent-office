@@ -1,0 +1,191 @@
+// Mounting the map. `mountScene(container)` puts the scene layer (sky, WebGL canvas, unit labels and the
+// fixture badge) at the bottom of `container`; whatever DOM overlay sits above it in the same container
+// (the Panels desk's HUD) stays on top. The map takes clicks only on itself and its unit labels: give the
+// overlay `pointer-events: none` except on its own panels.
+//
+//   <div id="app">                       ← container (position: relative or fixed, sized)
+//     <div class="ic-scene">…</div>      ← added by mountScene (z-index 0)
+//     <div class="your-overlay">…</div>  ← added by the overlay's owner after mounting (z-index 1)
+//   </div>
+//
+// Selection crosses the boundary as DOM events on `container` (see selection.ts), so the overlay needs no
+// Scene import: listen for `icathos:selection`, dispatch `icathos:select-request`.
+import * as THREE from 'three';
+import { createFeedSource, type FeedSource } from './feed/source.js';
+import { createClock, motionPreference } from './motion.js';
+import { createOverlay } from './overlay.js';
+import { createSelection, type Selection, type SelectionSource } from './selection.js';
+import { createSky } from './sky.js';
+import { createStage } from './stage.js';
+import { createUnitsLayer } from './world/units.js';
+
+export interface SceneHandle {
+  /** The scene's own layer inside the container. */
+  readonly element: HTMLElement;
+  readonly selection: Selection;
+  /** The feed the map shows: the contract's ClientStore over its fixture backend (see feed/source.ts). */
+  readonly feed: FeedSource;
+  /** Draw one frame now (the manual clock's tests). */
+  frame(): void;
+}
+
+export interface MountOptions {
+  /** URL query (motion=reduced|full, clock=manual). Defaults to location.search. */
+  search?: string;
+  /** Install window.__icathos test hooks (deterministic screenshots). */
+  testHooks?: boolean;
+}
+
+declare global {
+  interface Window {
+    /** Test hooks for deterministic headless screenshots (only meaningful with ?clock=manual). */
+    __icathos?: {
+      ready: boolean;
+      advance(ms: number): void;
+      select(id: string | null): void;
+      /** Push one event from beyond a gap through the real ClientStore (to show the resync that follows). */
+      injectGap(): void;
+      stats(): { drawCalls: number; triangles: number };
+      /** What the map shows: every unit's state, scene-placed desk and position, every station's state, and the selection. */
+      shown(): { units: { id: string; state: string; sceneDesk: string | null; x: number; z: number }[]; stations: { id: string; state: string | null }[]; selected: string | null; status: string };
+    };
+  }
+}
+
+export function mountScene(container: HTMLElement, opts: MountOptions = {}): SceneHandle {
+  const search = opts.search ?? location.search;
+  const params = new URLSearchParams(search);
+
+  const root = document.createElement('div');
+  root.className = 'ic-scene';
+  container.prepend(root);
+  root.appendChild(createSky());
+  const world = document.createElement('div');
+  world.className = 'ic-world';
+  root.appendChild(world);
+
+  const motion = motionPreference(search, window.matchMedia?.('(prefers-reduced-motion: reduce)'));
+  document.documentElement.classList.toggle('ic-reduced-motion', motion.reduced);
+  motion.onChange((r) => document.documentElement.classList.toggle('ic-reduced-motion', r));
+
+  const clock = createClock(params.get('clock') === 'manual');
+  const stage = createStage(world);
+  const units = createUnitsLayer(stage.citadel.stations);
+  stage.scene.add(units.group);
+
+  const selection = createSelection(container, (id) => units.canSelect(id));
+  selection.subscribe((d) => units.select(d.unitId));
+  const select = (id: string | null, source: SelectionSource) => {
+    if (id === null || units.canSelect(id)) selection.set(id, source);
+  };
+
+  // The feed: the contract's ClientStore over its fixture backend, labelled on screen with the feed's own origin.
+  const feed = createFeedSource();
+  const overlay = createOverlay((id) => select(id, 'label'));
+  world.appendChild(overlay.element);
+  const tag = document.createElement('div');
+  tag.className = 'ic-sample-tag';
+
+  world.appendChild(tag);
+  // not live: shown whenever the feed is connecting or resyncing, and the map is dimmed under it
+  const sync = document.createElement('div');
+  sync.className = 'ic-sync';
+  sync.setAttribute('role', 'status');
+  sync.hidden = true;
+  world.appendChild(sync);
+  const showStatus = (status: string) => {
+    const live = status === 'live';
+    root.classList.toggle('ic-scene--not-live', !live);
+    sync.hidden = live;
+    sync.textContent = status === 'resyncing' ? 'Resyncing with the feed: the map is not live' : 'Connecting to the feed: the map is not live';
+  };
+  showStatus(feed.store.status);
+
+  feed.subscribe((snapshot, status, kind) => {
+    showStatus(status);
+    if (!snapshot || kind === 'status') return;
+    // a snapshot (the first, or a resync's answer) places units where they are; only events make them walk
+    units.sync(snapshot, clock.now(), kind === 'snapshot');
+    overlay.sync(snapshot);
+    // the data's origin, from the feed itself: a fixture is always labelled as one
+    tag.hidden = snapshot.origin.kind !== 'fixture';
+    tag.textContent = snapshot.origin.label;
+    // a selected unit that has left (or is walking out) is no longer selected
+    if (selection.current && !units.canSelect(selection.current)) selection.set(null, 'left');
+  });
+  // connect: the ClientStore sends its hello, and the fixture backend's snapshot answers it
+  feed.tick(0);
+
+  // Clicking a unit on the map selects it.
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  stage.renderer.domElement.addEventListener('click', (e) => {
+    const r = stage.renderer.domElement.getBoundingClientRect();
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    raycaster.setFromCamera(ndc, stage.camera);
+    const id = units.pick(raycaster);
+    if (id) select(id, 'map');
+  });
+
+  stage.onFrame((seconds, reduced) => {
+    // the fixture timeline and any replies due (resyncs and their coverage are the ClientStore's)
+    feed.tick(seconds * 1000);
+    units.update(seconds, reduced);
+    overlay.place((id) => units.anchor(id), (p) => stage.toScreen(p), units.selected);
+  });
+
+  const frame = () => stage.render(clock.now(), motion.reduced);
+
+  if (opts.testHooks) {
+    window.__icathos = {
+      ready: true,
+      advance(ms) {
+        // step in small slices so anything that integrates over time (walking) does so the same way as live
+        let left = ms;
+        while (left > 0) {
+          const step = Math.min(50, left);
+          clock.advance(step);
+          left -= step;
+          frame();
+        }
+        frame();
+      },
+      select(id) {
+        select(id, 'map');
+        frame();
+      },
+      injectGap() {
+        feed.injectGap();
+        frame();
+      },
+      stats() {
+        const info = stage.renderer.info.render;
+        return { drawCalls: info.calls, triangles: info.triangles };
+      },
+      shown() {
+        const snap = feed.store.state;
+        return {
+          units: (snap?.workers ?? []).map((u) => {
+            const a = units.anchor(u.id);
+            return { id: u.id, state: u.state, sceneDesk: units.sceneDesk(u.id), x: a?.x ?? NaN, z: a?.z ?? NaN };
+          }),
+          stations: stage.citadel.stations.map((s) => ({ id: s.id, state: s.state })),
+          selected: selection.current,
+          status: feed.store.status,
+        };
+      },
+    };
+  }
+
+  if (clock.manual) {
+    frame();
+  } else {
+    const loop = () => {
+      frame();
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
+
+  return { element: root, selection, feed, frame };
+}
