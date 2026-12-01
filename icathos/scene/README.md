@@ -1,0 +1,44 @@
+# Icathos renderer: the scene
+
+The isometric command map of Icathos: a new app (TypeScript + Three.js), not a reskin of the office. It
+imports nothing from `src/client` (a test checks this), and shares only the repository's `node_modules`.
+
+The look is the approved Stage 1 mockup (the command-map artboard): its projection
+`P(i, j, z) = [720 + (i - j) * 34, 250 + (i + j) * 17 - z]`, its island, ruins, arch, six workstations,
+obelisk and conduits, and its palette. A fixed orthographic camera reproduces that projection exactly
+(to 0.01 px; see `tests/scene/iso.test.ts`) and frames the artboard like the mockup's SVG
+(`xMidYMid slice`) at any window size. There is no walking around, orbiting or zooming.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `iso.ts` | The projection, the camera's angle and framing (pure). |
+| `layout.ts` | The island, ruins, arch, workstations, obelisk and gate, in the mockup's tiles and pixels (pure). |
+| `palette.ts` | The mockup's palette and the state colours. |
+| `camera.ts`, `stage.ts` | The fixed camera; the renderer and the frame loop. |
+| `world/citadel.ts` | The island, its rock, the ruins, the obelisk, the conduits. |
+| `world/stations.ts`, `world/station-look.ts` | A workstation, and how it looks in each state (pure). |
+| `world/shade.ts`, `world/mesh.ts`, `world/glow.ts` | Baked flat shading in the mockup's light; geometry helpers; glows. |
+| `motion.ts` | Reduced motion (system setting or `?motion=reduced`) and the clock (`?clock=manual` for tests). |
+| `sky.ts` | The mockup's night sky and stars, behind the canvas. |
+
+## Commands (from the repository root)
+
+```sh
+npx tsc -p icathos/scene/tsconfig.json                       # typecheck (scene, board and their tests)
+node --import tsx --test icathos/tests/scene/*.test.ts       # tests
+npx vite build --config icathos/scene/vite.config.ts         # build to icathos/dist/renderer
+npx vite --config icathos/scene/vite.config.ts               # dev server on 127.0.0.1:4790 (ICATHOS_PORT to change)
+node --import tsx icathos/tests/scene/shots.ts <out-dir> 4791  # deterministic screenshots of the build
+```
+
+The screenshots use the system Chrome (`ICATHOS_CHROME` to point elsewhere) with software WebGL
+(SwiftShader), a manual clock, and fixed times, so the same build gives the same pictures.
+
+## Rules
+
+- Every visible state comes from the event feed. Animation never stands in for a state.
+- Reduced motion: nothing bobs, hovers or pulses; the needs-you pulse becomes a steady, brighter glow.
+- Fonts: Space Grotesk and Inter are not bundled (no font files were approved), so the stacks fall back to
+  Bahnschrift and Segoe UI on Windows. Nothing is fetched from the network at run time.
