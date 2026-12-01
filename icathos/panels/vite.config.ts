@@ -5,7 +5,8 @@ import { resolve } from 'node:path';
 
 const here = import.meta.dirname;
 const repo = resolve(here, '../..');
-const port = Number(process.env.ICATHOS_PANELS_PORT ?? 4795);
+// 4805: clear of the other desks' previews (Scene 4790, assets 4795, board 4798, tray 4800).
+const port = Number(process.env.ICATHOS_PANELS_PORT ?? 4805);
 
 export default defineConfig({
   root: resolve(here, 'preview'),

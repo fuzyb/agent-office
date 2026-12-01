@@ -1,11 +1,15 @@
 // The top bar: the ICATHOS wordmark, the districts, the Claude and Codex usage bars, the gold
-// Approvals button with its count, and Update & restart. Built once; `update` changes text and
-// attributes in place, so keyboard focus survives every data change.
+// Approvals button, and Update & restart. Built once; `update` changes text and attributes in place,
+// so keyboard focus survives every data change.
 import type { SyncStatus } from './contract.js';
 import type { DistrictView } from './derive.js';
-import { brandMark, h, isUnavailable, markUnavailable, setAttrs, setText, uid } from './dom.js';
+import { brandMark, h, markUnavailable, setAttrs, setText, uid } from './dom.js';
+import { NOT_IN_FEED, districtNameNote, providerUsageLabel } from './feed-labels.js';
 import { barWidth } from './format.js';
 import type { BarView, ProviderView } from './usage-view.js';
+
+/** The Approvals button's badge until Backend adds approvals to the feed. */
+export const APPROVALS_LABEL = NOT_IN_FEED;
 
 export interface TopBarModel {
   status: SyncStatus;
@@ -13,15 +17,14 @@ export interface TopBarModel {
   selectedDistrict: string | null;
   /** `null` until a snapshot arrives. */
   usage: ProviderView[] | null;
-  /** `null` until a snapshot arrives. */
-  approvals: number | null;
 }
 
 export interface TopBarOptions {
   onDistrict(id: string): void;
-  onApprovals(): void;
-  /** Why the Approvals button can't open anything yet; `null` once the tray exists. */
-  approvalsUnavailable: string | null;
+  /** Why the Approvals button is disabled: approvals aren't in the feed yet. */
+  approvalsUnavailable: string;
+  /** Why the Task board tab is disabled: the board screen isn't built yet. */
+  boardUnavailable: string;
   /** Why Update & restart is disabled; the API has no update command (Stage 4). */
   updateUnavailable: string;
 }
@@ -67,7 +70,8 @@ function usageBlock(provider: 'claude' | 'codex', name: string): UsageBlock {
   const weekly = meter('icp-bar-weekly', `${name} weekly`);
   const el = h(
     'div',
-    { class: 'icp-usage', 'data-provider': provider, role: 'group', 'aria-label': `${name} usage, display only`, tabindex: 0 },
+    // Provider usage, shared by all of that provider's workers (the Chiefs' agreed label), never one worker's.
+    { class: 'icp-usage', 'data-provider': provider, role: 'group', 'aria-label': `${name} usage, ${providerUsageLabel(provider)}, display only`, tabindex: 0 },
     h('div', { class: 'icp-usage-row' }, h('span', { class: 'icp-usage-name' }, `${name} · session`), sessionValue),
     session.el,
     h('div', { class: 'icp-usage-row icp-usage-sub' }, h('span', {}, 'weekly ', weeklyValue), h('span', { class: 'icp-today' }, 'today ', todayValue)),
@@ -83,14 +87,14 @@ function usageBlock(provider: 'claude' | 'codex', name: string): UsageBlock {
         'data-session': v.session.status,
         'data-weekly': v.weekly.status,
         'data-today': v.today.status,
-        title: `${v.session.describe}\n${v.weekly.describe}\n${v.today.describe}`,
+        title: `${name} usage: ${providerUsageLabel(provider)} (display only).\n${v.session.describe}\n${v.weekly.describe}\n${v.today.describe}`,
       });
       setMeter(session, v.session);
       setMeter(weekly, v.weekly);
     },
     waiting() {
       for (const t of [sessionValue, weeklyValue, todayValue]) setText(t, '…');
-      setAttrs(el, { 'data-session': 'waiting', 'data-weekly': 'waiting', 'data-today': null, title: `${name} usage: waiting for the first snapshot.` });
+      setAttrs(el, { 'data-session': 'waiting', 'data-weekly': 'waiting', 'data-today': null, title: `${name} usage (${providerUsageLabel(provider)}): waiting for the first snapshot.` });
       const w: BarView = { status: 'unknown', fill: null, value: '…', note: null, warn: false, describe: 'waiting for data' };
       setMeter(session, w);
       setMeter(weekly, w);
@@ -102,17 +106,22 @@ export function createTopBar(opts: TopBarOptions): TopBar {
   const nav = h('nav', { class: 'icp-districts', 'aria-label': 'Districts' });
   const usage = { claude: usageBlock('claude', 'Claude'), codex: usageBlock('codex', 'Codex') };
 
-  const count = h('span', { class: 'icp-count' });
+  // Approvals aren't in the feed yet (the Chiefs' agreed label), so there is no count to show and no
+  // tray to open: the button says so and is disabled.
+  const count = h('span', { class: 'icp-count' }, APPROVALS_LABEL);
   const approvalsNote = h('span', { class: 'icp-sr', id: uid('icp-approvals-why') });
-  const approvals = h('button', { type: 'button', class: 'icp-approvals' }, 'Approvals ', count);
+  const approvals = h('button', { type: 'button', class: 'icp-approvals', 'aria-label': `Approvals: ${APPROVALS_LABEL}` }, 'Approvals ', count);
   markUnavailable(approvals, opts.approvalsUnavailable, approvalsNote);
-  approvals.addEventListener('click', () => {
-    if (!isUnavailable(approvals)) opts.onApprovals();
-  });
 
   const updateNote = h('span', { class: 'icp-sr', id: uid('icp-update-why') });
   const update = h('button', { type: 'button', class: 'icp-update' }, 'Update & restart');
   markUnavailable(update, opts.updateUnavailable, updateNote);
+
+  // The mockup's "Task board" tab (idea from the Scene desk's icathos/scene-hud hud.ts). The board screen
+  // isn't built yet, so the tab is disabled with its reason until the Task board PR enables it.
+  const boardNote = h('span', { class: 'icp-sr', id: uid('icp-board-why') });
+  const board = h('button', { type: 'button', class: 'icp-board-tab' }, 'Task board');
+  markUnavailable(board, opts.boardUnavailable, boardNote);
 
   const conn = h('span', { class: 'icp-conn', role: 'status', tabindex: 0 });
   const usageGroup = h('div', { class: 'icp-usage-group', role: 'group' }, usage.claude.el, usage.codex.el);
@@ -122,6 +131,8 @@ export function createTopBar(opts: TopBarOptions): TopBar {
     { class: 'icp-topbar icp-interactive' },
     h('div', { class: 'icp-brand' }, brandMark(), h('span', { class: 'icp-wordmark' }, 'ICATHOS')),
     nav,
+    board,
+    boardNote,
     h('div', { class: 'icp-spacer' }),
     conn,
     usageGroup,
@@ -150,7 +161,7 @@ export function createTopBar(opts: TopBarOptions): TopBar {
       });
       setAttrs(el, { 'data-status': m.status });
       const notLive = m.status !== 'live' ? 'Not live, last synced figures: ' : '';
-      setAttrs(usageGroup, { 'aria-label': `${notLive}usage limits, display only` });
+      setAttrs(usageGroup, { 'aria-label': `${notLive}provider usage limits, each shared by all of that provider's workers, display only` });
 
       const key = m.districts.map((d) => `${d.id}:${d.name}`).join('|');
       if (key !== navKey) {
@@ -159,8 +170,12 @@ export function createTopBar(opts: TopBarOptions): TopBar {
         navButtons.clear();
         nav.replaceChildren(
           ...m.districts.map((d) => {
-            // No "· paused" suffix: pause is not a Stage 2 state (stage.ts).
-            const b = h('button', { type: 'button', class: 'icp-district', 'data-district': d.id }, d.name);
+            // No "· paused" suffix: pause is not a Stage 2 state (stage.ts). The snapshot has district
+            // ids only: the name shown is the id in title case, and the district's real name and
+            // milestone are not in the feed yet, so the tooltip and accessible name say so (the
+            // accessible name starts with the visible text).
+            const note = districtNameNote(d.id);
+            const b = h('button', { type: 'button', class: 'icp-district', 'data-district': d.id, title: note, 'aria-label': `${d.name}: ${note}` }, d.name);
             b.addEventListener('click', () => opts.onDistrict(d.id));
             navButtons.set(d.id, b);
             return b;
@@ -179,14 +194,6 @@ export function createTopBar(opts: TopBarOptions): TopBar {
       }
       else for (const b of Object.values(usage)) b.waiting();
 
-      if (m.approvals === null) {
-        setText(count, '…');
-        setAttrs(approvals, { 'aria-label': 'Approvals: waiting for data', 'data-count': null });
-      } else {
-        setText(count, String(m.approvals));
-        const stale = m.status === 'live' ? '' : ' (last synced, not live)';
-        setAttrs(approvals, { 'aria-label': `Approvals: ${m.approvals} waiting for you${stale}`, 'data-count': m.approvals });
-      }
     },
   };
 }

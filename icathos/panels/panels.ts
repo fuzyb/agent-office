@@ -9,7 +9,7 @@
 // everywhere except on the panels themselves, so the map stays clickable between them.
 // Every number and state it shows comes from the snapshot it was given; nothing is invented.
 import type { Snapshot, SyncStatus, WorkerId } from './contract.js';
-import { approvalItems, districtViews } from './derive.js';
+import { districtViews } from './derive.js';
 import { h, setText } from './dom.js';
 import { shownSync } from './sync-view.js';
 import { createTopBar } from './topbar.js';
@@ -45,7 +45,8 @@ export interface Panels {
 }
 
 export const UPDATE_UNAVAILABLE = 'Update & restart is not available yet: the API has no update command until Stage 4.';
-export const APPROVALS_UNAVAILABLE = 'The Approvals tray screen is not built yet; it comes in a following panels PR. The count is live.';
+export const APPROVALS_UNAVAILABLE = "Approvals aren't in the feed yet, so there is no count and no tray to open.";
+export const BOARD_UNAVAILABLE = 'The Task board screen comes in the next panels PR.';
 
 export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels {
   const now = opts.now ?? (() => Date.now());
@@ -61,8 +62,8 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       render();
       opts.onDistrict?.(id);
     },
-    onApprovals() {},
     approvalsUnavailable: APPROVALS_UNAVAILABLE,
+    boardUnavailable: BOARD_UNAVAILABLE,
     updateUnavailable: UPDATE_UNAVAILABLE,
   });
 
@@ -82,7 +83,6 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       districts,
       selectedDistrict: district,
       usage: state ? usageViews(state.usage, t, tz) : null,
-      approvals: state ? approvalItems(state).length : null,
     });
     // Fixture data must say so on screen (api/README.md).
     const fixture = state?.origin.kind === 'fixture';

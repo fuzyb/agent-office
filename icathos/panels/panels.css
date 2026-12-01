@@ -43,7 +43,7 @@
   cursor: pointer;
 }
 
-.icp-overlay button[aria-disabled='true'] {
+.icp-overlay button:disabled {
   cursor: not-allowed;
 }
 
@@ -266,8 +266,17 @@
   text-align: center;
 }
 
-.icp-approvals[data-count='0'] .icp-count {
-  background: rgba(242, 193, 78, 0.35);
+/* No count until approvals are in the feed: the badge says "not in the feed yet", and the button is disabled. */
+.icp-approvals:disabled {
+  opacity: 0.85;
+}
+
+.icp-approvals .icp-count {
+  background: rgba(242, 193, 78, 0.22);
+  color: var(--icp-gold-text);
+  font-size: 11px;
+  font-weight: 500;
+  font-style: italic;
 }
 
 .icp-update {
@@ -279,9 +288,54 @@
   font-size: 13px;
 }
 
-.icp-update[aria-disabled='true'] {
+.icp-update:disabled {
   color: #7f9aa6;
   border-color: rgba(126, 232, 255, 0.22);
+}
+
+/* The mockup's "Task board" tab, disabled until the board screen exists (reason in its tooltip). */
+.icp-board-tab {
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--icp-dim);
+  font-size: 13px;
+}
+
+.icp-overlay .icp-board-tab:disabled {
+  color: #5d6380;
+}
+
+/* Narrower windows (up to 1400px): tighter top-bar gaps, so the bar stays on one row even with the
+   "Resyncing · not live" badge. Adapted from the Scene desk's icathos/scene-hud hud.css
+   (max-width: 1400px rule). */
+@media (max-width: 1400px) {
+  .icp-topbar {
+    gap: 8px;
+  }
+
+  .icp-usage-group {
+    gap: 10px;
+  }
+
+  .icp-usage {
+    width: 188px;
+  }
+
+  .icp-usage-row {
+    gap: 6px;
+  }
+
+  .icp-district,
+  .icp-board-tab {
+    padding: 7px 8px;
+  }
+
+  .icp-approvals,
+  .icp-update {
+    padding: 9px 10px;
+  }
 }
 
 /* The fixture label (api/README.md: fixture data says so on screen). */
