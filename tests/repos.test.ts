@@ -1,4 +1,5 @@
-import test from 'node:test';
+// POSIX only: on Windows every test here is skipped, with why (see tests/support/posix.ts).
+import { posixTest as test } from './support/posix.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';

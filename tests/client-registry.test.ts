@@ -358,7 +358,8 @@ test('interactions: one definition per kind, with its reach, hint and use', () =
 function clientSources(): { file: string; src: string }[] {
   const root = path.join(import.meta.dirname, '../src/client');
   const code = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-  return (readdirSync(root, { recursive: true }) as string[]).filter((rel) => rel.endsWith('.ts')).map((file) => ({ file, src: code(readFileSync(path.join(root, file), 'utf8')) }));
+  // The path with forward slashes, as the checks name files (Windows lists them with backslashes).
+  return (readdirSync(root, { recursive: true }) as string[]).filter((rel) => rel.endsWith('.ts')).map((file) => ({ file: file.split(path.sep).join('/'), src: code(readFileSync(path.join(root, file), 'utf8')) }));
 }
 
 /**
