@@ -4,8 +4,8 @@
 //   working    cyan top, hologram on, steady glow
 //   needs you  gold top and glow that pulse (steady and brighter with reduced motion)
 //   done       green top, a calm green glow
-//   paused     grey top, faint, no screen
-import { PALETTE, STATE_COLOR, type UnitState } from '../palette.js';
+// There is no paused look: pause is Stage 3, and a unit in any state Stage 2 doesn't show leaves its station idle.
+import { PALETTE, STATE_COLOR, type ShownState } from '../palette.js';
 
 export interface StationLook {
   /** The desk top's colour. */
@@ -25,7 +25,7 @@ export function pulse(seconds: number): number {
   return 0.5 + 0.5 * Math.sin(seconds * Math.PI * 2 * 1.1);
 }
 
-export function stationLook(state: UnitState | null, seconds: number, reducedMotion: boolean): StationLook {
+export function stationLook(state: ShownState | null, seconds: number, reducedMotion: boolean): StationLook {
   switch (state) {
     case null:
       return { top: PALETTE.deskIdle, screen: 0, glow: 0, floor: 0, pulsing: false };
@@ -38,12 +38,10 @@ export function stationLook(state: UnitState | null, seconds: number, reducedMot
     }
     case 'done':
       return { top: STATE_COLOR.done, screen: 0.3, glow: 0.3, floor: 0.24, pulsing: false };
-    case 'paused':
-      return { top: STATE_COLOR.paused, screen: 0, glow: 0.08, floor: 0.06, pulsing: false };
   }
 }
 
-/** A station's conduit from the obelisk: brightest while work flows through it, faint when idle or paused. */
-export function conduitOpacity(state: UnitState | null): number {
-  return state === 'working' ? 0.85 : state === 'needs-you' ? 0.7 : state === 'done' ? 0.5 : state === 'paused' ? 0.22 : 0.3;
+/** A station's conduit from the obelisk: brightest while work flows through it, faint when idle. */
+export function conduitOpacity(state: ShownState | null): number {
+  return state === 'working' ? 0.85 : state === 'needs-you' ? 0.7 : state === 'done' ? 0.5 : 0.3;
 }

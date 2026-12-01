@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { heightToWorld } from '../iso.js';
 import type { Station } from '../layout.js';
-import { PALETTE, STATE_COLOR, type UnitState } from '../palette.js';
+import { PALETTE, STATE_COLOR, type ShownState } from '../palette.js';
 import { glowMaterial, spriteGlow } from './glow.js';
 import { bakedMaterial, prismGeometry } from './mesh.js';
 import { conduitOpacity, stationLook, type StationLook } from './station-look.js';
@@ -12,8 +12,8 @@ export interface StationVisual {
   id: string;
   object: THREE.Group;
   /** The state of the unit working here, or null when the station is idle. */
-  setState(state: UnitState | null): void;
-  readonly state: UnitState | null;
+  setState(state: ShownState | null): void;
+  readonly state: ShownState | null;
   /** Ambient and state motion (the needs-you pulse, the conduit's flow while working). */
   update(seconds: number, reducedMotion: boolean): void;
 }
@@ -94,7 +94,7 @@ export function createStation(s: Station, obelisk: [number, number]): StationVis
   const spark = spriteGlow(PALETTE.cyanPale, 0, 0.45);
   g.add(spark);
 
-  let state: UnitState | null = null;
+  let state: ShownState | null = null;
   let look: StationLook = stationLook(null, 0, false);
   const apply = (seconds: number, reducedMotion: boolean) => {
     look = stationLook(state, seconds, reducedMotion);

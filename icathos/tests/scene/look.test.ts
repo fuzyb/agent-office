@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createClock, motionPreference } from '../../scene/motion.js';
-import { STATE_COLOR } from '../../scene/palette.js';
+import { STATE_COLOR, shownState } from '../../scene/palette.js';
 import { stationLook } from '../../scene/world/station-look.js';
 import { hexToRgb, seeded, shadeHex } from '../../scene/world/shade.js';
 
@@ -47,10 +47,18 @@ test('it pulses gold on needs-you, and holds a steady, brighter gold with reduce
   assert.ok(r[0].glow >= 0.7);
 });
 
-test('it turns green when done, and grey when paused', () => {
+test('it turns green when done', () => {
   assert.equal(stationLook('done', 0, false).top, STATE_COLOR.done);
-  assert.equal(stationLook('paused', 0, false).top, STATE_COLOR.paused);
-  assert.equal(stationLook('paused', 0, false).screen, 0);
+});
+
+test('Stage 2 shows three states only: there is no paused colour, and any other state shows none', () => {
+  assert.deepEqual(Object.keys(STATE_COLOR).sort(), ['done', 'needs-you', 'working']);
+  assert.equal(shownState('working'), 'working');
+  assert.equal(shownState('paused'), null);
+  assert.equal(shownState('unknown'), null);
+  assert.equal(shownState(undefined), null);
+  // a station whose unit has no shown state is simply idle
+  assert.deepEqual(stationLook(shownState('paused'), 0, false), stationLook(null, 0, false));
 });
 
 test('reduced motion follows the system setting unless the URL forces it', () => {

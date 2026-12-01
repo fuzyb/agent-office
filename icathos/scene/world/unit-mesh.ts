@@ -25,7 +25,8 @@ export interface UnitMesh {
   ringGlow: THREE.Mesh;
   visor: THREE.Mesh;
   hitbox: THREE.Mesh;
-  setStateColor(hex: string): void;
+  /** The state's colour on the ring and visor, or null for a unit with no shown state (no ring, a dim visor). */
+  setStateColor(hex: string | null): void;
   setSelected(on: boolean): void;
 }
 
@@ -102,9 +103,13 @@ export function createUnitMesh(provider: Provider, role: Role): UnitMesh {
     visor,
     hitbox,
     setStateColor(hex) {
-      ringMat.color.set(hex);
-      (ringGlow.material as THREE.MeshBasicMaterial).color.set(hex);
-      (visor.material as THREE.MeshBasicMaterial).color.set(hex);
+      ring.visible = hex !== null;
+      ringGlow.visible = hex !== null;
+      if (hex !== null) {
+        ringMat.color.set(hex);
+        (ringGlow.material as THREE.MeshBasicMaterial).color.set(hex);
+      }
+      (visor.material as THREE.MeshBasicMaterial).color.set(hex ?? '#3a3f55');
     },
     setSelected(on) {
       if (on === selected) return;

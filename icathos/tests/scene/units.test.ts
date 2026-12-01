@@ -5,22 +5,22 @@ import type { FeedEvent } from '../../scene/feed/contract.js';
 import { createFixtureFeed } from '../../scene/feed/fixture.js';
 import { createFeedStore } from '../../scene/feed/store.js';
 import { STATIONS } from '../../scene/layout.js';
-import type { UnitState } from '../../scene/palette.js';
+import { shownState, type ShownState } from '../../scene/palette.js';
 import type { StationVisual } from '../../scene/world/stations.js';
 import { createUnitsLayer } from '../../scene/world/units.js';
 
 /** Stand-in stations (the real ones need a canvas for their hologram texture); the layer only calls setState. */
 function fakeStations() {
-  const log: [string, UnitState | null][] = [];
+  const log: [string, ShownState | null][] = [];
   const stations = STATIONS.map((s) => {
-    let state: UnitState | null = null;
+    let state: ShownState | null = null;
     return {
       id: s.id,
       object: null as never,
       get state() {
         return state;
       },
-      setState(next: UnitState | null) {
+      setState(next: ShownState | null) {
         state = next;
         log.push([s.id, next]);
       },
@@ -52,8 +52,8 @@ function run(reduced: boolean) {
 test('on opening, each station shows the state of the unit at it, straight from the snapshot', () => {
   const { states, store } = run(false);
   const snap = store.state.snapshot!;
-  const expected: Record<string, UnitState | null> = { s1: null, s2: null, s3: null, s4: null, s5: null, s6: null };
-  for (const u of snap.units) if (u.station) expected[u.station] = u.state;
+  const expected: Record<string, ShownState | null> = { s1: null, s2: null, s3: null, s4: null, s5: null, s6: null };
+  for (const u of snap.units) if (u.station) expected[u.station] = shownState(u.state);
   assert.deepEqual(states(), expected);
   assert.equal(states().s2, null, "Builder 2 has not joined yet, so its station is idle");
 });
@@ -96,7 +96,7 @@ test('with reduced motion, arrivals are immediate and the same states show', () 
   until(1100);
   assert.equal(states().s2, 'working');
   until(22_500);
-  assert.deepEqual(states(), { s1: 'working', s2: 'working', s3: 'working', s4: 'needs-you', s5: 'working', s6: 'paused' });
+  assert.deepEqual(states(), { s1: 'working', s2: 'working', s3: 'working', s4: 'needs-you', s5: 'working', s6: null });
 });
 
 test('selection follows units, and a leaving unit cannot be selected', () => {
@@ -108,4 +108,12 @@ test('selection follows units, and a leaving unit cannot be selected', () => {
   layer.select('ds');
   until(17_100);
   assert.equal(layer.selected, null);
+});
+
+test("Stage 2 shows three states only: a paused unit's station stays idle, never grey", () => {
+  const { states, store } = run(false);
+  const r1 = store.state.snapshot!.units.find((u) => u.id === 'r1')!;
+  assert.equal(r1.state, 'paused', 'the fixture reports R1 paused');
+  assert.equal(states().s6, null);
+  assert.ok(Object.values(states()).every((s) => s === null || ['working', 'needs-you', 'done'].includes(s)));
 });

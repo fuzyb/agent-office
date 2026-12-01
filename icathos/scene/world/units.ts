@@ -3,7 +3,7 @@
 // station lights up with that state once it is there, and goes dark when it leaves.
 import * as THREE from 'three';
 import type { Snapshot, Unit } from '../feed/contract.js';
-import { STATE_COLOR } from '../palette.js';
+import { STATE_COLOR, shownState } from '../palette.js';
 import { arrive, leave, placement, standPoint, walkTo, type Placement, type Walk } from '../walk.js';
 import type { StationVisual } from './stations.js';
 import { createUnitMesh, type UnitMesh } from './unit-mesh.js';
@@ -45,7 +45,8 @@ export function createUnitsLayer(stations: StationVisual[]): UnitsLayer {
     for (const t of tracked.values()) if (!t.gone && t.last.arrived && !t.walk?.leaving && t.unit.station) lit.set(t.unit.station, t.unit);
     for (const s of stations) {
       const u = lit.get(s.id);
-      const next = u ? u.state : null;
+      // only Stage 2's three states light a station; any other (paused: Stage 3) leaves it idle
+      const next = u ? shownState(u.state) : null;
       if (s.state !== next) s.setState(next);
     }
   };
@@ -74,7 +75,8 @@ export function createUnitsLayer(stations: StationVisual[]): UnitsLayer {
           t.walk = walkTo(t.last.at, t.rest, now);
         }
         t.unit = u;
-        t.mesh.setStateColor(STATE_COLOR[u.state]);
+        const shown = shownState(u.state);
+        t.mesh.setStateColor(shown ? STATE_COLOR[shown] : null);
       }
       for (const [id, t] of tracked) {
         if (!present.has(id) && !t.walk?.leaving) {

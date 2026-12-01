@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import type { Snapshot } from './feed/contract.js';
 import { heightToWorld } from './iso.js';
+import { STATE_LABEL, shownState } from './palette.js';
 
 export interface Overlay {
   element: HTMLElement;
@@ -42,7 +43,8 @@ export function createOverlay(onPick: (id: string) => void): Overlay {
           labels.set(u.id, b);
         }
         b.textContent = u.short;
-        b.setAttribute('aria-label', `${u.name}, ${u.state.replace('-', ' ')}. Select`);
+        const shown = shownState(u.state);
+        b.setAttribute('aria-label', `${u.name}${shown ? `, ${STATE_LABEL[shown].toLowerCase()}` : ''}. Select`);
         b.dataset.unit = u.id;
       }
       for (const [id, b] of labels) if (!ids.has(id)) b.dataset.leaving = '1';

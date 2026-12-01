@@ -40,21 +40,29 @@ export const PALETTE = {
   textSoft: '#c9cde0',
 } as const;
 
-/** A unit's live state, from the event feed only. */
-export type UnitState = 'working' | 'needs-you' | 'done' | 'paused';
+/**
+ * The states the map shows in Stage 2, from the event feed only: working, needs you and done (Sky's decision,
+ * fuzyb/ai-operations-hq#26 7320139175). Pause is Stage 3: there is no paused colour. A unit in any other
+ * reported state (paused, or anything unrecognised) shows no state at all: no ring colour and a dark station.
+ */
+export type ShownState = 'working' | 'needs-you' | 'done';
+export const SHOWN_STATES: readonly ShownState[] = ['working', 'needs-you', 'done'];
 
-export const STATE_COLOR: Record<UnitState, string> = {
+/** The state to show for a reported one, or null when Stage 2 shows none for it. */
+export function shownState(reported: string | null | undefined): ShownState | null {
+  return (SHOWN_STATES as readonly string[]).includes(reported ?? '') ? (reported as ShownState) : null;
+}
+
+export const STATE_COLOR: Record<ShownState, string> = {
   working: '#3ee6ff',
   'needs-you': '#f2c14e',
   done: '#7ef0a8',
-  paused: '#7f86a3',
 };
 
-export const STATE_LABEL: Record<UnitState, string> = {
+export const STATE_LABEL: Record<ShownState, string> = {
   working: 'Working',
   'needs-you': 'Needs you',
   done: 'Done',
-  paused: 'Paused',
 };
 
 export type Provider = 'claude' | 'codex';
