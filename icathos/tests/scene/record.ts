@@ -28,7 +28,7 @@ export async function record(out: string, port: number, seconds: number, query =
     const picks = [...(select ?? [])].sort((a, b) => a.at - b.at);
     for (let n = 0; n < seconds * FPS; n++) {
       await page.evaluate((ms) => window.__icathos!.advance(ms), 1000 / FPS);
-      while (picks.length && picks[0].at <= ((n + 1) * 1000) / FPS) await page.evaluate((id) => window.__icathos!.select(id), picks.shift()!.id);
+      while (picks.length && picks[0].at * 1000 <= ((n + 1) * 1000) / FPS) await page.evaluate((id) => window.__icathos!.select(id), picks.shift()!.id);
       frames.push((await page.screenshot({ type: 'jpeg', quality: 82 })).toString('base64'));
     }
     await page.close();
@@ -85,7 +85,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename
   const n = await record(resolve(out), Number(process.argv[3] ?? 4793), Number(process.argv[4] ?? 27), process.argv[5] ?? '', undefined, [
     { at: 5, id: 'b2' },
     { at: 7.5, id: 'rh' },
-    { at: 20.5, id: 'rk' },
+    { at: 21.5, id: 'rk' },
   ]);
   console.log(`wrote ${out} (${(n / 1e6).toFixed(1)} MB)`);
 }

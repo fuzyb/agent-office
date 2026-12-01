@@ -17,8 +17,14 @@ obelisk and conduits, and its palette. A fixed orthographic camera reproduces th
 | `layout.ts` | The island, ruins, arch, workstations, obelisk and gate, in the mockup's tiles and pixels (pure). |
 | `palette.ts` | The mockup's palette and the state colours. |
 | `camera.ts`, `stage.ts` | The fixed camera; the renderer and the frame loop. |
-| `world/citadel.ts` | The island, its rock, the ruins, the obelisk, the conduits. |
-| `world/stations.ts`, `world/station-look.ts` | A workstation, and how it looks in each state (pure). |
+| `world/citadel.ts` | The island, its rock, the ruins, the obelisk. |
+| `world/stations.ts`, `world/station-look.ts` | A workstation and its conduit, and how they look in each state (pure). |
+| `feed/contract.ts` | The feed's shape: a versioned snapshot, then ordered events. **Provisional**: a local mirror until the Backend desk's `icathos/api` lands. |
+| `feed/store.ts` | Applies the snapshot, then events strictly in order; a gap stops everything until a fresh snapshot (pure). |
+| `feed/fixture.ts` | Deterministic sample data (labelled on screen as such) until the real feed is wired. |
+| `paths.ts`, `walk.ts` | A* routes round the ruins; where each unit is over time: walking in from the gate, across, or out (pure). |
+| `world/unit-mesh.ts`, `world/units.ts` | The hooded units, kept in step with the feed; each station shows its unit's state once the unit is there. |
+| `overlay.ts` | Unit names (buttons, so units can be chosen by keyboard) and the selected unit's speech bubble. |
 | `world/shade.ts`, `world/mesh.ts`, `world/glow.ts` | Baked flat shading in the mockup's light; geometry helpers; glows. |
 | `motion.ts` | Reduced motion (system setting or `?motion=reduced`) and the clock (`?clock=manual` for tests). |
 | `sky.ts` | The mockup's night sky and stars, behind the canvas. |
@@ -31,14 +37,18 @@ node --import tsx --test icathos/tests/scene/*.test.ts       # tests
 npx vite build --config icathos/scene/vite.config.ts         # build to icathos/dist/renderer
 npx vite --config icathos/scene/vite.config.ts               # dev server on 127.0.0.1:4790 (ICATHOS_PORT to change)
 node --import tsx icathos/tests/scene/shots.ts <out-dir> 4791  # deterministic screenshots of the build
+node --import tsx icathos/tests/scene/record.ts <out.webm> 4793 27  # a short recording (page-only, deterministic)
 ```
 
 The screenshots use the system Chrome (`ICATHOS_CHROME` to point elsewhere) with software WebGL
-(SwiftShader), a manual clock, and fixed times, so the same build gives the same pictures.
+(SwiftShader), a manual clock, and fixed times, so the same build gives the same pictures. The recording
+steps the same manual clock and screenshots the page at 15 fps, then plays the frames into a canvas that
+MediaRecorder encodes: it can only ever contain the page.
 
 ## Rules
 
-- Every visible state comes from the event feed. Animation never stands in for a state.
+- Every visible state comes from the event feed. Animation never stands in for a state: walking is
+  movement only, and a unit's ring, visor and station show the feed's state for it.
 - Reduced motion: nothing bobs, hovers or pulses; the needs-you pulse becomes a steady, brighter glow.
 - Fonts: Space Grotesk and Inter are not bundled (no font files were approved), so the stacks fall back to
   Bahnschrift and Segoe UI on Windows. Nothing is fetched from the network at run time.
