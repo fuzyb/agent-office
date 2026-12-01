@@ -34,7 +34,8 @@ export interface FeedSource {
   tick(ms: number): void;
   /** The fixture's clock (epoch ms): the time the fake backend stamps its readings and events with. */
   now(): number;
-  subscribe(fn: (state: ReadonlySnapshot | null, status: SyncStatus, kind: ChangeKind) => void): void;
+  /** Hear every change of the store; returns a function that stops hearing them. */
+  subscribe(fn: (state: ReadonlySnapshot | null, status: SyncStatus, kind: ChangeKind) => void): () => void;
   /** Test hook: a push from `ahead` positions on (2 = one event missed), as a dropped message would cause. */
   injectGap(ahead?: number): void;
 }
@@ -128,6 +129,10 @@ export function createFeedSource(): FeedSource {
     },
     subscribe(fn) {
       listeners.push(fn);
+      return () => {
+        const at = listeners.indexOf(fn);
+        if (at >= 0) listeners.splice(at, 1);
+      };
     },
     injectGap(ahead = 2) {
       const s = store.state;

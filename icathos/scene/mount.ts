@@ -30,8 +30,14 @@ export interface SceneHandle {
   readonly motion: MotionPreference;
   /** Draw one frame now (the manual clock's tests). */
   frame(): void;
-  /** Called after every frame is drawn (live, or each step of the manual clock). */
-  onFrame(fn: () => void): void;
+  /** Called after every frame is drawn (live, or each step of the manual clock); returns an unsubscribe. */
+  onFrame(fn: () => void): () => void;
+  /**
+   * Tear the map down: stop its frame loop, stop hearing the feed, the system motion setting and selection
+   * requests, free its GPU resources, and remove its elements and test hooks. Safe to call more than once.
+   */
+  dispose(): void;
+  readonly disposed: boolean;
 }
 
 export interface MountOptions {
@@ -80,7 +86,7 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
 
   const motion = motionPreference(search, window.matchMedia?.('(prefers-reduced-motion: reduce)'));
   document.documentElement.classList.toggle('ic-reduced-motion', motion.reduced);
-  motion.onChange((r) => document.documentElement.classList.toggle('ic-reduced-motion', r));
+  const stopMotionClass = motion.onChange((r) => document.documentElement.classList.toggle('ic-reduced-motion', r));
 
   const clock = createClock(params.get('clock') === 'manual');
   const stage = createStage(world);
@@ -117,7 +123,7 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
   };
   showStatus(feed.store.status);
 
-  feed.subscribe((snapshot, status, kind) => {
+  const stopFeed = feed.subscribe((snapshot, status, kind) => {
     showStatus(status);
     if (!snapshot || kind === 'status') return;
     // a snapshot (the first, or a resync's answer) places units where they are; only events make them walk
@@ -135,13 +141,14 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
   // Clicking a unit on the map selects it.
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
-  stage.renderer.domElement.addEventListener('click', (e) => {
+  const onClick = (e: MouseEvent) => {
     const r = stage.renderer.domElement.getBoundingClientRect();
     ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     raycaster.setFromCamera(ndc, stage.camera);
     const id = units.pick(raycaster);
     if (id) select(id, 'map');
-  });
+  };
+  stage.renderer.domElement.addEventListener('click', onClick);
 
   stage.onFrame((seconds, reduced) => {
     // the fixture timeline and any replies due (resyncs and their coverage are the ClientStore's)
@@ -150,14 +157,17 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
     overlay.place((id) => units.anchor(id), (p) => stage.toScreen(p), units.selected);
   });
 
-  const afterFrame: (() => void)[] = [];
+  const afterFrame = new Set<() => void>();
+  let disposed = false;
   const frame = () => {
+    if (disposed) return;
     stage.render(clock.now(), motion.reduced);
     for (const fn of afterFrame) fn();
   };
 
+  let hooks: NonNullable<Window['__icathos']> | null = null;
   if (opts.testHooks) {
-    window.__icathos = {
+    hooks = window.__icathos = {
       ready: true,
       advance(ms) {
         // step in small slices so anything that integrates over time (walking) does so the same way as live
@@ -204,14 +214,16 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
     };
   }
 
+  let raf = 0;
   if (clock.manual) {
     frame();
   } else {
     const loop = () => {
+      if (disposed) return;
       frame();
-      requestAnimationFrame(loop);
+      raf = requestAnimationFrame(loop);
     };
-    requestAnimationFrame(loop);
+    raf = requestAnimationFrame(loop);
   }
 
   return {
@@ -221,7 +233,26 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
     motion,
     frame,
     onFrame(fn) {
-      afterFrame.push(fn);
+      afterFrame.add(fn);
+      return () => void afterFrame.delete(fn);
+    },
+    get disposed() {
+      return disposed;
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      cancelAnimationFrame(raf);
+      afterFrame.clear();
+      stopFeed();
+      stopMotionClass();
+      motion.dispose();
+      selection.dispose();
+      stage.renderer.domElement.removeEventListener('click', onClick);
+      stage.dispose();
+      root.remove();
+      document.documentElement.classList.remove('ic-reduced-motion');
+      if (hooks && window.__icathos === hooks) delete window.__icathos;
     },
   };
 }

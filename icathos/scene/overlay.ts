@@ -12,6 +12,15 @@ export interface Overlay {
   place(anchor: (id: string) => THREE.Vector3 | null, toScreen: (p: THREE.Vector3) => { x: number; y: number }, selected: string | null): void;
 }
 
+/**
+ * The selected unit's speech bubble text, under Stage 2's eligibility (owner 7320139175, the same rule the unit
+ * card keeps): only a worker in a shown state (working, needs you, done) has its message shown. A worker in any
+ * other reported state (paused: Stage 3) shows no state-specific text, so no bubble at all.
+ */
+export function bubbleText(u: { readonly state: string; readonly lastMessage: string | null }): string | null {
+  return shownState(u.state) && u.lastMessage ? u.lastMessage : null;
+}
+
 const LABEL_DROP = 20; // px under the feet, as in the mockup
 const BUBBLE_RISE = heightToWorld(92 - 20); // the mockup's bubble sits 92 px above the unit's base
 
@@ -63,12 +72,14 @@ export function createOverlay(onPick: (id: string) => void): Overlay {
       }
       const u = selected ? snap?.workers.find((x) => x.id === selected) : undefined;
       const a = selected ? anchor(selected) : null;
-      if (!u || !a || !u.lastMessage) {
+      const text = u ? bubbleText(u) : null;
+      if (!u || !a || !text) {
         bubble.hidden = true;
+        bubble.textContent = '';
         return;
       }
       bubble.hidden = false;
-      bubble.textContent = u.lastMessage;
+      bubble.textContent = text;
       const p = toScreen(v.set(a.x, BUBBLE_RISE, a.z));
       bubble.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, -100%)`;
     },

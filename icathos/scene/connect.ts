@@ -7,7 +7,8 @@
 //   - selection: a unit clicked on the map (or its label) fires `icathos:selection` (selection.ts), and that
 //     event is what the panels' `select(id)` (the unit card) gets.
 //   - time: the panels age readings by the feed's own clock, refreshed when it crosses a second.
-//   - reduced motion: the panels follow the scene's setting (the system's, or ?motion=).
+//   - reduced motion: the panels follow the scene's setting.
+// It returns the disconnect: after it, nothing of the scene reaches those panels again.
 import type { Panels } from '../panels/index.js';
 import type { SceneHandle } from './mount.js';
 import { SELECTION_EVENT, type SelectionDetail } from './selection.js';
@@ -17,19 +18,24 @@ export type PanelsSeam = Pick<Panels, 'update' | 'select' | 'refresh' | 'setRedu
 /** What the wiring uses of the scene. */
 export type SceneSeam = Pick<SceneHandle, 'feed' | 'selection' | 'motion' | 'onFrame'>;
 
-/** Wire mounted panels to a mounted scene. `container` is the element both are mounted in. */
-export function connectPanels(container: EventTarget, scene: SceneSeam, panels: PanelsSeam): void {
+/**
+ * Wire mounted panels to a mounted scene. `container` is the element both are mounted in. Returns a function that
+ * removes every connection it made (the feed, the selection event, the frame hook and the motion listener); it is
+ * safe to call more than once.
+ */
+export function connectPanels(container: EventTarget, scene: SceneSeam, panels: PanelsSeam): () => void {
   // one feed: whatever the map's ClientStore says, the panels hear too
   panels.update(scene.feed.store.state, scene.feed.store.status);
-  scene.feed.subscribe((state, status) => panels.update(state, status));
+  const stopFeed = scene.feed.subscribe((state, status) => panels.update(state, status));
 
   // the map's selection, through the same DOM event anyone else reads
   panels.select(scene.selection.current);
-  container.addEventListener(SELECTION_EVENT, (e) => panels.select((e as CustomEvent<SelectionDetail>).detail.unitId));
+  const onSelection = (e: Event) => panels.select((e as CustomEvent<SelectionDetail>).detail.unitId);
+  container.addEventListener(SELECTION_EVENT, onSelection);
 
   // the feed's clock: re-render ages and stale marks when it crosses a second (not on every frame)
   let second = Math.floor(scene.feed.now() / 1000);
-  scene.onFrame(() => {
+  const stopFrames = scene.onFrame(() => {
     const s = Math.floor(scene.feed.now() / 1000);
     if (s === second) return;
     second = s;
@@ -37,5 +43,15 @@ export function connectPanels(container: EventTarget, scene: SceneSeam, panels: 
   });
 
   panels.setReducedMotion(scene.motion.reduced);
-  scene.motion.onChange((reduced) => panels.setReducedMotion(reduced));
+  const stopMotion = scene.motion.onChange((reduced) => panels.setReducedMotion(reduced));
+
+  let connected = true;
+  return () => {
+    if (!connected) return;
+    connected = false;
+    stopFeed();
+    container.removeEventListener(SELECTION_EVENT, onSelection);
+    stopFrames();
+    stopMotion();
+  };
 }

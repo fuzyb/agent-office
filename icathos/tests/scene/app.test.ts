@@ -38,15 +38,33 @@ function scene() {
   const feed = createFeedSource();
   const onPresent = (id: string) => Boolean(feed.store.state?.workers.some((w) => w.id === id));
   const selection = createSelection(target, onPresent);
-  const frames: (() => void)[] = [];
-  const motionListeners: ((r: boolean) => void)[] = [];
+  const frames = new Set<() => void>();
+  const motionListeners = new Set<(r: boolean) => void>();
   const handle: SceneSeam = {
     feed,
     selection,
-    motion: { reduced: false, onChange: (fn) => motionListeners.push(fn) },
-    onFrame: (fn) => frames.push(fn),
+    motion: {
+      reduced: false,
+      onChange: (fn) => {
+        motionListeners.add(fn);
+        return () => void motionListeners.delete(fn);
+      },
+      dispose: () => motionListeners.clear(),
+    },
+    onFrame: (fn) => {
+      frames.add(fn);
+      return () => void frames.delete(fn);
+    },
   };
-  return { target, feed, selection, handle, frame: () => frames.forEach((f) => f()), setReduced: (r: boolean) => motionListeners.forEach((f) => f(r)) };
+  return {
+    target,
+    feed,
+    selection,
+    handle,
+    frame: () => frames.forEach((f) => f()),
+    setReduced: (r: boolean) => motionListeners.forEach((f) => f(r)),
+    hooks: () => ({ frames: frames.size, motion: motionListeners.size }),
+  };
 }
 
 test('the panels read the same ClientStore as the map, from the state at mount on, and never hear a status it did not give', () => {
@@ -129,4 +147,47 @@ test("the panels follow the scene's reduced motion", () => {
   connectPanels(s.target, s.handle, p.panels);
   s.setReduced(true);
   assert.deepEqual(p.calls.reduced, [false, true]);
+});
+
+test('disconnect: nothing of the scene reaches the old panels afterwards (feed, selection, clock, motion), and twice is safe', () => {
+  const s = scene();
+  const p = standIn();
+  p.watch(s.feed.store);
+  s.feed.tick(0);
+  const disconnect = connectPanels(s.target, s.handle, p.panels);
+  const before = { updates: p.calls.updates.length, selected: p.calls.selected.length, refreshes: p.calls.refreshes, reduced: p.calls.reduced.length };
+  disconnect();
+  assert.deepEqual(s.hooks(), { frames: 0, motion: 0 }, 'its frame hook and motion listener are gone');
+  // everything the reviewer's probe did to the retained scene, and more
+  s.feed.tick(1000);
+  s.feed.tick(9000);
+  s.feed.injectGap();
+  s.feed.tick(12_000);
+  s.selection.set('fx-chief', 'map');
+  requestSelection(s.target, 'fx-builder');
+  s.frame();
+  s.setReduced(true);
+  assert.deepEqual(
+    { updates: p.calls.updates.length, selected: p.calls.selected.length, refreshes: p.calls.refreshes, reduced: p.calls.reduced.length },
+    before,
+    'no update, selection, refresh or motion change after disconnect',
+  );
+  assert.doesNotThrow(() => disconnect());
+});
+
+test('disconnect, then connect new panels: only the new ones hear the scene', () => {
+  const s = scene();
+  const old = standIn();
+  old.watch(s.feed.store);
+  s.feed.tick(0);
+  connectPanels(s.target, s.handle, old.panels)();
+  const oldCount = old.calls.updates.length + old.calls.selected.length;
+  const fresh = standIn();
+  fresh.watch(s.feed.store);
+  connectPanels(s.target, s.handle, fresh.panels);
+  s.feed.tick(1000);
+  s.selection.set('fx-chief', 'map');
+  assert.equal(old.calls.updates.length + old.calls.selected.length, oldCount);
+  assert.equal(fresh.calls.updates.at(-1)!.state, s.feed.store.state);
+  assert.equal(fresh.calls.selected.at(-1), 'fx-chief');
 });

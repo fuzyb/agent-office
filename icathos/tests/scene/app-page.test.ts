@@ -1,0 +1,192 @@
+// The assembled one app page (the map with the Panels desk's HUD over it), built and run in headless Chrome:
+//   - a worker in a state Stage 2 doesn't show (the fixture's paused one) shows no paused text or cue in either
+//     view, map or panels, when selected;
+//   - app.dispose() leaves nothing connected: no update, selection, refresh or animation frame reaches the old
+//     page, a second dispose is safe, and the container mounts again.
+// It builds the renderer into a temporary folder, serves it with `vite preview` on a loopback port, opens it
+// through the capture guard (headless, the app page only; nothing is captured here), and stops everything after.
+// Chrome: ICATHOS_CHROME, else the usual install; without one the tests are skipped, saying so.
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { after, before, test } from 'node:test';
+import { chromium, type Browser, type Page } from 'playwright-core';
+import { build, preview, type PreviewServer } from 'vite';
+import { createFixtureBackend } from '../../server/fixtures.js';
+import { assertAppPage, launchForCapture, openAppPage } from './capture-guard.js';
+
+const CHROME = [process.env.ICATHOS_CHROME, 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(
+  (p): p is string => Boolean(p && existsSync(p)),
+);
+const skip = CHROME ? false : 'no Chrome found (set ICATHOS_CHROME)';
+const PORT = Number(process.env.ICATHOS_APP_TEST_PORT ?? 4831);
+const APP = `http://127.0.0.1:${PORT}`;
+const CONFIG = resolve(import.meta.dirname, '../../scene/vite.config.ts');
+
+let out = '';
+let server: PreviewServer | null = null;
+let browser: Browser | null = null;
+
+before(async () => {
+  if (skip) return;
+  out = mkdtempSync(join(tmpdir(), 'icathos-app-page-'));
+  await build({ configFile: CONFIG, logLevel: 'silent', build: { outDir: out, emptyOutDir: true } });
+  server = await preview({ configFile: CONFIG, logLevel: 'silent', build: { outDir: out }, preview: { port: PORT, strictPort: true, host: '127.0.0.1' } });
+  browser = await launchForCapture(chromium, CHROME!);
+});
+
+after(async () => {
+  await browser?.close();
+  if (server) await new Promise<void>((done) => server!.httpServer.close(() => done()));
+  if (out) rmSync(out, { recursive: true, force: true });
+});
+
+async function open(query: string, width: number, height: number): Promise<{ page: Page; errors: string[] }> {
+  const page = await openAppPage(browser!, APP, `/${query}`, { viewport: { width, height }, deviceScaleFactor: 1, timezoneId: 'America/New_York', locale: 'en-US' });
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  await page.waitForFunction(() => window.__icathos?.ready === true, null, { timeout: 60_000 });
+  await assertAppPage(page, APP);
+  return { page, errors };
+}
+
+const PAUSED = createFixtureBackend()
+  .snapshot()
+  .workers.filter((w) => w.state === 'paused');
+
+for (const [width, height] of [
+  [1920, 1080],
+  [1366, 768],
+] as const) {
+  test(`assembled page ${width}x${height}: the paused worker, selected, shows no paused text or cue on the map or in the panels`, { skip, timeout: 120_000 }, async () => {
+    assert.ok(PAUSED.length > 0, 'the fixture has a paused worker');
+    const { page, errors } = await open('?clock=manual', width, height);
+    await page.evaluate(() => window.__icathos!.advance(6000));
+    for (const w of PAUSED) {
+      await page.evaluate((id) => window.__icathos!.select(id), w.id);
+      const seen = await page.evaluate((id) => {
+        const shown = window.__icathos!.shown();
+        const unit = shown.units.find((u) => u.id === id)!;
+        const bubble = document.querySelector<HTMLElement>('.ic-bubble')!;
+        const panels = document.querySelector<HTMLElement>('[data-icathos-panels]')!;
+        // every word and attribute value on the page: text, aria labels, titles, data attributes
+        const attrs: string[] = [];
+        for (const el of document.body.querySelectorAll('*')) for (const a of el.attributes) attrs.push(a.value);
+        return {
+          mapSelected: shown.selected,
+          panelsSelected: window.__icathos!.panelsSelected?.() ?? null,
+          feedState: unit.state,
+          station: shown.stations.find((s) => s.id === unit.sceneDesk)?.state ?? null,
+          bubbleHidden: bubble.hidden,
+          bubbleText: bubble.textContent,
+          cardText: panels.innerText,
+          text: document.body.textContent ?? '',
+          attrs: attrs.join('\n'),
+        };
+      }, w.id);
+      assert.equal(seen.mapSelected, w.id, 'selected on the map');
+      assert.equal(seen.panelsSelected, w.id, 'and the panels (the unit card) got it');
+      assert.ok(seen.cardText.includes(w.name), 'the card is showing it');
+      assert.equal(seen.feedState, 'paused', 'the feed does report paused');
+      assert.equal(seen.station, null, 'its desk shows no state');
+      assert.equal(seen.bubbleHidden, true, 'no speech bubble on the map');
+      assert.equal(seen.bubbleText, '');
+      if (w.lastMessage) {
+        assert.ok(!seen.text.includes(w.lastMessage), `its message "${w.lastMessage}" is nowhere in the page text`);
+        assert.ok(!seen.attrs.includes(w.lastMessage), 'nor in any attribute');
+      }
+      // the fixture's worker id is "fx-paused": an identifier in data attributes, not a state shown, so it is
+      // taken out before looking for the word
+      const withoutId = (s: string) => s.split(w.id).join('');
+      assert.doesNotMatch(withoutId(seen.text), /\bpaused\b/i, 'no "paused" anywhere in the page text');
+      assert.doesNotMatch(withoutId(seen.attrs), /\bpaused\b/i, 'nor in any attribute (labels, titles, data)');
+    }
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+}
+
+test('assembled page: dispose disconnects everything, twice is safe, and the page mounts again', { skip, timeout: 120_000 }, async () => {
+  // the real clock, so the page runs its own animation-frame loop
+  const { page, errors } = await open('', 1366, 768);
+  await page.waitForTimeout(500);
+  const afterDispose = await page.evaluate(async () => {
+    const app = window.__icathosApp!.current;
+    const counts = { update: 0, select: 0, refresh: 0, motion: 0, frames: 0 };
+    const p = app.panels as unknown as Record<string, (...a: unknown[]) => unknown>;
+    for (const [method, key] of [
+      ['update', 'update'],
+      ['select', 'select'],
+      ['refresh', 'refresh'],
+      ['setReducedMotion', 'motion'],
+    ] as const) {
+      const original = p[method];
+      p[method] = (...a: unknown[]) => {
+        counts[key]++;
+        return original.apply(p, a);
+      };
+    }
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => {
+      counts.frames++;
+      return raf(cb);
+    };
+    await new Promise((r) => setTimeout(r, 200));
+    const running = counts.frames; // the loop was running before
+    for (const k of Object.keys(counts) as (keyof typeof counts)[]) counts[k] = 0;
+
+    app.dispose();
+    // everything the reviewer's probe did to the retained old page, and more
+    const container = document.getElementById('app')!;
+    app.scene.feed.tick(30_000);
+    app.scene.feed.injectGap();
+    app.scene.feed.tick(40_000);
+    app.scene.selection.set('fx-chief', 'map');
+    container.dispatchEvent(new CustomEvent('icathos:select-request', { detail: { unitId: 'fx-builder' }, bubbles: true }));
+    app.scene.frame();
+    await new Promise((r) => setTimeout(r, 500));
+    let secondDispose = 'ok';
+    try {
+      app.dispose();
+    } catch (e) {
+      secondDispose = String(e);
+    }
+    return {
+      running,
+      counts,
+      secondDispose,
+      disposed: app.disposed && app.scene.disposed,
+      scenes: document.querySelectorAll('.ic-scene').length,
+      panels: document.querySelectorAll('[data-icathos-panels]').length,
+      canvases: document.querySelectorAll('canvas').length,
+      hooks: typeof window.__icathos,
+    };
+  });
+  assert.ok(afterDispose.running > 0, 'the frame loop was running before dispose');
+  assert.deepEqual(afterDispose.counts, { update: 0, select: 0, refresh: 0, motion: 0, frames: 0 }, 'nothing reaches the old panels, and no frame is scheduled');
+  assert.equal(afterDispose.secondDispose, 'ok', 'a second dispose is safe');
+  assert.equal(afterDispose.disposed, true);
+  assert.deepEqual([afterDispose.scenes, afterDispose.panels, afterDispose.canvases, afterDispose.hooks], [0, 0, 0, 'undefined'], 'its elements and test hooks are gone');
+
+  // mount again in the same container
+  await page.evaluate(() => window.__icathosApp!.mount());
+  await page.waitForFunction(() => window.__icathos?.ready === true, null, { timeout: 60_000 });
+  await page.waitForFunction(() => window.__icathos!.shown().status === 'live', null, { timeout: 30_000 });
+  await page.evaluate(() => window.__icathos!.select('fx-chief'));
+  const remounted = await page.evaluate(() => ({
+    scenes: document.querySelectorAll('.ic-scene').length,
+    panels: document.querySelectorAll('[data-icathos-panels]').length,
+    canvases: document.querySelectorAll('canvas').length,
+    panelsSelected: window.__icathos!.panelsSelected?.() ?? null,
+    card: document.querySelector<HTMLElement>('[data-icathos-panels]')!.innerText,
+    status: document.querySelector<HTMLElement>('[data-icathos-panels]')!.dataset.status,
+  }));
+  assert.deepEqual([remounted.scenes, remounted.panels, remounted.canvases], [1, 1, 1], 'one page again');
+  assert.equal(remounted.panelsSelected, 'fx-chief');
+  assert.ok(remounted.card.includes('Claude Chief'), 'the new card shows the selection');
+  assert.equal(remounted.status, 'live');
+  assert.deepEqual(errors, []);
+  await page.close();
+});

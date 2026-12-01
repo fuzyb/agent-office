@@ -15,6 +15,12 @@ export interface Stage {
   /** Called each frame before drawing (units, overlays). */
   onFrame(fn: (seconds: number, reducedMotion: boolean) => void): void;
   readonly size: { width: number; height: number };
+  /**
+   * Teardown: stop watching the container's size, drop the frame hooks, free the GPU resources of everything in
+   * the scene and the renderer itself, and remove the canvas. The objects stay usable: a later renderer uploads
+   * any shared geometry or material again (the Art kit shares materials between pieces).
+   */
+  dispose(): void;
 }
 
 export function createStage(container: HTMLElement): Stage {
@@ -41,7 +47,8 @@ export function createStage(container: HTMLElement): Stage {
     renderer.setSize(size.width, size.height);
     fitCamera(camera, size.width, size.height);
   };
-  new ResizeObserver(resize).observe(container);
+  const watcher = new ResizeObserver(resize);
+  watcher.observe(container);
 
   return {
     scene,
@@ -61,6 +68,24 @@ export function createStage(container: HTMLElement): Stage {
     },
     onFrame(fn) {
       hooks.push(fn);
+    },
+    dispose() {
+      watcher.disconnect();
+      hooks.length = 0;
+      const freed = new Set<{ dispose(): void }>();
+      scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.geometry) freed.add(m.geometry);
+        const materials = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+        for (const mat of materials) {
+          freed.add(mat);
+          for (const value of Object.values(mat)) if (value instanceof THREE.Texture) freed.add(value);
+        }
+      });
+      for (const r of freed) r.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+      renderer.domElement.remove();
     },
   };
 }

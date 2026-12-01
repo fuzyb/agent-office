@@ -23,7 +23,7 @@ obelisk and conduits, and its palette. A fixed orthographic camera reproduces th
 | `seats.ts` | Which desk each worker stands at: **scene-local placement**, not assigned by the runtime (the contract has no desk for a worker). Pure. |
 | `paths.ts`, `walk.ts` | A* routes round the ruins; where each unit is over time: walking in from the gate, across, or out (pure). |
 | `world/units.ts` | The hooded units, drawn by the kit's unit crowd, kept in step with the feed; each station shows its unit's state once the unit is there. |
-| `overlay.ts` | Unit names (buttons, so units can be chosen by keyboard) and the selected unit's speech bubble. |
+| `overlay.ts` | Unit names (buttons, so units can be chosen by keyboard) and the selected unit's speech bubble, which shows a message only for a worker in a Stage 2 state (`bubbleText`). |
 | `mount.ts` | `mountScene(container)`: the scene layer at the bottom of a container, under any DOM overlay. |
 | `app.ts` | `mountApp(container)`: **the one app page** (`main.ts`). The map, then the Panels desk's `mountPanels` over it, in the same container. |
 | `connect.ts` | The wiring between the two: one `ClientStore` for both, the selection events, the feed's clock and reduced motion (tested in Node). |
@@ -65,6 +65,16 @@ MediaRecorder encodes: it can only ever contain the page. Both go through `tests
 The panels show the feed's `origin.label` under their top bar, so the scene's own fixture badge is off on this page
 (`mountScene(container, { fixtureTag: false })`).
 
+**Teardown.** `mountApp` returns `dispose()`, which is safe to call more than once:
+- it disconnects the wiring (the feed subscription, the selection listener, the frame hook and the motion listener);
+- it destroys the panels;
+- it disposes of the scene (`SceneHandle.dispose()`): it cancels the animation-frame loop, disconnects the resize
+  observer, stops listening to the system motion setting, the canvas and selection requests, frees the GPU
+  resources and the renderer, and removes the scene's elements and test hooks.
+
+Nothing reaches the old panels afterwards, and the container can be mounted again
+(`tests/scene/app-page.test.ts`).
+
 ## Mounting under an overlay, and selection
 
 `mountScene(container)` adds `<div class="ic-scene">` (z-index 0) as the container's first child: the sky, the
@@ -84,6 +94,7 @@ Unit ids are the feed's worker ids.
 
 - **Snapshots, events and fixture data are read-only.** The fixture is frozen, the store hands out deep-frozen snapshots and makes a new one per event; scene code copies before it changes anything (the units-layer tests run against frozen data). The Backend contract (#21) makes the same promise.
 - **Not live is shown as not live.** While the contract's `ClientStore` is connecting or resyncing, the map is greyed and says so. Resyncs, gap coverage and frozen state are the `ClientStore`'s; the transport asks for a fresh snapshot (`resume: null`, keeping the store's own `hello` id).
+- **Stage 2 shows three states: working, needs you and done** (owner 7320139175). Any other reported state (paused: Stage 3) shows no state anywhere on the map: no ring, an idle desk, no state in the label, and no message in the speech bubble, the same rule the unit card keeps.
 - Every visible state comes from the event feed. Animation never stands in for a state: walking is
   movement only, and a unit's ring, visor and station show the feed's state for it.
 - Reduced motion: nothing bobs, hovers or pulses; the needs-you pulse becomes a steady, brighter glow.

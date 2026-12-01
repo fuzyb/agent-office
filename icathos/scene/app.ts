@@ -8,7 +8,7 @@
 // The panels are the Panels desk's: the scene imports their public entry (`../panels/index.js`) and nothing else
 // from their folder, and never changes them. The wiring between the two is connect.ts. A unit picked in a panel
 // comes back to the map as an `icathos:select-request`, which the map honours only for a unit on the map and not
-// leaving.
+// leaving. `dispose()` takes the whole page down again, so it can be mounted afresh.
 import { mountPanels, type Panels } from '../panels/index.js';
 import { connectPanels } from './connect.js';
 import { mountScene, type MountOptions, type SceneHandle } from './mount.js';
@@ -17,6 +17,13 @@ import { requestSelection } from './selection.js';
 export interface AppHandle {
   readonly scene: SceneHandle;
   readonly panels: Panels;
+  /**
+   * Take the page down: disconnect the panels from the feed, the selection, the frame clock and the motion
+   * setting, destroy the panels, and dispose of the scene (its frame loop, listeners, GPU resources and elements).
+   * Nothing reaches the old panels afterwards. Safe to call more than once; the container can be mounted again.
+   */
+  dispose(): void;
+  readonly disposed: boolean;
 }
 
 /** Mount the whole page in `container`: the map, then the panels over it, wired together. */
@@ -29,7 +36,23 @@ export function mountApp(container: HTMLElement, opts: Omit<MountOptions, 'fixtu
     onSelectWorker: (id) => requestSelection(container, id),
     reducedMotion: scene.motion.reduced,
   });
-  connectPanels(container, scene, panels);
-  if (opts.testHooks && window.__icathos) window.__icathos.panelsSelected = () => panels.selected;
-  return { scene, panels };
+  const disconnect = connectPanels(container, scene, panels);
+  const hooks = opts.testHooks ? window.__icathos : undefined;
+  if (hooks) hooks.panelsSelected = () => panels.selected;
+
+  let disposed = false;
+  return {
+    scene,
+    panels,
+    get disposed() {
+      return disposed;
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      disconnect();
+      panels.destroy();
+      scene.dispose();
+    },
+  };
 }
