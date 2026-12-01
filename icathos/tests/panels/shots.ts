@@ -15,6 +15,7 @@ import { resolve } from 'node:path';
 import { chromium, type Page } from 'playwright-core';
 import { preview } from 'vite';
 import { CaptureRefused, guardedRecorder, guardedScreenshot, type CaptureTarget } from './capture-guard.js';
+import { sideChecks } from './side-checks.js';
 
 interface Shot {
   name: string;
@@ -24,11 +25,11 @@ interface Shot {
 }
 
 const SHOTS: Shot[] = [
-  { name: 'panels-hud-1920x1080', width: 1920, height: 1080 },
-  { name: 'panels-hud-1366x768', width: 1366, height: 768 },
-  { name: 'panels-hud-1440x900', width: 1440, height: 900 },
-  { name: 'panels-hud-1366x768-connecting', width: 1366, height: 768, query: 'status=connecting' },
-  { name: 'panels-hud-1366x768-resyncing', width: 1366, height: 768, query: 'status=resyncing' },
+  { name: 'panels-main-1920x1080', width: 1920, height: 1080 },
+  { name: 'panels-main-1366x768', width: 1366, height: 768 },
+  { name: 'panels-main-1440x900', width: 1440, height: 900 },
+  { name: 'panels-main-1366x768-connecting', width: 1366, height: 768, query: 'status=connecting' },
+  { name: 'panels-main-1366x768-resyncing', width: 1366, height: 768, query: 'status=resyncing' },
 ];
 
 const CHROME = process.env.ICATHOS_CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -113,6 +114,9 @@ export async function run(out: string, port: number): Promise<{ failures: string
   const results: Record<string, unknown> = {};
   // The recorder guard: every capture must be of this run's preview page, in this headless browser.
   const target: CaptureTarget = { origin: `http://127.0.0.1:${port}`, marker: '[data-icathos-panels]' };
+  const shoot = async (page: Page, name: string, clip?: { x: number; y: number; width: number; height: number }) => {
+    await guardedScreenshot(page, target, { path: resolve(out, `${name}.png`), ...(clip ? { clip } : {}) });
+  };
   try {
     // The guard's self-test: it must refuse anything that isn't the app page, and write nothing.
     {
@@ -152,24 +156,28 @@ export async function run(out: string, port: number): Promise<{ failures: string
       page.on('pageerror', (e) => errors.push(String(e)));
       page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
       await open(page, port, s.query);
-      await guardedScreenshot(page, target, { path: resolve(out, `${s.name}.png`) });
+      await shoot(page, s.name);
       const bar = await readTopBar(page);
       // The top bar must fit on one row at these sizes (no wrap under the wordmark).
       const height = await page.evaluate(() => document.querySelector('.icp-topbar')!.getBoundingClientRect().height);
-      // No usage row spills out of its block.
-      const spill = await page.evaluate(() => [...document.querySelectorAll('.icp-usage-row')].filter((r) => r.scrollWidth > r.clientWidth + 1).map((r) => (r as HTMLElement).innerText));
       results[s.name] = { bar, topbarHeight: height, errors };
       check(failures, errors.length === 0, `${s.name}: console errors ${errors.join('; ')}`);
       check(failures, height < 80, `${s.name}: the top bar wrapped (${height}px)`);
+      // No usage row spills out of its block (text overlapping the next block).
+      const spill = await page.evaluate(() => [...document.querySelectorAll('.icp-usage-row')].filter((r) => r.scrollWidth > r.clientWidth + 1).map((r) => (r as HTMLElement).innerText));
       check(failures, spill.length === 0, `${s.name}: usage text overflows its block: ${JSON.stringify(spill)}`);
       await page.close();
     }
 
     // What the live fixture says.
-    const live = (results['panels-hud-1366x768'] as { bar: TopBarRead }).bar;
+    const live = (results['panels-main-1366x768'] as { bar: Awaited<ReturnType<typeof readTopBar>> }).bar;
     check(failures, live.wordmark === 'ICATHOS', 'wordmark');
     check(failures, JSON.stringify(live.districts) === JSON.stringify(['Icathos [on]', 'Galexii']), `districts ${JSON.stringify(live.districts)}`);
-    // Review finding 2: district names are the ids in title case; their real names and milestones are not in the feed yet, and the tabs say so.
+    check(failures, live.claude.text === 'Claude · session 34% · resets 3:10 PM weekly 16% today 5%', `claude: ${live.claude.text}`);
+    check(failures, live.claude.meterNow === '34', 'claude meter 34');
+    check(failures, live.codex.text === 'Codex · session unknown weekly unknown today unknown', `codex: ${live.codex.text}`);
+    check(failures, live.codex.meterNow === null && live.codex.session === 'unknown' && live.codex.today === 'unknown', 'codex meter has no value');
+    // District names are the ids in title case; the tabs say their names and milestones are not in the feed yet.
     check(
       failures,
       JSON.stringify(live.districtNames) ===
@@ -179,25 +187,20 @@ export async function run(out: string, port: number): Promise<{ failures: string
         ]),
       `district tabs say their names aren't in the feed: ${JSON.stringify(live.districtNames)}`,
     );
-    check(failures, live.claude.text === 'Claude · session 34% · resets 3:10 PM weekly 16% today 5%', `claude: ${live.claude.text}`);
-    check(failures, live.claude.meterNow === '34', 'claude meter 34');
-    check(failures, live.codex.text === 'Codex · session unknown weekly unknown today unknown', `codex: ${live.codex.text}`);
-    check(failures, live.codex.meterNow === null && live.codex.session === 'unknown' && live.codex.today === 'unknown', 'codex meter has no value');
-    // Review finding 3: the usage is the provider's, shared by all its workers.
-    check(failures, live.claude.label === 'Claude usage, provider usage, shared by all Claude workers, display only' && live.claude.title.startsWith('Claude usage: provider usage, shared by all Claude workers (display only).'), `claude usage says it's shared: ${live.claude.label} / ${live.claude.title.split('\n')[0]}`);
+    // The top bar's usage is the provider's, shared by all its workers.
+    check(failures, live.claude.label === 'Claude usage, provider usage, shared by all Claude workers, display only' && live.claude.title.startsWith('Claude usage: provider usage, shared by all Claude workers (display only).'), `claude usage says it's shared: ${live.claude.label}`);
     check(failures, live.codex.label === 'Codex usage, provider usage, shared by all Codex workers, display only', `codex usage says it's shared: ${live.codex.label}`);
-    // Review finding 1: approvals aren't in the feed, so no derived count; the button is natively disabled with its reason.
-    check(failures, live.approvalsCount === 'not in the feed yet' && live.approvals === 'Approvals: not in the feed yet' && live.approvalsDisabled === true, `approvals ${live.approvals} / ${live.approvalsCount} / disabled ${live.approvalsDisabled}`);
-    // The Chief's list: Update & restart natively disabled with its reason.
+    // Approvals aren't in the feed yet: no count, the agreed label, and the button is natively disabled.
+    check(failures, live.approvalsCount === 'not in the feed yet' && live.approvals === 'Approvals: not in the feed yet' && live.approvalsDisabled === true, `approvals ${live.approvals} / disabled ${live.approvalsDisabled}`);
     check(failures, live.update.disabled === true && /no update command/.test(live.update.why ?? ''), 'update natively disabled with its reason');
     check(failures, live.board.text === 'Task board' && live.board.disabled && /Task board screen comes in the next panels PR/.test(live.board.why), `Task board tab disabled with its reason (${JSON.stringify(live.board)})`);
     check(failures, live.origin === 'FIXTURE: sample data, not live workers', `origin badge ${live.origin}`);
     check(failures, live.pointerEvents === 'none', 'the overlay lets clicks through to the canvas');
-    const connecting = (results['panels-hud-1366x768-connecting'] as { bar: TopBarRead }).bar;
+    const connecting = (results['panels-main-1366x768-connecting'] as { bar: Awaited<ReturnType<typeof readTopBar>> }).bar;
     check(failures, connecting.conn === 'Connecting… · not live' && connecting.claude.text.includes('…') && connecting.origin === null, `connecting shows no figures and says not live (${connecting.conn})`);
     check(failures, live.conn === '', 'live shows no connection badge');
     // Resyncing: the last synced figures stay, dimmed, and the bar says plainly it is not live.
-    const resync = (results['panels-hud-1366x768-resyncing'] as { bar: TopBarRead }).bar;
+    const resync = (results['panels-main-1366x768-resyncing'] as { bar: Awaited<ReturnType<typeof readTopBar>> }).bar;
     check(failures, resync.conn === 'Resyncing · not live', `resyncing badge (${resync.conn})`);
     check(failures, resync.claude.text === live.claude.text, 'resyncing keeps the last synced figures');
 
@@ -208,8 +211,25 @@ export async function run(out: string, port: number): Promise<{ failures: string
       await page.evaluate("window.__icathosPanels.setStatus('gap')");
       const odd = await readTopBar(page);
       const dimmed = await page.evaluate(() => document.querySelector('.icp-topbar')!.getAttribute('data-status'));
-      results.unknownStatus = { conn: odd.conn, dimmed };
-      check(failures, odd.conn === 'Resyncing · not live' && dimmed === 'resyncing', `an unknown status shows "Resyncing · not live" (${odd.conn}, ${dimmed})`);
+      const overlay = await page.evaluate(() => (document.querySelector('.icp-overlay') as HTMLElement).dataset.status);
+      results.unknownStatus = { conn: odd.conn, dimmed, overlay };
+      check(failures, odd.conn === 'Resyncing · not live' && dimmed === 'resyncing' && overlay === 'resyncing', `an unknown status shows "Resyncing · not live" and dims the side panels (${odd.conn}, ${dimmed}, ${overlay})`);
+      await page.close();
+    }
+
+    // A late reply: the store says "live", but the snapshot is older (lower seq, same epoch) than one
+    // already shown. The panels show "Resyncing · not live" until the feed catches up again.
+    {
+      const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+      await open(page, port);
+      await page.evaluate('window.__icathosPanels.deliverAt(10)');
+      const ahead = await readTopBar(page);
+      await page.evaluate('window.__icathosPanels.deliverAt(8)');
+      const late = await readTopBar(page);
+      await page.evaluate('window.__icathosPanels.deliverAt(11)');
+      const caught = await readTopBar(page);
+      results.lateReply = { ahead: ahead.conn, late: late.conn, caught: caught.conn };
+      check(failures, ahead.conn === '' && late.conn === 'Resyncing · not live' && caught.conn === '', `a late (older seq) "live" reply is not shown as live (${JSON.stringify(results.lateReply)})`);
       await page.close();
     }
 
@@ -240,32 +260,31 @@ export async function run(out: string, port: number): Promise<{ failures: string
       const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
       await open(page, port);
       const text = await page.evaluate(() => (document.querySelector('.icp-overlay') as HTMLElement).innerText);
-      check(failures, !/paus/i.test(text), `"paused" shown on the panels: ${text}`);
+      // The unit card's disabled "Pause" button and its "Pause comes later" reason are allowed; a paused state is not.
+      check(failures, !/paus/i.test(text.replace(/Pause comes later|\bPause\b/g, '')), `"paused" shown on the panels: ${text}`);
       await page.close();
     }
 
-    // Keyboard: Tab reaches the districts and both usage groups, with a visible focus ring. The
-    // disabled commands (Task board, Approvals, Update & restart) are skipped: they can't be focused
-    // or clicked, and their reasons are in their tooltips and described-by notes.
+    // Keyboard: Tab reaches the districts, both usage groups, then the unit card's available commands,
+    // with a visible focus ring. Disabled commands (Approvals, Update, Assign, Pause) are skipped: they
+    // can't be clicked or focused, and their reasons are shown as text.
     {
       const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
       await open(page, port);
       const order: string[] = [];
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < 6; i++) {
         await page.keyboard.press('Tab');
         order.push(await page.evaluate(() => {
           const a = document.activeElement as HTMLElement;
-          if (!a || a === document.body) return 'body';
           const ring = getComputedStyle(a).outlineStyle !== 'none';
-          return `${a.dataset.district ?? a.dataset.provider ?? a.className}${ring ? '' : ' (no ring)'}`;
+          return `${a.dataset.district ?? a.dataset.provider ?? a.dataset.action ?? a.className}${ring ? '' : ' (no ring)'}`;
         }));
       }
       results.keyboard = order;
-      check(failures, JSON.stringify(order.slice(0, 4)) === JSON.stringify(['icathos', 'galexii', 'claude', 'codex']), `tab order ${JSON.stringify(order)}`);
-      check(failures, !order.some((o) => /icp-approvals|icp-update|icp-board-tab/.test(o)), `a disabled command took focus: ${JSON.stringify(order)}`);
+      check(failures, JSON.stringify(order) === JSON.stringify(['icathos', 'galexii', 'claude', 'codex', 'talk', 'home']), `tab order ${JSON.stringify(order)}`);
       // Back to the Codex usage group for the focus picture and the focus-survives-updates check.
-      await page.focus('.icp-usage[data-provider="codex"]');
-      await guardedScreenshot(page, target, { path: resolve(out, 'panels-hud-1366x768-keyboard-focus.png'), clip: { x: 0, y: 0, width: 1366, height: 120 } });
+      for (let i = 0; i < 2; i++) await page.keyboard.press('Shift+Tab');
+      await shoot(page, 'panels-main-1366x768-keyboard-focus', { x: 0, y: 0, width: 1366, height: 120 });
       // Data changes don't steal focus.
       await page.evaluate(() => {
         const u = window.__icathosPanels!.snapshot().usage.find((x) => x.provider === 'claude')!;
@@ -273,7 +292,7 @@ export async function run(out: string, port: number): Promise<{ failures: string
       });
       const still = await page.evaluate(() => (document.activeElement as HTMLElement).dataset.provider);
       check(failures, still === 'codex', `focus kept across an update (${still})`);
-      // A disabled command can't be clicked: forced clicks on Approvals and Update do nothing and raise nothing.
+      // A disabled command can't be clicked: a forced click on Approvals or Update does nothing and throws nothing.
       const errors: string[] = [];
       page.on('pageerror', (e) => errors.push(String(e)));
       await page.click('.icp-approvals', { force: true });
@@ -292,35 +311,40 @@ export async function run(out: string, port: number): Promise<{ failures: string
       await page.close();
     }
 
-    // A short recording (page frames only, through the guard): usage readings arrive (fixture driver),
-    // the bars follow, one crosses the 80% warning line, then the clock runs on until the reading goes
-    // stale and later resets.
+    // The side panels: rundown, districts, unit card, chat bar, team channel.
+    await sideChecks(browser, (page, query) => open(page, port, query), (page, name) => shoot(page, name), (ok, what) => check(failures, ok, what), results);
+
+    // A short recording (page frames only, through the guard): units are selected in turn (as clicks on the map would), the card follows;
+    // a message is typed and sent (the preview refuses it, and says so); Send home asks to confirm;
+    // a usage reading arrives; the store goes "Resyncing · not live" and back.
     {
       const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
       await open(page, port);
       const rec = guardedRecorder(page, target, 10);
       await rec.hold(1000);
-      for (const pct of [48, 63, 82]) {
-        await page.evaluate((p) => {
-          const u = window.__icathosPanels!.snapshot().usage.find((x) => x.provider === 'claude')!;
-          window.__icathosPanels!.setUsage({ ...u, session: { ...u.session, usedPct: p } });
-        }, pct);
-        await rec.hold(1200);
+      for (const id of ['fx-codex-chief', 'fx-designer', 'fx-reviewer', 'fx-builder']) {
+        await page.evaluate((w) => window.__icathosPanels!.select(w), id);
+        await rec.hold(900);
       }
-      for (const b of ['galexii', 'icathos']) {
-        await page.focus(`.icp-district[data-district="${b}"]`);
-        await page.keyboard.press('Enter');
-        await rec.hold(600);
-      }
+      await page.click('.icp-unit [data-action="talk"]');
+      await page.keyboard.type('Status on the lighting pass?', { delay: 25 });
+      await rec.hold(300);
+      await page.keyboard.press('Enter');
+      await rec.hold(1400);
+      await page.click('.icp-unit [data-action="home"]');
+      await rec.hold(1000);
+      await page.click('.icp-unit [data-action="home"]');
+      await rec.hold(1300);
+      await page.evaluate(() => {
+        const u = window.__icathosPanels!.snapshot().usage.find((x) => x.provider === 'claude')!;
+        window.__icathosPanels!.setUsage({ ...u, session: { ...u.session, usedPct: 48 } });
+      });
+      await rec.hold(1200);
       await page.evaluate(() => window.__icathosPanels!.setStatus('resyncing')); // the store lost its place: not live
       await rec.hold(1500);
       await page.evaluate(() => window.__icathosPanels!.setStatus('live'));
-      await rec.hold(800);
-      await page.evaluate(() => window.__icathosPanels!.advance(15 * 60_000)); // 15 min on: readings go stale
-      await rec.hold(1500);
-      await page.evaluate(() => window.__icathosPanels!.advance(3 * 3600_000)); // past 3:10 PM: the session window resets
-      await rec.hold(1500);
-      results.recordingFrames = await rec.save(browser, resolve(out, 'panels-hud-recording.webm'));
+      await rec.hold(1000);
+      results.recordingFrames = await rec.save(browser, resolve(out, 'panels-main-recording.webm'));
       await page.close();
     }
   } finally {
