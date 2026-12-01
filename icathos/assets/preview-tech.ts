@@ -25,7 +25,7 @@ function statesCell(): HTMLElement {
       const c = s === 'idle' ? PALETTE.deskShadow : PALETTE[STATE_KEY[s]];
       return `<div class="sw"><i style="background:${c}"></i>${label} · ${note}<code>${c}</code></div>`;
     })
-    .join('')}<div>Each look is a swap to a shared palette material; the motion is transforms only, so twenty stations share six materials.</div>`;
+    .join('')}<div>Each look is a swap to one of the kit's shared palette materials and the motion is transforms only, so twenty stations add no materials.</div>`;
   return el;
 }
 
