@@ -122,6 +122,7 @@
   pointer-events: none !important;
 }
 .hint .title { color: #ffd166; }
+.hint .hint-logo { height: 20px; width: auto; margin-right: 6px; vertical-align: middle; border-radius: 4px; }
 .hint .cost { color: #a5ecfb; font-weight: 700; }
 /* Winding up a shot with the basketball: the marker runs up and down; let go in the green. */
 .shot-meter {
