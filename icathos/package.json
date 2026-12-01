@@ -10,7 +10,9 @@
     "build:shell": "tsc -p shell/tsconfig.json",
     "build": "npm run build:renderer && npm run build:shell",
     "typecheck": "tsc -p scene/tsconfig.json && tsc -p tests/shell/tsconfig.json && tsc -p shell/tsconfig.json --noEmit",
-    "test": "node --import tsx --test tests/scene/*.test.ts tests/shell/*.test.ts",
+    "typecheck:backend": "tsc -p server/tsconfig.json",
+    "test": "node --import tsx --test tests/scene/*.test.ts tests/shell/*.test.ts tests/backend/*.test.ts",
+    "test:backend": "node --import tsx --test tests/backend/*.test.ts",
     "dev": "vite --config scene/vite.config.ts",
     "start": "electron ."
   },
