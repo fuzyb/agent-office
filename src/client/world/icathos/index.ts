@@ -16,6 +16,7 @@ import type { World } from '../world';
 import { lit } from '../station/kit';
 import { ASSETS, CRYSTAL_Y, DESK_TOP, MODELS, STOOL_TOP, crystal, icathosMats, modelParts, type AssetKind } from './assets';
 import { Instances, Markers, PICK, box, collide, placeAt, placedLike, vacancyMarker, type Kit } from './kit';
+import { icathosEffects } from './effects';
 import { holdStill, icathosLite } from './motion';
 
 /*
@@ -377,9 +378,9 @@ export function buildIcathos(plan: MapPlan): World {
   });
   group.add(merged);
   const sky = stars();
-  // Not something to click on.
-  sky.raycast = () => {};
+  sky.raycast = () => {}; // not something to click on
   group.add(sky);
+  const fx = icathosEffects(plan, group, gem, kit.owned);
   kit.owned.push(sky.material as THREE.Material);
 
   // The project's name, over the arch.
@@ -479,6 +480,7 @@ export function buildIcathos(plan: MapPlan): World {
       }
       markers.update();
       gong?.update(dt);
+      fx.update(t);
       keeper?.person.update(dt, t, false, false);
     },
     mood(lights) {
