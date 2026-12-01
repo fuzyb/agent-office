@@ -11,6 +11,7 @@
 // Selection crosses the boundary as DOM events on `container` (see selection.ts), so the overlay needs no
 // Scene import: listen for `icathos:selection`, dispatch `icathos:select-request`.
 import * as THREE from 'three';
+import type { FeedEvent } from './feed/contract.js';
 import { createFixtureFeed } from './feed/fixture.js';
 import { createFeedStore, type FeedStore } from './feed/store.js';
 import { createClock, motionPreference } from './motion.js';
@@ -44,9 +45,11 @@ declare global {
       ready: boolean;
       advance(ms: number): void;
       select(id: string | null): void;
+      /** Feed one event through the real store (to show a gap and the resync that follows). */
+      inject(e: FeedEvent): boolean;
       stats(): { drawCalls: number; triangles: number };
       /** What the map shows: every unit's state, station and place, every station's state, and the selection. */
-      shown(): { units: { id: string; state: string; station: string | null; x: number; z: number }[]; stations: { id: string; state: string | null }[]; selected: string | null };
+      shown(): { units: { id: string; state: string; station: string | null; x: number; z: number }[]; stations: { id: string; state: string | null }[]; selected: string | null; status: string };
     };
   }
 }
@@ -87,18 +90,31 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
   tag.className = 'ic-sample-tag';
   tag.textContent = 'Fixture feed · sample data';
   world.appendChild(tag);
+  // not live: shown whenever the feed is connecting or resyncing, and the map is dimmed under it
+  const sync = document.createElement('div');
+  sync.className = 'ic-sync';
+  sync.setAttribute('role', 'status');
+  sync.hidden = true;
+  world.appendChild(sync);
+  const showStatus = (status: string) => {
+    const live = status === 'live';
+    root.classList.toggle('ic-scene--not-live', !live);
+    sync.hidden = live;
+    sync.textContent = status === 'resyncing' ? 'Resyncing with the feed: the map is not live' : 'Connecting to the feed: the map is not live';
+  };
+  showStatus(store.state.status);
 
-  let opening = true;
-  store.subscribe((state) => {
-    if (!state.snapshot) return;
-    units.sync(state.snapshot, clock.now(), opening);
+  store.subscribe((state, change) => {
+    showStatus(state.status);
+    if (!state.snapshot || change.kind === 'status') return;
+    // a snapshot (the first, or a resync's answer) places units where they are; only events make them walk
+    units.sync(state.snapshot, clock.now(), change.kind === 'snapshot');
     overlay.sync(state.snapshot);
     tag.hidden = !state.snapshot.fixture;
     // a selected unit that has left (or is walking out) is no longer selected
     if (selection.current && !units.canSelect(selection.current)) selection.set(null, 'left');
   });
   store.applySnapshot(fixture.snapshot());
-  opening = false;
 
   // Clicking a unit on the map selects it.
   const raycaster = new THREE.Raycaster();
@@ -111,8 +127,17 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
     if (id) select(id, 'map');
   });
 
+  let resyncAt: number | null = null;
   stage.onFrame((seconds, reduced) => {
     for (const e of fixture.due(seconds * 1000)) store.applyEvent(e);
+    // after a gap, ask the fixture "server" for its current snapshot (a real transport sends a hello)
+    if (store.state.status === 'resyncing') {
+      if (resyncAt === null) resyncAt = seconds + 0.8;
+      else if (seconds >= resyncAt) {
+        resyncAt = null;
+        store.applySnapshot(fixture.current());
+      }
+    } else resyncAt = null;
     units.update(seconds, reduced);
     overlay.place((id) => units.anchor(id), (p) => stage.toScreen(p), units.selected);
   });
@@ -137,6 +162,11 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
         select(id, 'map');
         frame();
       },
+      inject(e) {
+        const ok = store.applyEvent(e);
+        frame();
+        return ok;
+      },
       stats() {
         const info = stage.renderer.info.render;
         return { drawCalls: info.calls, triangles: info.triangles };
@@ -150,6 +180,7 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
           }),
           stations: stage.citadel.stations.map((s) => ({ id: s.id, state: s.state })),
           selected: selection.current,
+          status: store.state.status,
         };
       },
     };

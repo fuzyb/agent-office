@@ -121,3 +121,23 @@ body {
   color: #6c7190;
   pointer-events: none;
 }
+
+/* Not live (connecting or resyncing): the map is dimmed and greyed, and says so. */
+.ic-scene--not-live .ic-canvas,
+.ic-scene--not-live .ic-overlay {
+  filter: saturate(0.25) brightness(0.7);
+}
+
+.ic-sync {
+  position: absolute;
+  left: 50%;
+  top: 120px;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(14, 17, 32, 0.9);
+  border: 1px solid rgba(242, 193, 78, 0.6);
+  color: #f6d98a;
+  font: 600 13px var(--ic-font-body);
+  pointer-events: none;
+}

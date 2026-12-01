@@ -2,6 +2,7 @@
 // as such on screen, in the provisional contract's shape: one snapshot, then a fixed timeline of events, so
 // runs (and screenshots) are the same every time. The people and tasks echo the approved mockup's.
 import type { FeedEvent, FeedEventBody, ProviderUsage, Snapshot, Unit } from './contract.js';
+import { reduce } from './store.js';
 
 /** The fixture's "now" at t = 0. */
 export const FIXTURE_EPOCH = Date.parse('2026-12-01T19:00:00Z'); // 2:00 PM in New York
@@ -178,10 +179,14 @@ export interface FixtureFeed {
   due(ms: number): FeedEvent[];
   /** The fixture's wall-clock time at `ms` after start. */
   now(ms: number): number;
+  /** The fixture "server's" own current snapshot: the answer to a resync. */
+  current(): Snapshot;
 }
 
 export function createFixtureFeed(): FixtureFeed {
   let next = 0;
+  // the "server side": its own copy, folded through every event it has handed out
+  const server = fixtureSnapshot();
   // b2 is not in the starting snapshot: it joins at 1 s and walks in from the gate
   return {
     snapshot: fixtureSnapshot,
@@ -189,11 +194,16 @@ export function createFixtureFeed(): FixtureFeed {
       const out: FeedEvent[] = [];
       while (next < FIXTURE_TIMELINE.length && FIXTURE_TIMELINE[next].at <= ms) {
         const { at, body } = FIXTURE_TIMELINE[next];
-        out.push({ ...body, seq: 2 + next, at: iso(at) } as FeedEvent);
+        const e = { ...body, seq: 2 + next, at: iso(at) } as FeedEvent;
+        reduce(server, e);
+        server.seq = e.seq;
+        server.at = e.at;
+        out.push(e);
         next++;
       }
       return out;
     },
     now: (ms) => FIXTURE_EPOCH + ms,
+    current: () => structuredClone(server),
   };
 }

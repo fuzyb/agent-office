@@ -32,12 +32,13 @@ test('a gap stops everything until a fresh snapshot: the map never guesses', () 
   const s = createFeedStore();
   s.applySnapshot(fixtureSnapshot());
   assert.equal(s.applyEvent(ev(3, { type: 'unit.state', unitId: 'rh', state: 'paused' })), false);
-  assert.equal(s.state.needsResync, true);
+  assert.equal(s.state.status, 'resyncing');
   assert.equal(s.applyEvent(ev(2, { type: 'unit.state', unitId: 'rh', state: 'done' })), false, 'nothing applies after a gap');
+  assert.equal(s.state.status, 'resyncing', 'not even an in-order-looking push ends a resync');
   assert.equal(s.unit('rh')?.state, 'working');
   const fresh: Snapshot = { ...fixtureSnapshot(), seq: 10 };
   s.applySnapshot(fresh);
-  assert.equal(s.state.needsResync, false);
+  assert.equal(s.state.status, 'live', 'only a fresh snapshot ends it');
   assert.equal(s.applyEvent(ev(11, { type: 'unit.state', unitId: 'rh', state: 'done' })), true);
 });
 
@@ -64,6 +65,35 @@ test('the snapshot the store holds is its own copy', () => {
   s.applySnapshot(snap);
   snap.units[0].state = 'paused';
   assert.equal(s.unit(snap.units[0].id)?.state, 'working');
+});
+
+test('snapshots are read-only: deep-frozen, and every event makes a new one', () => {
+  const s = createFeedStore();
+  s.applySnapshot(fixtureSnapshot());
+  const before = s.state.snapshot!;
+  assert.ok(Object.isFrozen(before) && Object.isFrozen(before.units) && Object.isFrozen(before.units[0]));
+  assert.throws(() => {
+    (before.units[0] as { state: string }).state = 'paused';
+  }, TypeError);
+  s.applyEvent(ev(2, { type: 'unit.state', unitId: 'rh', state: 'done' }));
+  const after = s.state.snapshot!;
+  assert.notEqual(after, before);
+  assert.equal(before.units.find((u) => u.id === 'rh')?.state, 'working', 'the old snapshot is untouched');
+  assert.equal(after.units.find((u) => u.id === 'rh')?.state, 'done');
+});
+
+test('status: connecting before the first snapshot, live after it, resyncing after a gap', () => {
+  const s = createFeedStore();
+  const seen: string[] = [];
+  s.subscribe((st) => seen.push(st.status));
+  assert.equal(s.state.status, 'connecting');
+  assert.equal(s.applyEvent(ev(2, { type: 'approvals', pending: 1 })), false, 'nothing applies before a snapshot');
+  s.applySnapshot(fixtureSnapshot());
+  s.applyEvent(ev(2, { type: 'approvals', pending: 1 }));
+  s.applyEvent(ev(9, { type: 'approvals', pending: 2 }));
+  s.applyEvent(ev(2, { type: 'approvals', pending: 3 })); // a duplicate while resyncing: ignored, still resyncing
+  assert.deepEqual(seen, ['live', 'live', 'resyncing']);
+  assert.equal(s.state.snapshot?.approvalsPending, 1);
 });
 
 test('the fixture is labelled as sample data and hands out its timeline once, in order', () => {

@@ -23,6 +23,8 @@ export interface Shot {
   at: number;
   /** A unit to select (as a click would) after advancing. */
   select?: string;
+  /** Inject an out-of-order event (a gap) through the real store at this many ms, before running on to `at`. */
+  gapAt?: number;
 }
 
 export const SHOTS: Shot[] = [
@@ -36,6 +38,9 @@ export const SHOTS: Shot[] = [
   { name: 'later-1366x768', width: 1366, height: 768, at: 22_500, select: 'rh' },
   // reduced motion at the same moment: everyone already where they are going, no pulse
   { name: 'later-1366x768-reduced-motion', width: 1366, height: 768, at: 22_500, select: 'rh', query: 'motion=reduced' },
+  // a gap in the feed: the map says it is resyncing and is shown as not live, then the resync's snapshot brings it back
+  { name: 'resyncing-1366x768', width: 1366, height: 768, gapAt: 6000, at: 6300, select: 'b2' },
+  { name: 'resynced-1366x768', width: 1366, height: 768, gapAt: 6000, at: 7500, select: 'b2' },
 ];
 
 const CHROME = process.env.ICATHOS_CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -57,7 +62,11 @@ export async function takeShots(out: string, port: number, shots: Shot[]): Promi
       page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
       await page.goto(`http://127.0.0.1:${port}/?clock=manual${s.query ? `&${s.query}` : ''}`);
       await page.waitForFunction(() => window.__icathos?.ready === true, null, { timeout: 60_000 });
-      await page.evaluate((ms) => window.__icathos!.advance(ms), s.at);
+      if (s.gapAt !== undefined) {
+        await page.evaluate((ms) => window.__icathos!.advance(ms), s.gapAt);
+        await page.evaluate(() => window.__icathos!.inject({ type: 'approvals', pending: 9, seq: 999, at: '2026-12-01T19:00:06Z' }));
+        await page.evaluate((ms) => window.__icathos!.advance(ms), s.at - s.gapAt);
+      } else await page.evaluate((ms) => window.__icathos!.advance(ms), s.at);
       if (s.select) await page.evaluate((id) => window.__icathos!.select(id), s.select);
       await page.screenshot({ path: resolve(out, `${s.name}.png`) });
       results[s.name] = { at: s.at, stats: await page.evaluate(() => window.__icathos!.stats()), shown: await page.evaluate(() => window.__icathos!.shown()), errors };
