@@ -15,6 +15,7 @@ import { mergeByMaterial, mesh, textPlane, toon } from '../toon';
 import type { World } from '../world';
 import { lit } from '../station/kit';
 import { ASSETS, CRYSTAL_Y, DESK_TOP, STOOL_TOP, crystal, icathosMats, type AssetKind, type IcathosMats, type Part } from './assets';
+import { icathosEffects } from './effects';
 import { holdStill, icathosLite } from './motion';
 
 /*
@@ -458,9 +459,9 @@ export function buildIcathos(plan: MapPlan): World {
   });
   group.add(merged);
   const sky = stars();
-  // Not something to click on.
-  sky.raycast = () => {};
+  sky.raycast = () => {}; // not something to click on
   group.add(sky);
+  const fx = icathosEffects(plan, group, gem, kit.owned);
   kit.owned.push(sky.material as THREE.Material);
 
   // The project's name, over the arch.
@@ -560,6 +561,7 @@ export function buildIcathos(plan: MapPlan): World {
       }
       markers.update();
       gong?.update(dt);
+      fx.update(t);
       keeper?.person.update(dt, t, false, false);
     },
     mood(lights) {
