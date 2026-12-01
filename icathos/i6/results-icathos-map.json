@@ -1,0 +1,111 @@
+{
+  "login": 200,
+  "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 (0x00002488) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "map": "icathos",
+  "icathosHudBefore": true,
+  "floorsSeen": [
+    {
+      "id": "test-hq",
+      "name": "hq",
+      "workers": 0
+    },
+    {
+      "id": "test-galexii",
+      "name": "galexii",
+      "workers": 0
+    },
+    {
+      "id": "test-icathos",
+      "name": "icathos",
+      "workers": 0
+    },
+    {
+      "id": "test-qa-director",
+      "name": "qa-director",
+      "workers": 0
+    },
+    {
+      "id": "test-sites",
+      "name": "sites",
+      "workers": 0
+    }
+  ],
+  "officeCounts": [
+    {
+      "name": "hq",
+      "workers": 3,
+      "busy": 0,
+      "waiting": 0
+    },
+    {
+      "name": "galexii",
+      "workers": 2,
+      "busy": 0,
+      "waiting": 0
+    },
+    {
+      "name": "icathos",
+      "workers": 0,
+      "busy": 0,
+      "waiting": 0
+    },
+    {
+      "name": "qa-director",
+      "workers": 0,
+      "busy": 0,
+      "waiting": 0
+    },
+    {
+      "name": "sites",
+      "workers": 1,
+      "busy": 0,
+      "waiting": 0
+    }
+  ],
+  "commanderOn": true,
+  "commanderOnly": {
+    "fps": 176.8,
+    "drawCalls": 252,
+    "triangles": 36948
+  },
+  "overviewOn": true,
+  "overview": {
+    "fps": 239.7,
+    "drawCalls": 11,
+    "triangles": 7708
+  },
+  "icathosHudDuringOverview": false,
+  "panel": {
+    "totals": "6 workers0 at work0 waiting on you",
+    "rows": [
+      "hq3 workersIdle",
+      "galexii2 workersIdle",
+      "icathosyou1 here · no workersEmpty",
+      "qa-directorno workersEmpty",
+      "sites1 workerIdle"
+    ],
+    "labels": 5
+  },
+  "live": {
+    "before": "icathosyou1 here · no workersEmpty",
+    "after": "icathosyou1 workerIdle"
+  },
+  "flight": {
+    "arrivedMs": 1225,
+    "overviewClosed": true,
+    "commanderStill": true
+  },
+  "reducedMotion": {
+    "overviewDownMs": 44,
+    "arrivedMs": 287
+  },
+  "afterCleanup": [
+    "hq:0",
+    "galexii:0",
+    "icathos:0",
+    "qa-director:0",
+    "sites:0"
+  ],
+  "errors": [],
+  "serverStopped": true
+}
