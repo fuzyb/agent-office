@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { CommanderRig, DISTANCE, ELEVATION, REACH, SIZE, yawOf } from '../src/client/features/commander/rig.js';
-import { deskNamed, nearestTo, pick } from '../src/client/features/commander/select.js';
+import { deskNamed, focusOf, nearestTo, pick } from '../src/client/features/commander/select.js';
 import { View } from '../src/client/core/registry.js';
 import type { Interactable } from '../src/client/world/types.js';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 // The commander view (features/commander): its camera's numbers, and what a click in it selects.
 
@@ -191,4 +193,42 @@ test('the frame is drawn through the first view effect that has a camera of its 
   assert.equal(view.camera('yours'), 'later');
   on = true;
   assert.equal(view.camera('yours'), 'commander');
+});
+
+// ---- Which screens count as near, in the commander view -----------------------------------------------
+
+test('what counts as near is your camera, unless a view effect is looking somewhere else', () => {
+  const view = new View<never, never, string>();
+  assert.equal(view.focus('camera'), 'camera');
+  let on = false;
+  view.add({ focus: () => (on ? 'commander' : null) });
+  assert.equal(view.focus('camera'), 'camera');
+  on = true;
+  assert.equal(view.focus('camera'), 'commander');
+});
+
+test('the commander view looks at the worker selected, else the desk selected, else the middle of the view', () => {
+  const lookAt = { x: 10, y: 0, z: -4 };
+  const spots: Record<string, [number, number, number]> = { 'desk-3': [2, 0, 5] };
+  const deskSpot = (id: string, out: THREE.Vector3) => (spots[id] ? (out.set(...spots[id]), true) : false);
+  const out = new THREE.Vector3();
+  // Nothing selected: the middle of the view.
+  assert.deepEqual(focusOf(null, deskSpot, lookAt, out).toArray(), [10, 0, -4]);
+  // A desk: where the map has it standing, or where its interactable says if the map hasn't.
+  assert.deepEqual(focusOf({ it: { kind: 'desk', deskId: 'desk-3', x: 9, z: 9, radius: 1 }, unit: null }, deskSpot, lookAt, out).toArray(), [2, 0, 5]);
+  assert.deepEqual(focusOf({ it: { kind: 'desk', deskId: 'desk-9', x: 7, z: 1, radius: 1, y: 3 }, unit: null }, deskSpot, lookAt, out).toArray(), [7, 3, 1]);
+  // A worker: wherever it is now (walking in, say), not its desk.
+  const unit = new THREE.Group();
+  unit.position.set(-3, 0, 8);
+  unit.updateMatrixWorld(true);
+  assert.deepEqual(focusOf({ it: { kind: 'desk', deskId: 'desk-3', x: 9, z: 9, radius: 1 }, unit, name: 'Ada' }, deskSpot, lookAt, out).toArray(), [-3, 0, 8]);
+});
+
+test('the laptops measure near from where you are looking (ctx.view.focus), not always from the walking camera', () => {
+  const views = readFileSync(path.join(import.meta.dirname, '../src/client/features/workers/views.ts'), 'utf8');
+  assert.ok(views.includes('const camPos = ctx.view.focus(camera.position);'), 'views.ts takes camPos from ctx.view.focus');
+  // And the laptops' distance comes from it.
+  assert.ok(views.includes('desk.x - camPos.x, desk.z - camPos.z'), "the laptops' distance is from camPos");
+  const commander = readFileSync(path.join(import.meta.dirname, '../src/client/features/commander/index.ts'), 'utf8');
+  assert.ok(commander.includes('focus: () => (on ? focus : null)'), 'the commander view says where it is looking');
 });

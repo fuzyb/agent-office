@@ -3,7 +3,8 @@
 // Nothing here needs a DSH install or a PTY: the fake agent below speaks ACP v1 over stdio, the
 // same way the shipped `dsh --profile acp` does (see docs/dsh-acp-integration.md).
 
-import test from 'node:test';
+// POSIX only: on Windows every test here is skipped, with why (see tests/support/posix.ts).
+import { posixTest as test } from './support/posix.js';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

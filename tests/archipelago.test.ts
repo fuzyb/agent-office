@@ -72,7 +72,7 @@ test('the building’s totals and each island’s figures are the floors’ own 
 });
 
 test('the frame is drawn from the first view effect that has a scene of its own, else the building’s', () => {
-  const view = new View<never, never, string>();
+  const view = new View<never, never, never, string>();
   assert.equal(view.scene('building'), 'building');
   let on = false;
   view.add({ scene: () => (on ? 'archipelago' : null) });

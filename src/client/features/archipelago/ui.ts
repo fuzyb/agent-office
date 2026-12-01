@@ -32,6 +32,8 @@ export class ArchipelagoUi {
 
   show(on: boolean) {
     this.root.classList.toggle('hidden', !on);
+    // The floor's own HUD (I5) is about one floor: it steps aside while every floor is shown.
+    document.body.classList.toggle('archipelago-on', on);
     this.root.setAttribute('aria-hidden', on ? 'false' : 'true');
   }
 
