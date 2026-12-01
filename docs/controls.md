@@ -17,6 +17,7 @@ Back to the [README](../README.md).
 | L | Hang a big sign over the desk you face (*Operations*, *Code cleanup*), in one of seven colors; again to change it or take it down |
 | O | Open a pull request for a worker on its own branch, or see the one it has (a worker across several projects gets one in each) |
 | N | Go to the worker that has waited longest on someone; again for the next one |
+| U | How workers look, round and round: the classic workers; **Icathos units** (hooded figures that sit at their desks and type, rest, raise a hand when they need you, stand at the board agents' kiosks and walk in and out, their status glowing on their visor); or Icathos units in **lite** mode (no shadows from them, poses updated a few times a second, no easing). Remembered in this browser. With *reduce motion* asked for by your system, they don't bob, wave or breathe |
 | F | Hang a picture from the web on a wall (scroll to size it, click to hang it) |
 | Q | Put back the issue card you're carrying, or drop the basketball |
 | H | These controls; in a car, honk the horn |

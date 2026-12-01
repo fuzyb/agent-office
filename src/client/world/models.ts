@@ -11,6 +11,7 @@ import dogShibaUrl from '../models/dog-shiba.glb?url';
 import kitchenUrl from '../models/kitchen.glb?url';
 import loungeUrl from '../models/lounge.glb?url';
 import plantsUrl from '../models/plants.glb?url';
+import icathosWorkerUrl from '../models/icathos/worker.glb?url';
 import { toon } from './toon';
 
 // The things in the world modelled in Blender rather than built in code. Each .glb is exported by a
@@ -28,6 +29,8 @@ const MODELS = {
   kitchen: { url: kitchenUrl, preload: true },
   lounge: { url: loungeUrl, preload: true },
   plants: { url: plantsUrl, preload: true },
+  // Not made here: Sky's rigged worker from Meshy, fitted to the budgets (see models/icathos/README.md).
+  'icathos-worker': { url: icathosWorkerUrl, preload: false },
 } satisfies Record<string, { url: string; preload: boolean }>;
 
 export type ModelName = keyof typeof MODELS;
