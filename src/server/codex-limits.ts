@@ -11,6 +11,7 @@
 import { spawn } from 'node:child_process';
 import os from 'node:os';
 import type { PlanLimits, PlanWindow } from '../shared/protocol.js';
+import { codexLaunch, type CodexLaunch } from './codex-launch.js';
 
 /** The only methods this module ever sends, in order. */
 export const CODEX_METHODS = ['initialize', 'initialized', 'account/rateLimits/read'] as const;
@@ -213,14 +214,23 @@ export function parseRateLimits(result: unknown, at: number): PlanLimits | null 
 }
 
 /**
- * The office's launcher: the `codex` binary run as `codex app-server` in the temp folder, with no
- * shell. null when there's no binary. On Windows an npm `codex.cmd` shim can't be started without a
- * shell, so the launch fails there and the limits stay unknown.
+ * The office's launcher: `codex app-server` in the temp folder, with no shell and fixed arguments. `codex` is
+ * the command resolved on PATH; `launchOf` (codex-launch.ts) turns it into what to start: the file itself, or
+ * on Windows, for an npm `codex.cmd` shim, the office's Node with the package's validated `codex.js` (as npm's
+ * shim and Mission Control do). null when there's nothing that can be started safely: the limits stay unknown.
+ * `start` is Node's `spawn`; tests pass a stand-in so no real Codex ever runs.
  */
-export function appServerLauncher(codex: string | null, env: Record<string, string>): AppServerLauncher | null {
-  if (!codex) return null;
+export function appServerLauncher(
+  codex: string | null,
+  env: Record<string, string>,
+  launchOf: (codex: string | null) => CodexLaunch | null = codexLaunch,
+  start: typeof spawn = spawn,
+): AppServerLauncher | null {
+  const launch = launchOf(codex);
+  if (!launch) return null;
+  const args = [...launch.args, 'app-server'];
   return () => {
-    const child = spawn(codex, ['app-server'], { cwd: os.tmpdir(), env, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, shell: false });
+    const child = start(launch.command, args, { cwd: os.tmpdir(), env, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, shell: false });
     child.stdout.setEncoding('utf8');
     child.stdin.on('error', () => {});
     return {
