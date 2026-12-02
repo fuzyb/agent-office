@@ -35,6 +35,11 @@ export interface FeedSource {
    * down (connecting before the first answer, resyncing while it reconnects).
    */
   readonly status: SyncStatus;
+  /**
+   * The state to show: the store's, except that a live feed has none until the office first answers (so the map
+   * and the panels both say "connecting", with no figures).
+   */
+  readonly state: ReadonlySnapshot | null;
   /** Called every frame with the ms since start: the fixture runs its timeline; a live feed does its own timing. */
   tick(ms: number): void;
   /** The feed's clock (epoch ms), which the panels age readings by. */
@@ -130,6 +135,9 @@ export function createFeedSource(): FixtureFeedSource {
     store,
     get status() {
       return store.status;
+    },
+    get state() {
+      return store.state;
     },
     dispose() {},
     backend,

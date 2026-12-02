@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { chooseFeed } from '../../scene/feed/choose.js';
 import { createLiveFeedSource, type LiveFeedSource } from '../../scene/feed/live.js';
 import { createSseParser } from '../../scene/feed/sse.js';
+import { LIVE_CONNECTING, LIVE_RESYNCING, originLabel } from '../../scene/origin-label.js';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const settle = async () => {
@@ -171,4 +172,48 @@ test('the feed choice: live with a signed-in office, else the labelled fixture; 
   assert.deepEqual(await chooseFeed('', async () => Promise.reject(new Error('offline'))), { mode: 'fixture', reason: 'no office reachable at this address' });
   assert.deepEqual(await chooseFeed('?feed=fixture', async () => 200), { mode: 'fixture', reason: null });
   assert.deepEqual(await chooseFeed('?feed=live', async () => null), { mode: 'live' });
+});
+
+test('SSE: a CRLF stream gives the same frames whichever byte a chunk ends on', () => {
+  const stream = ': keepalive\r\n\r\nevent: snapshot\r\ndata: {"epoch":"e"}\r\n\r\nevent: events\r\ndata: [1,\r\ndata: 2]\r\n\r\n';
+  const whole = createSseParser()(stream);
+  assert.deepEqual(whole, [{ event: 'snapshot', data: '{"epoch":"e"}' }, { event: 'events', data: '[1,\n2]' }]);
+  for (let cut = 1; cut < stream.length; cut++) {
+    const parse = createSseParser();
+    assert.deepEqual([...parse(stream.slice(0, cut)), ...parse(stream.slice(cut))], whole, `cut at ${cut}`);
+  }
+  // and byte by byte
+  const parse = createSseParser();
+  assert.deepEqual([...stream].flatMap((c) => parse(c)), whole);
+});
+
+test('the origin label: green "live" only with a live snapshot and a live status; connecting, then resyncing · not live', () => {
+  const live = { kind: 'live', label: 'Agent Office (live, read-only)' };
+  assert.deepEqual(originLabel('live', live, 'live', false), { hidden: false, text: '● Agent Office (live, read-only)', live: true, state: 'live' });
+  assert.deepEqual(originLabel('live', null, 'connecting', false), { hidden: false, text: LIVE_CONNECTING, live: false, state: 'connecting' });
+  assert.deepEqual(originLabel('live', live, 'connecting', false), { hidden: false, text: LIVE_CONNECTING, live: false, state: 'connecting' });
+  assert.deepEqual(originLabel('live', live, 'resyncing', false), { hidden: false, text: LIVE_RESYNCING, live: false, state: 'resyncing' });
+  assert.equal(originLabel('live', null, 'live', false).live, false, 'no live snapshot: not green, even if a status said live');
+  for (const status of ['connecting', 'resyncing'] as const) {
+    const text = originLabel('live', live, status, false).text;
+    assert.doesNotMatch(text.replace(/not live/g, ''), /\blive\b|●/i, 'no live claim and no dot: only "not live"');
+  }
+  const fixture = { kind: 'fixture', label: 'FIXTURE: sample data, not live workers' };
+  assert.deepEqual(originLabel('fixture', fixture, 'live', true), { hidden: false, text: fixture.label, live: false, state: 'fixture' });
+  assert.equal(originLabel('fixture', fixture, 'live', false).hidden, true, 'the app page leaves the fixture label to the panels');
+});
+
+test('live: nothing to show (no snapshot) until the office first answers, so map and panels both say connecting', async () => {
+  const office = fakeOffice();
+  const { feed, seen } = liveWith(office);
+  feed.tick(0);
+  await settle();
+  const shownState = () => feed.state; // read anew each time (not narrowed by the assertion below)
+  assert.equal(shownState(), null, 'the adapter blank start is not shown');
+  assert.equal(feed.status, 'connecting');
+  assert.ok(seen.every((s) => s.workers.length === 0 && s.status === 'connecting'));
+  office.streams[0].push(snapshotFrame('e1', 1, [worker('w1', 'working')]));
+  await settle();
+  assert.equal(shownState()?.workers[0].id, 'w1');
+  feed.dispose();
 });

@@ -11,9 +11,11 @@
 // Selection crosses the boundary as DOM events on `container` (see selection.ts), so the overlay needs no
 // Scene import: listen for `icathos:selection`, dispatch `icathos:select-request`.
 import * as THREE from 'three';
+import type { SyncStatus } from '../api/client.js';
 import { UNIT } from '../assets/units.js';
 import { createFeedSource, type FeedSource } from './feed/source.js';
 import { createClock, motionPreference, type MotionPreference } from './motion.js';
+import { originLabel } from './origin-label.js';
 import { createOverlay } from './overlay.js';
 import { createSelection, type Selection, type SelectionSource } from './selection.js';
 import { createSky } from './sky.js';
@@ -120,27 +122,33 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
   sync.setAttribute('role', 'status');
   sync.hidden = true;
   world.appendChild(sync);
-  const showStatus = (status: string) => {
+  // the data's origin, from the feed itself, and for live data whether it is live NOW (origin-label.ts): green and
+  // "live" only with a live snapshot and a live status, else "connecting" / "resyncing · not live"
+  let origin: { kind: string; label: string } | null = null;
+  const showOrigin = (status: SyncStatus) => {
+    const l = originLabel(feed.mode, origin, status, showTag);
+    tag.hidden = l.hidden;
+    tag.textContent = l.text;
+    tag.classList.toggle('ic-sample-tag--live', l.live);
+    tag.classList.toggle('ic-sample-tag--down', l.state === 'connecting' || l.state === 'resyncing');
+    tag.dataset.origin = l.state;
+  };
+  const showStatus = (status: SyncStatus) => {
     const live = status === 'live';
     root.classList.toggle('ic-scene--not-live', !live);
     sync.hidden = live;
     sync.textContent = status === 'resyncing' ? 'Resyncing with the feed: the map is not live' : 'Connecting to the feed: the map is not live';
+    showOrigin(status);
   };
   showStatus(feed.status);
 
   const stopFeed = feed.subscribe((snapshot, status, kind) => {
+    if (snapshot) origin = { kind: snapshot.origin.kind, label: snapshot.origin.label };
     showStatus(status);
     if (!snapshot || kind === 'status') return;
     // a snapshot (the first, or a resync's answer) places units where they are; only events make them walk
     units.sync(snapshot, clock.now(), kind === 'snapshot');
     overlay.sync(snapshot);
-    // the data's origin, from the feed itself: a fixture is always labelled as one
-    // live data is always labelled live here (the panels label only fixture data); fixture data where asked
-    const live = snapshot.origin.kind === 'live';
-    tag.hidden = !(live || (showTag && snapshot.origin.kind === 'fixture'));
-    tag.textContent = live ? `● ${snapshot.origin.label}` : snapshot.origin.label;
-    tag.classList.toggle('ic-sample-tag--live', live);
-    tag.dataset.origin = snapshot.origin.kind;
     // a selected unit that has left (or is walking out) is no longer selected
     if (selection.current && !units.canSelect(selection.current)) selection.set(null, 'left');
   });
@@ -202,7 +210,7 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
         return { drawCalls: info.calls, triangles: info.triangles };
       },
       shown() {
-        const snap = feed.store.state;
+        const snap = feed.state;
         return {
           units: (snap?.workers ?? []).map((u) => {
             const a = units.anchor(u.id);

@@ -23,6 +23,8 @@ obelisk and conduits, and its palette. A fixed orthographic camera reproduces th
 | `feed/live.ts` | The live feed: Agent Office's read-only observer (`GET /api/observer`, same origin) through the Backend desk's `LiveAdapter` into one `ClientStore`; resumes after a drop, takes a fresh snapshot after a gap, and is never shown live while the link is down. |
 | `feed/choose.ts` | Live when an office answers and is signed in at this origin, else the fixture (labelled); `?feed=` decides outright. |
 | `feed/sse.ts` | A small Server-Sent Events parser (pure, tested). |
+| `origin-label.ts` | The map's origin label: green "live" only while the feed is live; connecting or resyncing · not live otherwise (pure, tested). |
+| `office-proxy.ts` | The dev and preview proxy's rules: loopback offices only, exactly GET /api/observer and GET /api/whoami (tested). |
 | `seats.ts` | Which desk each worker stands at: **scene-local placement**, not assigned by the runtime (the contract has no desk for a worker). Pure. |
 | `paths.ts`, `walk.ts` | A* routes round the ruins; where each unit is over time: walking in from the gate, across, or out (pure). |
 | `world/units.ts` | The hooded units, drawn by the kit's unit crowd, kept in step with the feed; each station shows its unit's state once the unit is there. |
@@ -86,16 +88,23 @@ Nothing reaches the old panels afterwards, and the container can be mounted agai
 - **`?feed=fixture` / `?feed=live`:** decide outright. The screenshot and recording tools ask for the fixture.
 
 **The live feed's rules:**
-- **Never live while the link is down:** connecting until the office first answers, resyncing while it reconnects.
+- **Never live while the link is down:** connecting until the office first answers (with no snapshot shown, so the map and the panels both say connecting), and resyncing while it reconnects.
 - **A gap or a new observer epoch:** a fresh snapshot, without resuming.
-- **Malformed frames:** dropped.
+- **Malformed frames:** dropped. Line ends can be LF, CRLF or CR, split anywhere across chunks.
 - **Facts the office doesn't give stay unknown:** messages, task progress and unread limits. The office's states that aren't Stage 2's (starting, idle, exited, offline) show no state, as before.
 
-**On screen:** the map labels live data "● Agent Office (live, read-only)", in the place the fixture's label takes, so exactly one origin label shows either way.
+**On screen (`origin-label.ts`):** the map's origin label sits where the fixture's label goes, so exactly one origin label shows either way.
+- **"● Agent Office (live, read-only)", in green:** only while the feed is live and there's a live snapshot.
+- **"Agent Office: connecting · not live", neutral:** before the office first answers.
+- **"Agent Office: resyncing · not live", neutral:** while the link is down, and after a gap until the resync completes.
+- The label follows every status change, not only new snapshots.
 
 **Where the observer comes from:**
-- **In a browser:** set `ICATHOS_OFFICE=http://127.0.0.1:<office port>` for `vite` / `vite preview`, and sign in to that office on the same host. The renderer's Vite config passes only `/api/observer` and `/api/whoami` through.
-- **In the Electron shell:** not wired yet. The shell's `icathos://app` origin has no office session, and how the shell signs in is the owner's decision. Until then, the shell shows the labelled fixture.
+- **In a browser:** set `ICATHOS_OFFICE=http://127.0.0.1:<office port>` for `vite` / `vite preview`, and sign in to that office on the same host. The proxy's rules are in `office-proxy.ts`.
+  - **Loopback only:** the office must be on `127.0.0.1`, `localhost` or `::1`. Any other value is refused when the server starts.
+  - **Exactly two GET requests reach the office,** matched on the raw URL: `/api/whoami` and `/api/observer` (with at most `?resume=`). Other methods, suffixes, prefixes, encodings and routes are answered by the dev server and never forwarded.
+  - **Nothing is added:** the browser's own request is passed on as it is.
+- **In the Electron shell:** the shell's own office sign-in is a separate shell PR. Until then, the shell shows the labelled fixture.
 
 ## Mounting under an overlay, and selection
 

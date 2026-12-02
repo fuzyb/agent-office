@@ -74,8 +74,10 @@ export function createLiveFeedSource(opts: LiveFeedOptions = {}): LiveFeedSource
   let delivering: ChangeKind = 'status';
 
   const status = (): SyncStatus => (link !== 'open' ? (everOpen ? 'resyncing' : 'connecting') : store.status);
+  // nothing to show until the office first answers (the adapter's own blank start is not the office's state)
+  const state = (): ReadonlySnapshot | null => (everOpen ? store.state : null);
   const notify = (kind: ChangeKind) => {
-    for (const fn of [...listeners]) fn(store.state, status(), kind);
+    for (const fn of [...listeners]) fn(state(), status(), kind);
   };
   const deliver = (msg: ServerMessage) => {
     if (disposed) return;
@@ -179,6 +181,9 @@ export function createLiveFeedSource(opts: LiveFeedOptions = {}): LiveFeedSource
     },
     get status() {
       return status();
+    },
+    get state() {
+      return state();
     },
     tick(ms) {
       if (disposed) return;
