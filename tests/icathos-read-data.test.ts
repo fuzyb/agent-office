@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { cleanSaid, MAX_CHARS, ownTranscript, readLastSaid, TAIL_BYTES } from '../src/server/workers/last-message.js';
@@ -94,6 +94,19 @@ test('readLastSaid (Claude): the last assistant text, with its time; tool calls,
   assert.deepEqual(readLastSaid({ provider: 'claude', file, sessionId: SID, home }), { text: 'Done: the board shows live columns.', at: Date.parse('2026-12-01T10:02:00.000Z') });
   writeFileSync(file, jsonl([{ type: 'user', message: { role: 'user', content: 'hi' } }]));
   assert.equal(readLastSaid({ provider: 'claude', file, sessionId: SID, home }), null, 'no reply yet: unknown');
+});
+
+test('readLastSaid refuses a hard link (a second name for a file): fails closed while the link exists', (t) => {
+  const home = tmp(t);
+  const dir = path.join(home, 'projects', 'p');
+  mkdirSync(dir, { recursive: true });
+  const elsewhere = path.join(home, 'someone-elses.jsonl');
+  writeFileSync(elsewhere, jsonl([claudeLine('not yours', '2026-12-01T10:00:00.000Z')]));
+  const linked = path.join(dir, `${SID}.jsonl`);
+  try { linkSync(elsewhere, linked); } catch { t.skip('cannot make a hard link here'); return; }
+  assert.equal(readLastSaid({ provider: 'claude', file: linked, sessionId: SID, home }), null);
+  rmSync(elsewhere);
+  assert.equal(readLastSaid({ provider: 'claude', file: linked, sessionId: SID, home })?.text, 'not yours', 'one name again: an ordinary file');
 });
 
 test('readLastSaid (Codex): response items and agent messages', (t) => {

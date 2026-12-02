@@ -4,8 +4,11 @@
 // - Only the transcript of the worker's own session, under the worker's OWN config folder: the file
 //   must be named after its session id, in that folder's transcript place (Claude:
 //   <its config folder>/projects/<project>/<session>.jsonl; Codex: <its CODEX_HOME>/sessions or
-//   archived_sessions/.../rollout-...-<session>.jsonl). Anything else is refused, so a hook payload
-//   naming another file (another worker's transcript included) is never read.
+//   archived_sessions/.../rollout-...-<session>.jsonl), and not a hard link (one name only). Anything
+//   else is refused, so a hook payload naming a file outside the worker's own folder is never read.
+//   Limit: workers that share one config folder (office workers without their own CLAUDE_CONFIG_DIR
+//   all use ~/.claude) are told apart only by session id, which their own hooks report; a worker
+//   forging another's session id could get that session's cleaned last reply shown as its own.
 // - At most TAIL_BYTES from the end of the file; nothing is written, kept on disk or sent anywhere
 //   but the read-only observer (GET /api/observer, the signed-in Icathos reader).
 // - The text is cleaned before it leaves: well-known token shapes, private keys and
@@ -130,7 +133,7 @@ export function readLastSaid(ref: TranscriptRef): LastSaid | null {
   try {
     fd = openSync(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     const stat = fstatSync(fd);
-    if (!stat.isFile()) return null;
+    if (!stat.isFile() || stat.nlink !== 1) return null; // a regular file with one name: never a hard link to another
     const len = Math.min(stat.size, TAIL_BYTES);
     const buf = Buffer.alloc(len);
     readSync(fd, buf, 0, len, stat.size - len);

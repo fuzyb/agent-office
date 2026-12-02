@@ -68,7 +68,7 @@ export class WorkerManager {
   /** What its workers are called and what they're for (see WorkerIdentity.update). */
   readonly identity: WorkerIdentity;
   /** What Icathos's read-only observer asks of a worker: its last reply and its handoff checklist (icathos-reads.ts). */
-  readonly icathos = new IcathosReads({ worker: (id) => this.workers.get(id), cwd: (info) => workerCwd(this.dir, info), env: (owner) => (owner && this.runAs ? this.runAs.apply(owner, childEnv(), []) : childEnv()) });
+  readonly icathos = new IcathosReads({ worker: (id) => this.workers.get(id), cwd: (info) => workerCwd(this.dir, info) });
   private usageTimer: NodeJS.Timeout;
   /** Runs the workers' terminals outside the office, so they outlive a restart of it (see ptys.ts). */
   private host: PtyHost;
@@ -706,6 +706,7 @@ export class WorkerManager {
       this.runAs.apply(w.owner, env, [this.dir, cwd]);
     }
     adapter?.usage?.locate?.(this.handleOf(w), cwd, env);
+    this.icathos.launched(info.id, env); // where its config folders are, for the Icathos reads (only those, never a token)
 
     if (adapter?.transport === 'acp') {
       // No PTY and no argv for prompts or resume: the office owns an ACP connection instead, and
