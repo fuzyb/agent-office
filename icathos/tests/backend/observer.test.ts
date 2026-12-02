@@ -39,8 +39,9 @@ function task(p: Partial<QueueTask> = {}): QueueTask {
 
 /**
  * A floor that allows ONLY its name (def), workers.list() and the two Icathos reads
- * (workers.icathos.lastSaid, .checklist), queue.state() and meetings.state(). Touching anything else (wakeAll, arrived,
- * workers.get, spawn, prompt, meetings.start or .stop, …) throws, so a test passing proves it wasn't touched.
+ * (workers.icathos.lastSaid, .checklist), queue.state(), meetings.state(), qa.state() and github.extras(). Touching
+ * anything else (wakeAll, arrived, workers.get, spawn, prompt, meetings.start or .stop, qa.assign or .attest, github.ops,
+ * …) throws, so a test passing proves it wasn't touched.
  */
 function guardedFloor(id: string, workers: WorkerInfo[], tasks: QueueTask[] = [], touched: string[] = [], meeting: Meeting | null = null): ObservableFloor {
   const trap = (name: string, allowed: Record<string, unknown>) =>
@@ -57,6 +58,8 @@ function guardedFloor(id: string, workers: WorkerInfo[], tasks: QueueTask[] = []
     workers: trap('workers', { list: () => workers, icathos: trap('icathos', { lastSaid: () => null, checklist: () => null }) }),
     queue: trap('queue', { state: () => ({ tasks, maxWorkers: 1 }) }),
     meetings: trap('meetings', { state: () => ({ current: meeting, past: [] }) }),
+    qa: trap('qa', { state: () => ({ floorId: id, prs: [], policy: { merge: 'human', autoReview: false, requiredKnown: false }, at: 0 }) }),
+    github: trap('github', { extras: () => undefined }),
   }) as unknown as ObservableFloor;
 }
 
@@ -162,7 +165,7 @@ test('sync() learns workers that never changed, drops vanished ones, and reads n
   o.sync([guardedFloor('f', [worker({ id: 'w1' }), worker({ id: 'sh', kind: 'shell' })], [task()], touched)]);
   assert.deepEqual(o.snapshot().workers.map((w) => w.id), ['w1']);
   assert.deepEqual([...new Set(touched)].sort(), [
-    'floor.def', 'floor.id', 'floor.meetings', 'floor.queue', 'floor.workers', 'icathos.checklist', 'icathos.lastSaid', 'meetings.state', 'queue.state', 'workers.icathos', 'workers.list',
+    'floor.def', 'floor.github', 'floor.id', 'floor.meetings', 'floor.qa', 'floor.queue', 'floor.workers', 'icathos.checklist', 'icathos.lastSaid', 'meetings.state', 'qa.state', 'queue.state', 'workers.icathos', 'workers.list',
   ]);
 });
 
@@ -189,7 +192,7 @@ test('connect: a snapshot, then live events; no wake, arrival, join or broadcast
 
   c.req.emit('close');
   assert.equal(o.watching(), false, 'the reader is gone; limit polls stop');
-  assert.ok(touched.every((t) => /^(floor\.(id|def|workers|queue|meetings)|workers\.(list|icathos)|icathos\.(lastSaid|checklist)|(queue|meetings)\.state)$/.test(t)), touched.join());
+  assert.ok(touched.every((t) => /^(floor\.(id|def|workers|queue|meetings|qa|github)|workers\.(list|icathos)|icathos\.(lastSaid|checklist)|(queue|meetings|qa)\.state|github\.extras)$/.test(t)), touched.join());
   assert.equal(c.res.body.includes(SECRET), false);
 });
 

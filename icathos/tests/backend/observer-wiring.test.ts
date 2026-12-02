@@ -55,6 +55,9 @@ function guardedFloor(id: string, workers: WorkerInfo[], current: Meeting | null
     workers: trap('workers', { list: () => workers, icathos: trap('icathos', { lastSaid: () => null, checklist: () => null }) }),
     queue: trap('queue', { state: () => ({ tasks: [], maxWorkers: 1 }) }),
     meetings: trap('meetings', { state: () => ({ current, past: [{ id: 'old', summary: SECRET }] }) }),
+    // S4-M5: the floor's QA list (none here) and its pull-request facts, read only.
+    qa: trap('qa', { state: () => ({ prs: [] }) }),
+    github: trap('github', { extras: () => undefined }),
   }) as unknown as ObservableFloor;
 }
 
