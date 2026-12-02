@@ -1,6 +1,6 @@
 // The board's words. The feed labels are the ones both Chiefs agreed (2026-12-01); the rest are plain
 // words for what each contract value means.
-import type { ChecksState, TaskColumn } from './contract.js';
+import type { ChecksState, TaskColumn } from '../api/model.js';
 
 /** What the feed doesn't carry yet. */
 export const NOT_IN_FEED = 'not in the feed yet';

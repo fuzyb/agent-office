@@ -1,12 +1,15 @@
-// What the rundown panel says, worked out from a Rundown (fuzyb/agent-office#40's `composeRundown`
-// result) and nothing else. Pure, no DOM, never writes to its input. The panels never compose a
-// rundown themselves: they only put the composed one into words.
+// What the rundown panel says, worked out from a Rundown (the contract's `composeRundown` result,
+// icathos/api/rundown.ts) and nothing else. Pure, no DOM, never writes to its input. The panels never
+// compose a rundown of their own: they call `composeRundown` and put its result into words.
 //
-// Rules (icathos/api/README.md in fuzyb/agent-office#40): a task with no progress reported says so
-// (never 0%); a usage window that isn't fresh or stale has no number ("unknown", never 100% left);
-// an approximate merge time is marked "≈"; the rundown's `unknowns` are shown as written.
+// Rules (icathos/api/README.md, "Stage 3: the track stream", Rundown): a task with no progress
+// reported says so (never 0%); a usage window that isn't fresh or stale has no number ("unknown",
+// never 100% left); an approximate merge time is marked "≈"; the rundown's `unknowns` are shown as
+// written. What shipped comes only from the track stream: without it (or its `shipped` feed) the
+// shipped count is unknown ("—"), never 0.
+import type { DeepReadonly } from '../api/own.js';
+import type { Rundown, RundownKind } from '../api/rundown.js';
 import { clockTime } from './format.js';
-import type { Rundown, RundownKind } from './rundown-shim.js';
 
 export interface RundownTaskView {
   id: string;
@@ -23,7 +26,8 @@ export interface RundownView {
   title: string;
   /** "From the feeds · 12:30 PM · since Mon 6:00 PM". */
   sub: string;
-  counts: { shipped: number; inProgress: number; blocked: number; needsYou: number };
+  /** `shipped` is null when what shipped isn't in the feed (shown as "—", never 0). */
+  counts: { shipped: number | null; inProgress: number; blocked: number; needsYou: number };
   shipped: string[];
   inProgress: RundownTaskView[];
   blocked: string[];
@@ -45,14 +49,15 @@ function since(fromMs: number, timeZone: string): string {
   return `since ${clockTime(fromMs, timeZone, true)}`;
 }
 
-function usageLine(u: Rundown['usage'][number], nowMs: number, timeZone: string): string {
+function usageLine(u: DeepReadonly<Rundown>['usage'][number], nowMs: number, timeZone: string): string {
   const who = `${u.provider === 'claude' ? 'Claude' : 'Codex'} ${u.window}`;
   if (u.leftPct === null || (u.status !== 'fresh' && u.status !== 'stale')) return `${who}: unknown`;
   const reset = u.resetsAt && Number.isFinite(Date.parse(u.resetsAt)) ? ` · resets ${clockTime(Date.parse(u.resetsAt), timeZone, Date.parse(u.resetsAt) - nowMs > 20 * 3600_000)}` : '';
   return `${who}: ${Math.round(u.leftPct)}% left${u.status === 'stale' ? ' (stale reading)' : ''}${reset}`;
 }
 
-export function rundownView(r: Rundown): RundownView {
+/** `shippedKnown`: the track stream (with its `shipped` feed) was there when the rundown was composed. */
+export function rundownView(r: DeepReadonly<Rundown>, shippedKnown: boolean): RundownView {
   const tz = r.window.timeZone;
   const fromMs = Date.parse(r.window.from);
   const toMs = Date.parse(r.window.to);
@@ -64,7 +69,7 @@ export function rundownView(r: Rundown): RundownView {
     kind: r.kind,
     title: RUNDOWN_TITLES[r.kind],
     sub,
-    counts: { shipped: r.shipped.length, inProgress: r.inProgress.length, blocked: r.blocked.length, needsYou: r.needsYou.length },
+    counts: { shipped: shippedKnown ? r.shipped.length : null, inProgress: r.inProgress.length, blocked: r.blocked.length, needsYou: r.needsYou.length },
     shipped: r.shipped.map((s) => {
       const ms = Date.parse(s.at);
       const time = Number.isFinite(ms) ? `${s.atApproximate ? '≈' : ''}${clockTime(ms, tz)}` : 'time unknown';

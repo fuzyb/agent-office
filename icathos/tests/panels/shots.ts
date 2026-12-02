@@ -59,7 +59,7 @@ interface TopBarRead {
   approvalsCount: string;
   approvalsDisabled: boolean;
   update: { disabled: boolean; why: string };
-  board: { text: string; disabled: boolean; why: string };
+  board: { text: string; disabled: boolean; expanded: string | null };
   origin: string | null;
   conn: string;
   pointerEvents: string;
@@ -90,7 +90,7 @@ const READ_TOP_BAR = `(() => {
     approvalsCount: q('.icp-count').textContent,
     approvalsDisabled: q('.icp-approvals').disabled,
     update: { disabled: q('.icp-update').disabled, why: q('.icp-update').title },
-    board: { text: q('.icp-board-tab').textContent, disabled: q('.icp-board-tab').disabled, why: q('.icp-board-tab').title },
+    board: { text: q('.icp-board-tab').textContent, disabled: q('.icp-board-tab').disabled, expanded: q('.icp-board-tab').getAttribute('aria-expanded') },
     origin: q('.icp-origin').hidden ? null : q('.icp-origin').textContent,
     conn: q('.icp-conn').textContent,
     pointerEvents: getComputedStyle(q('.icp-overlay')).pointerEvents,
@@ -193,7 +193,7 @@ export async function run(out: string, port: number): Promise<{ failures: string
     // Approvals aren't in the feed yet: no count, the agreed label, and the button is natively disabled.
     check(failures, live.approvalsCount === 'not in the feed yet' && live.approvals === 'Approvals: not in the feed yet' && live.approvalsDisabled === true, `approvals ${live.approvals} / disabled ${live.approvalsDisabled}`);
     check(failures, live.update.disabled === true && /no update command/.test(live.update.why ?? ''), 'update natively disabled with its reason');
-    check(failures, live.board.text === 'Task board' && live.board.disabled && /Task board screen comes in the next panels PR/.test(live.board.why), `Task board tab disabled with its reason (${JSON.stringify(live.board)})`);
+    check(failures, live.board.text === 'Task board' && !live.board.disabled && live.board.expanded === 'false', `Task board tab available, board closed (${JSON.stringify(live.board)})`);
     check(failures, live.origin === 'FIXTURE: sample data, not live workers', `origin badge ${live.origin}`);
     check(failures, live.pointerEvents === 'none', 'the overlay lets clicks through to the canvas');
     const connecting = (results['panels-main-1366x768-connecting'] as { bar: Awaited<ReturnType<typeof readTopBar>> }).bar;
@@ -265,14 +265,14 @@ export async function run(out: string, port: number): Promise<{ failures: string
       await page.close();
     }
 
-    // Keyboard: Tab reaches the districts, both usage groups, then the rundown's Morning / Evening switch,
+    // Keyboard: Tab reaches the districts, the Task board tab, both usage groups, then the rundown's Morning / Evening switch,
     // with a visible focus ring. Disabled commands (Approvals, Update, Assign, Pause) are skipped: they
     // can't be clicked or focused, and their reasons are shown as text.
     {
       const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
       await open(page, port);
       const order: string[] = [];
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 7; i++) {
         await page.keyboard.press('Tab');
         order.push(await page.evaluate(() => {
           const a = document.activeElement as HTMLElement;
@@ -281,7 +281,7 @@ export async function run(out: string, port: number): Promise<{ failures: string
         }));
       }
       results.keyboard = order;
-      check(failures, JSON.stringify(order) === JSON.stringify(['icathos', 'galexii', 'claude', 'codex', 'morning', 'evening']), `tab order ${JSON.stringify(order)}`);
+      check(failures, JSON.stringify(order) === JSON.stringify(['icathos', 'galexii', 'icp-board-tab', 'claude', 'codex', 'morning', 'evening']), `tab order ${JSON.stringify(order)}`);
       // Back to the Codex usage group for the focus picture and the focus-survives-updates check.
       for (let i = 0; i < 2; i++) await page.keyboard.press('Shift+Tab');
       await shoot(page, 'panels-main-1366x768-keyboard-focus', { x: 0, y: 0, width: 1366, height: 120 });
@@ -355,6 +355,36 @@ export async function run(out: string, port: number): Promise<{ failures: string
       await page.evaluate(() => window.__icathosPanels!.setStatus('live'));
       await rec.hold(1000);
       results.recordingFrames = await rec.save(browser, resolve(out, 'panels-main-recording.webm'));
+      await page.close();
+    }
+
+    // A short recording of the Task board from the map (page frames only, through the guard): the tab
+    // opens the board on the backend's fixture; the All tab; a card is clicked, so the board closes and
+    // the unit card shows that card's owner; then a task moves on (a fixture task.upserted) while open.
+    {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      await open(page, port, 'select=none');
+      const rec = guardedRecorder(page, target, 10);
+      await rec.hold(900);
+      await page.click('.icp-board-tab');
+      await rec.hold(1500);
+      await page.click('.icb-tab[data-tab="all"]');
+      await rec.hold(1200);
+      await page.click('.icb-tab[data-tab="icathos"]');
+      await rec.hold(700);
+      await page.hover('.icb-card[data-task="fx-t2"]');
+      await rec.hold(600);
+      await page.click('.icb-card[data-task="fx-t2"] .icb-hit');
+      await rec.hold(1600);
+      await page.click('.icp-board-tab');
+      await rec.hold(700);
+      await page.hover('.icb-card[data-task="fx-t4"]');
+      await rec.hold(600);
+      await page.click('.icb-card[data-task="fx-t4"] .icb-hit');
+      await rec.hold(1600);
+      results.boardRecordingFrames = await rec.save(browser, resolve(out, 'board-from-map-recording.webm'));
+      const unit = await page.evaluate(() => document.querySelector('.icp-unit-name')?.textContent ?? null);
+      check(failures, unit === 'Reviewer H', `the recording ends on the clicked card's owner (${unit})`);
       await page.close();
     }
   } finally {

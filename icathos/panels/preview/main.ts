@@ -5,7 +5,6 @@
 //   ?motion=reduced    transitions off
 //   ?status=connecting show the panels before the first snapshot
 //   ?status=resyncing  show the last synced snapshot while not live
-//   ?rundown=none      no composed rundown ("not in the feed yet"); default: fuzyb/agent-office#40's fixture rundowns
 //
 // Every snapshot handed to the panels is deep-frozen, so a panel that wrote to one would throw
 // (modules run in strict mode) and the screenshot checks would catch the error.
@@ -17,7 +16,6 @@ import type { ProviderUsage } from '../../api/model.js';
 import type { Command, CommandResult } from '../../api/protocol.js';
 import { deepFreeze } from '../freeze.js';
 import { FIXTURE_NOW, FIXTURE_SNAPSHOT } from '../fixture-snapshot.js';
-import { RUNDOWN_FIXTURE } from '../rundown-fixture.js';
 
 declare global {
   interface Window {
@@ -65,12 +63,7 @@ const onCommand =
         return { ok: false, code: 'not-available', message: 'this is the fixture preview, which has no backend; nothing was sent.' };
       };
 
-// The composed rundowns (fuzyb/agent-office#40's `composeRundown` output for the fixture, deep-frozen),
-// standing in for `composeRundown` until it is on main.
-const rundowns = deepFreeze(structuredClone(RUNDOWN_FIXTURE));
-const rundown = params.get('rundown') === 'none' ? undefined : (k: 'morning' | 'evening') => rundowns[k];
-
-const panels = mountPanels(app, { now, timeZone: 'America/New_York', tickMs: manual ? 0 : 30_000, reducedMotion: reduced, onCommand, rundown });
+const panels = mountPanels(app, { now, timeZone: 'America/New_York', tickMs: manual ? 0 : 30_000, reducedMotion: reduced, onCommand });
 
 let snap: Snapshot = deepFreeze(structuredClone(FIXTURE_SNAPSHOT));
 const asked = params.get('status');

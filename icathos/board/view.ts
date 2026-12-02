@@ -2,7 +2,8 @@
 // snapshot. Every card is a task from the feed: its owner unit, steps done out of planned, its PR and
 // its checks. A fact the feed lacks is said as such ("No owner", "No progress reported", "No PR yet",
 // "Checks unknown"), never guessed. No worker state is shown here, so nothing can read "paused".
-import type { BoardSnapshot, DistrictId, Provider, Task, TaskColumn, WorkerId } from './contract.js';
+import type { ReadonlySnapshot } from '../api/events.js';
+import type { DistrictId, Provider, TaskColumn, WorkerId } from '../api/model.js';
 import { CHECKS, COLUMNS, DISTRICT_BAR_LABEL, type CheckTone } from './labels.js';
 
 export const ALL = 'all';
@@ -56,7 +57,7 @@ function titleCase(id: string): string {
 }
 
 /** District tabs from the tasks' districts (most tasks first, then by name), then "All". */
-export function boardTabs(s: BoardSnapshot): TabView[] {
+export function boardTabs(s: ReadonlySnapshot): TabView[] {
   const counts = new Map<DistrictId, number>();
   for (const t of s.tasks) if (t.district) counts.set(t.district, (counts.get(t.district) ?? 0) + 1);
   const tabs = [...counts]
@@ -65,7 +66,7 @@ export function boardTabs(s: BoardSnapshot): TabView[] {
   return [...tabs, { id: ALL, name: 'All', count: s.tasks.length }];
 }
 
-function card(s: BoardSnapshot, t: Task): CardView {
+function card(s: ReadonlySnapshot, t: ReadonlySnapshot['tasks'][number]): CardView {
   const w = t.ownerWorkerId ? s.workers.find((x) => x.id === t.ownerWorkerId) : undefined;
   const p = t.progress;
   const planned = p && Number.isFinite(p.planned) && p.planned > 0 && Number.isFinite(p.done);
@@ -83,7 +84,7 @@ function card(s: BoardSnapshot, t: Task): CardView {
 }
 
 /** The board for one tab (a district id, or "all"). An unknown tab falls back to the first one. */
-export function boardView(s: BoardSnapshot, selected: string | null): BoardView {
+export function boardView(s: ReadonlySnapshot, selected: string | null): BoardView {
   const tabs = boardTabs(s);
   const tab = tabs.find((t) => t.id === selected) ?? tabs[0];
   const tasks = tab.id === ALL ? s.tasks : s.tasks.filter((t) => t.district === tab.id);

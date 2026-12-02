@@ -89,12 +89,13 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     await open(page);
     const s = await readSide(page);
     results.side = s;
-    // The rundown (Stage 3): fuzyb/agent-office#40's composed morning rundown for the fixture, put into
-    // words and nothing added: its counts, what needs you, each task with its progress, what shipped
-    // (≈: approximate merge times), the usage left (unknown, never 100%), and its unknowns as written.
+    // The rundown (Stage 3): the contract's composeRundown for the fixture snapshot, put into words and
+    // nothing added: its counts, what needs you, each task with its progress, the usage left (unknown,
+    // never 100%), and its unknowns as written. The panels have no track stream on this branch, so what
+    // shipped is "—" (never 0) and the briefing's own unknowns say why.
     check(
       s.rundown ===
-        'Morning rundown Morning Evening From the feeds · 12:30 PM · since Mon 6:00 PM 2 shipped overnight 5 in progress 0 blocked 1 need you Nothing is blocked. NEEDS YOU Codex Chief: Needs your OK on a package IN PROGRESS Plan Icathos stage 2 desks 40% Claude Chief · 2 of 5 steps · Drafting handoffs World scene: citadel tiles and ruins 60% Builder 2 · 3 of 5 steps · Lighting Package approval 80% Codex Chief · 4 of 5 steps · Waiting on owner Review the scene skeleton PR 33% Reviewer H · 1 of 3 steps · Reading diff Unit card art pass 100% Designer · 4 of 4 steps SHIPPED OVERNIGHT PR #101 (example/fixture): Units walk to their stations · ≈10:10 PM PR #102 (example/fixture): Task board columns from live states · ≈8:40 AM USAGE LEFT Claude session: 66% left · resets 3:10 PM Claude weekly: 84% left · resets Fri 10:00 AM Codex session: unknown Codex weekly: unknown NOT KNOWN Some merge times are approximate (the last update of the pull request). Codex session usage: not reported. Codex weekly usage: not reported.',
+        'Morning rundown Morning Evening From the feeds · 12:30 PM · since Mon 6:00 PM — shipped overnight 5 in progress 0 blocked 1 need you Nothing is blocked. NEEDS YOU Codex Chief: Needs your OK on a package IN PROGRESS Plan Icathos stage 2 desks 40% Claude Chief · 2 of 5 steps · Drafting handoffs World scene: citadel tiles and ruins 60% Builder 2 · 3 of 5 steps · Lighting Package approval 80% Codex Chief · 4 of 5 steps · Waiting on owner Review the scene skeleton PR 33% Reviewer H · 1 of 3 steps · Reading diff Unit card art pass 100% Designer · 4 of 4 steps USAGE LEFT Claude session: 66% left · resets 3:10 PM Claude weekly: 84% left · resets Fri 10:00 AM Codex session: unknown Codex weekly: unknown NOT KNOWN What shipped: the Stage 3 feed is not available from this office. Codex session usage: not reported. Codex weekly usage: not reported.',
       `rundown: ${s.rundown}`,
     );
     const bars = (await page.evaluate("[...document.querySelectorAll('.icp-rd-bar')].map((b) => b.getAttribute('aria-valuenow') + ' ' + b.getAttribute('aria-valuetext'))")) as string[];
@@ -123,16 +124,16 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     check(!/this worker'?s usage/i.test(s.overlayText), 'never "this worker\'s usage"');
     // Commands known to be unavailable are disabled, with their reason shown.
     check(c.talk.disabled === false, 'Talk is available');
-    check(c.assign.disabled === true && c.assign.why === 'Assign comes with the Task board.', `Assign disabled with its reason (${c.assign.why})`);
+    check(c.assign.disabled === true && c.assign.why === "Assign isn't available yet: the office has no assign command.", `Assign disabled with its reason (${c.assign.why})`);
     check(c.pause.disabled === true && c.pause.why === 'Pause comes later' && c.pause.title === 'Pause comes later', `Pause disabled: "Pause comes later" (${c.pause.why})`);
-    check(c.why === 'Assign comes with the Task board. Pause comes later', `the reasons are shown as text under the buttons: ${c.why}`);
+    check(c.why === "Assign isn't available yet: the office has no assign command. Pause comes later", `the reasons are shown as text under the buttons: ${c.why}`);
     check(c.home.disabled === false && c.home.text === 'Send home', 'Send home is available (command channel present)');
     check(JSON.stringify(s.chat.targets) === JSON.stringify(['Chief', 'Builder 2 [on]', 'District [disabled]']), `chat targets: ${JSON.stringify(s.chat.targets)}`);
     check(s.chat.why === "Talking to a whole district isn't in the API yet.", `the chat bar shows why District is disabled: ${s.chat.why}`);
     check(s.chat.placeholder === 'Message Builder 2…', `chat placeholder: ${s.chat.placeholder}`);
-    // The mockup's Task board tab is there, disabled with its reason, until the board screen exists.
-    const tab = (await page.evaluate("(() => { const b = document.querySelector('.icp-board-tab'); return { text: b.textContent, disabled: b.disabled, title: b.title }; })()")) as { text: string; disabled: boolean; title: string };
-    check(tab.text === 'Task board' && tab.disabled && /Task board screen comes in the next panels PR/.test(tab.title), `Task board tab disabled with its reason (${JSON.stringify(tab)})`);
+    // The mockup's Task board tab opens the board (checked in step 8); the board starts closed.
+    const tab = (await page.evaluate("(() => { const b = document.querySelector('.icp-board-tab'); return { text: b.textContent, disabled: b.disabled, expanded: b.getAttribute('aria-expanded'), board: document.querySelector('[data-icathos-board]').hidden }; })()")) as { text: string; disabled: boolean; expanded: string; board: boolean };
+    check(tab.text === 'Task board' && !tab.disabled && tab.expanded === 'false' && tab.board, `Task board tab available, board closed (${JSON.stringify(tab)})`);
     check(!/paus/i.test(s.overlayText.replace(/Pause comes later|\bPause\b/g, '')), 'no "paused" state anywhere on the panels');
     check(/FIXTURE: sample data, not live workers/.test(s.overlayText), 'the fixture label is on screen');
 
@@ -224,15 +225,14 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
   }
 
   // 8. The rundown: the Evening switch shows the evening wrap-up (since midnight); focus stays on the
-  //    switch across updates; without a composed rundown the panel is "not in the feed yet", with
-  //    empty tiles and no figures; before the first snapshot it shows nothing.
+  //    switch across updates; before the first snapshot it shows no figures.
   {
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
     await open(page);
     await page.click('.icp-kind[data-kind="evening"]');
     const ev = await readSide(page);
-    check(ev.rundown.startsWith('Evening wrap-up Morning Evening From the feeds · 12:30 PM · since Tue 12:00 AM 1 shipped today 5 in progress 0 blocked 1 need you'), `evening wrap-up: ${ev.rundown.slice(0, 160)}`);
-    check(/SHIPPED TODAY PR #102 \(example\/fixture\): Task board columns from live states · ≈8:40 AM USAGE LEFT/.test(ev.rundown), `evening shipped: ${ev.rundown}`);
+    check(ev.rundown.startsWith('Evening wrap-up Morning Evening From the feeds · 12:30 PM · since Tue 12:00 AM — shipped today 5 in progress 0 blocked 1 need you'), `evening wrap-up: ${ev.rundown.slice(0, 160)}`);
+    check(/NOT KNOWN What shipped: the Stage 3 feed is not available from this office\./.test(ev.rundown), `the evening wrap-up says what it can't know: ${ev.rundown}`);
     await shoot(page, 'panels-main-1366x768-evening');
     await page.focus('.icp-kind[data-kind="morning"]');
     await page.keyboard.press('Enter');
@@ -244,21 +244,60 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
   }
   {
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
-    await open(page, 'rundown=none');
-    const s = await readSide(page);
-    check(
-      s.rundown ===
-        'Morning rundown Morning Evening not in the feed yet — shipped overnight — in progress — blocked — need you The morning rundown is not in the feed yet; it appears here when the Stage 3 feed is connected.',
-      `no composed rundown: ${s.rundown}`,
-    );
-    await shoot(page, 'panels-main-1366x768-no-rundown');
-    await page.close();
-  }
-  {
-    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
     await open(page, 'status=connecting');
     const s = await readSide(page);
     check(!/\d/.test(s.rundown) && !/shipped|need you/.test(s.rundown.replace(/shipped overnight|need you/g, '')), `connecting: no rundown figures (${s.rundown})`);
+    await page.close();
+  }
+
+  // 8. The Task board from the map: the tab opens it over the HUD (focus moves in, the HUD behind is hidden);
+  //    a click on a card closes it and selects the card's owner unit; Escape and Back to map close it too,
+  //    and focus comes back to the tab. The preview has no map, so the panels select the unit themselves.
+  {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await open(page, 'select=none');
+    const BOARD = `(() => {
+      const b = document.querySelector('[data-icathos-board]');
+      const tab = document.querySelector('.icp-board-tab');
+      const top = document.querySelector('.icp-topbar');
+      return {
+        open: !b.hidden, expanded: tab.getAttribute('aria-expanded'), hudHidden: getComputedStyle(top).visibility === 'hidden',
+        focus: document.activeElement ? (document.activeElement.dataset.tab || document.activeElement.className) : null,
+        columns: [...b.querySelectorAll('.icb-col')].map((c) => c.querySelector('.icb-col-name').textContent + ' ' + c.querySelectorAll('.icb-card').length),
+        clickable: [...b.querySelectorAll('.icb-hit')].map((x) => x.dataset.show),
+        unit: document.querySelector('.icp-unit-name') ? document.querySelector('.icp-unit-name').textContent : null,
+        cardShown: !document.querySelector('.icp-unit .icp-unit-body').hidden,
+      };
+    })()`;
+    type BoardRead = { open: boolean; expanded: string; hudHidden: boolean; focus: string | null; columns: string[]; clickable: string[]; unit: string | null; cardShown: boolean };
+    await page.click('.icp-board-tab');
+    const o = (await page.evaluate(BOARD)) as BoardRead;
+    results.boardFromMap = o;
+    check(o.open && o.expanded === 'true' && o.hudHidden, `the tab opens the board over the HUD (${JSON.stringify(o)})`);
+    check(o.focus === 'icathos', `focus moves to the board's selected district tab (${o.focus})`);
+    check(JSON.stringify(o.columns) === JSON.stringify(['To do 0', 'In progress 3', 'In review 2', 'Ready to merge 0', 'Done 0']), `the board's columns from the snapshot: ${JSON.stringify(o.columns)}`);
+    check(JSON.stringify(o.clickable) === JSON.stringify(['fx-t1', 'fx-t2', 'fx-t3', 'fx-t4', 'fx-t5']), `every card with an owner is clickable: ${JSON.stringify(o.clickable)}`);
+    await shoot(page, 'board-from-map-1440x900');
+    // Click Reviewer H's card (anywhere on it: the bottom edge, not the title).
+    const box = (await page.evaluate("(() => { const r = document.querySelector('.icb-card[data-task=\"fx-t4\"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom - 6 }; })()")) as { x: number; y: number };
+    await page.mouse.click(box.x, box.y);
+    const c = (await page.evaluate(BOARD)) as BoardRead;
+    check(!c.open && c.expanded === 'false' && !c.hudHidden, `a card click closes the board (${JSON.stringify(c)})`);
+    check(c.cardShown && c.unit === 'Reviewer H', `and selects the card's owner unit (${c.unit})`);
+    check(c.focus === 'icp-board-tab', `focus comes back to the Task board tab (${c.focus})`);
+    await shoot(page, 'board-card-selected-unit-1440x900');
+    // Keyboard: Enter opens it, Escape closes it.
+    await page.keyboard.press('Enter');
+    const k = (await page.evaluate(BOARD)) as BoardRead;
+    await page.keyboard.press('Escape');
+    const e = (await page.evaluate(BOARD)) as BoardRead;
+    check(k.open && !e.open && e.focus === 'icp-board-tab', `Enter on the tab opens the board, Escape closes it (${k.open}, ${e.open}, ${e.focus})`);
+    // Back to map closes it and sends no command.
+    await page.click('.icp-board-tab');
+    await page.click('.icb-back');
+    const b = (await page.evaluate(BOARD)) as BoardRead;
+    const sent = (await page.evaluate('window.__icathosPanels.sent()')) as unknown[];
+    check(!b.open && sent.length === 0, `Back to map closes the board; the board sent no command (${JSON.stringify(sent)})`);
     await page.close();
   }
 }

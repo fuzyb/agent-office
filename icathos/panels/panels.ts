@@ -10,14 +10,17 @@
 // Every number and state it shows comes from the snapshot it was given; nothing is invented.
 //
 // Layout (the mockup's command map): the top bar; the rundown and districts on the left; the unit
-// card on the right; the chat bar and team channel along the bottom.
+// card on the right; the chat bar and team channel along the bottom. The top bar's "Task board" tab
+// opens the Task board screen (../board/) over all of it; a click on a card goes back to the map with
+// the card's owner unit selected, through `onSelectWorker` (the map's own selection request).
+import { mountBoard } from '../board/index.js';
 import { createChatBar } from './chatbar.js';
 import type { SyncStatus } from '../api/client.js';
 import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
 import type { WorkerId } from '../api/model.js';
 import type { Command, CommandResult } from '../api/protocol.js';
 import { districtViews } from './derive.js';
-import type { Rundown, RundownKind } from './rundown-shim.js';
+import { composeRundown, type Rundown, type RundownKind } from '../api/rundown.js';
 import { defaultKind, rundownView } from './rundown-view.js';
 import { h, setText } from './dom.js';
 import { createSyncGuard } from './sync-view.js';
@@ -34,7 +37,10 @@ export interface PanelsOptions {
   timeZone?: string;
   /** Re-render every this many ms so ages and stale marks stay true; 0 turns it off (manual clocks). */
   tickMs?: number;
-  /** The player picked a unit from a panel (Scene highlights it). */
+  /**
+   * The player picked a unit from a panel, such as a Task board card (Scene highlights it, and its
+   * selection comes back through `select`). Without it, the panels select the unit themselves.
+   */
   onSelectWorker?(id: WorkerId | null): void;
   /** The player picked a district in the top bar. */
   onDistrict?(id: string): void;
@@ -45,13 +51,6 @@ export interface PanelsOptions {
    * Without it, the panels have no command channel and those buttons say so.
    */
   onCommand?(command: Command): Promise<CommandResult>;
-  /**
-   * TEMPORARY stand-in for fuzyb/agent-office#40's `composeRundown` until it is on main: the composed
-   * morning rundown or evening wrap-up for `kind`, or `null` when there is none. Without it the
-   * rundown says "not in the feed yet". The panels never compose a rundown themselves; when
-   * fuzyb/agent-office#40 merges they call `composeRundown` and this option goes.
-   */
-  rundown?(kind: RundownKind): Rundown | null;
 }
 
 export interface Panels {
@@ -64,13 +63,15 @@ export interface Panels {
   readonly selected: WorkerId | null;
   /** Re-render with the current clock. */
   refresh(): void;
+  /** Open or close the Task board screen (the top bar's tab and the board's Back to map do this too). */
+  showBoard(open: boolean): void;
+  readonly boardOpen: boolean;
   setReducedMotion(reduced: boolean): void;
   destroy(): void;
 }
 
 export const UPDATE_UNAVAILABLE = 'Update & restart is not available yet: the API has no update command until Stage 4.';
 export const APPROVALS_UNAVAILABLE = "Approvals aren't in the feed yet, so there is no count and no tray to open.";
-export const BOARD_UNAVAILABLE = 'The Task board screen comes in the next panels PR.';
 
 export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels {
   const now = opts.now ?? (() => Date.now());
@@ -88,7 +89,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       opts.onDistrict?.(id);
     },
     approvalsUnavailable: APPROVALS_UNAVAILABLE,
-    boardUnavailable: BOARD_UNAVAILABLE,
+    onBoard: () => showBoard(true),
     updateUnavailable: UPDATE_UNAVAILABLE,
   });
 
@@ -108,6 +109,46 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
   root.classList.toggle('icp-reduced', Boolean(opts.reducedMotion));
   host.append(root);
 
+  // The Task board screen, inside the overlay and hidden until the tab opens it. It reads the same
+  // snapshots as the panels. A click on a card closes it and selects the card's owner unit: through the
+  // map when there is one (onSelectWorker), otherwise here.
+  let boardOpen = false;
+  const board = mountBoard(root, {
+    onBack: () => showBoard(false),
+    onSelectWorker(id) {
+      showBoard(false);
+      if (opts.onSelectWorker) opts.onSelectWorker(id);
+      else select(id);
+    },
+    reducedMotion: opts.reducedMotion,
+  });
+  board.root.hidden = true;
+  board.root.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      showBoard(false);
+    }
+  });
+
+  function showBoard(open: boolean): void {
+    if (open === boardOpen) return;
+    boardOpen = open;
+    board.root.hidden = !open;
+    root.classList.toggle('icp-board-open', open);
+    topbar.boardTab.setAttribute('aria-expanded', String(open));
+    if (open) {
+      board.update(state, status);
+      board.focus();
+    } else {
+      topbar.boardTab.focus();
+    }
+  }
+
+  function select(id: WorkerId | null): void {
+    selected = id;
+    render();
+  }
+
   function render(): void {
     const t = now();
     // Never "live" unless the store says exactly live, there is a snapshot, and it doesn't go backwards
@@ -121,11 +162,19 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       selectedDistrict: district,
       usage: state ? usageViews(state.usage, t, tz) : null,
     });
-    // The team channel and the Approvals count are "not in the feed yet" (feed-labels.ts). The rundown
-    // is the composed one (Stage 3), or "not in the feed yet" without a source.
+    // The team channel and the Approvals count are "not in the feed yet" (feed-labels.ts).
     const shownKind = kind ?? defaultKind(t, tz);
-    const composed = state && opts.rundown ? opts.rundown(shownKind) : null;
-    left.update(state !== null, state ? districtRows(state) : [], composed ? rundownView(composed) : null, shownKind);
+    // The contract's composed briefing, from the v1 snapshot. The track stream isn't wired into the
+    // panels on this branch, so what shipped is unknown ("—"), and the briefing says so in its unknowns.
+    let composed: Rundown | null = null;
+    if (state) {
+      try {
+        composed = composeRundown({ kind: shownKind, snapshot: state, track: null, nowMs: t, timeZone: tz });
+      } catch {
+        composed = null; // a time zone the runtime doesn't know: no briefing rather than a wrong one
+      }
+    }
+    left.update(state !== null, state ? districtRows(state) : [], composed ? rundownView(composed, false) : null, shownKind);
     const unit = state ? unitView(state, selected, t, tz) : null;
     card.update(unit);
     const chief = state ? chiefOf(state) : null;
@@ -153,20 +202,24 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       status = st;
       if (selected && s && !s.workers.some((w) => w.id === selected)) selected = null;
       render();
+      board.update(s, st);
     },
-    select(id) {
-      selected = id;
-      render();
-    },
+    select,
     get selected() {
       return selected;
     },
     refresh: render,
+    showBoard,
+    get boardOpen() {
+      return boardOpen;
+    },
     setReducedMotion(reduced) {
       root.classList.toggle('icp-reduced', reduced);
+      board.setReducedMotion(reduced);
     },
     destroy() {
       if (timer) clearInterval(timer);
+      board.destroy();
       root.remove();
     },
   };

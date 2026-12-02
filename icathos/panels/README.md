@@ -15,7 +15,7 @@ desk's, and the panels never edit it.
 import { mountPanels } from '../panels/index.js';
 
 const panels = mountPanels(document.getElementById('app')!, {
-  onSelectWorker: (id) => highlightUnit(id), // a panel picked a unit (board card, later PRs)
+  onSelectWorker: (id) => highlightUnit(id), // a panel picked a unit (a Task board card)
   reducedMotion: motion.reduced,
   onCommand: (command) => sendCommand(command), // resolves with the contract's CommandResult
 });
@@ -31,11 +31,13 @@ panels.select(workerId);
   `state`. Before the first snapshot (`state === null`) the panels show "Connecting… · not live"
   and no figures.
 - `select(id)` is the map's unit selection; the unit card shows that unit (or asks for one).
-- `rundown(kind)` (option, TEMPORARY): the composed morning rundown or evening wrap-up, a stand-in for
-  fuzyb/agent-office#40's `composeRundown` until it's on `main`. The panels only put it into words and
-  never compose a rundown of their own. Without it, the rundown says "not in the feed yet". When
-  fuzyb/agent-office#40 merges, the panels call `composeRundown` with the snapshot and the track stream,
-  and this option goes.
+- **The Task board** (`../board/`) is mounted inside the overlay, hidden. The top bar's **Task board**
+  tab opens it over the map and the HUD (`showBoard(true)`; the HUD behind it is hidden from the eye,
+  the pointer and Tab), on the same snapshots. Back to map and Escape close it, and focus returns to the
+  tab. A click on a card closes it and calls `onSelectWorker(ownerId)`; on the app page that is the
+  map's own `icathos:select-request`, so the map highlights the unit and its `icathos:selection`
+  answer reaches the unit card. Without `onSelectWorker` (the preview, which has no map) the panels
+  select the unit themselves. Nothing changes on the Scene side.
 - `onCommand(command)` sends the unit card's and chat bar's commands (`worker.talk`,
   `worker.send-home`) and resolves with the contract's `CommandResult`. Without it the panels have no
   command channel, and Send and Send home say so. Every result, including a refusal such as `busy` or
@@ -80,7 +82,7 @@ panels.select(workerId);
   read-only live feed lands.
 - **Until Backend adds the feeds, the panels use the labels both Chiefs agreed** (`feed-labels.ts`):
   - **Approvals count and team channel:** "not in the feed yet". No derived counts are shown. The
-    rundown says it too whenever there's no composed briefing.
+    rundown's shipped count is "—" without the track stream.
   - **District bars:** "tasks done / total" (task completion), never "milestone progress".
   - **Usage, on the unit card and the top bar:** "provider usage, shared by all Claude/Codex workers",
     never "this worker's usage".
@@ -91,7 +93,7 @@ panels.select(workerId);
 - **A command known to be unavailable is disabled, with its reason, and can't be clicked.** It gets
   the native `disabled` attribute and its reason in the tooltip and a described-by note, and the side
   panels show that reason as text under the buttons. That covers Approvals (not in the feed yet),
-  Update & restart (no command until Stage 4), the Task board tab (its screen comes next), Assign (comes with the Task board), Pause (comes
+  Update & restart (no command until Stage 4), Assign (the office has no assign command), Pause (comes
   later), District talk (not in the API), and Send / Send home when there's no command channel.
   Nothing here merges anything (merging is Stage 4).
 - Data reaches the DOM through `textContent` only (a test bans `innerHTML`).
@@ -106,7 +108,7 @@ panels.select(workerId);
 | Today's share | `usage[].today` (`usedPctOfWeekly`, `throughObservedAt`, `partial`, `dayStart`), by the `describeToday` rule |
 | Districts | the `district` ids on workers and tasks, most workers in a Stage 2 state first; names and milestones are "not in the feed yet" (tooltips and accessible names say so) |
 | Approvals count | "not in the feed yet" (no count is derived) |
-| Rundown | fuzyb/agent-office#40's composed `Rundown`, as is. The Morning / Evening switch picks the briefing; until it's pressed, the morning rundown shows before 3 PM in the owner's zone, the evening wrap-up after. The tiles count `shipped`, `inProgress`, `blocked` and `needsYou`. The detail lists what needs you, what's blocked and why, each task in progress with its progress bar ("No progress reported" for none, never 0%), what shipped (≈ for an approximate merge time), the usage left (a window with no fresh or stale reading is "unknown", never 100% left), and the briefing's `unknowns` as written. An empty list is said ("Nothing is blocked."). Without a composed rundown: "not in the feed yet", the tiles empty ("—") |
+| Rundown | the contract's `composeRundown` on the v1 snapshot (no track stream yet, so what shipped is "—" and the briefing's unknowns say why), as is. The Morning / Evening switch picks the briefing; until it's pressed, the morning rundown shows before 3 PM in the owner's zone, the evening wrap-up after. The tiles count `shipped`, `inProgress`, `blocked` and `needsYou`. The detail lists what needs you, what's blocked and why, each task in progress with its progress bar ("No progress reported" for none, never 0%), what shipped (≈ for an approximate merge time), the usage left (a window with no fresh or stale reading is "unknown", never 100% left), and the briefing's `unknowns` as written. An empty list is said ("Nothing is blocked."). Before the first snapshot: no figures |
 | Districts panel | "tasks done / total" per district (task completion); no milestone is claimed |
 | Unit card | the selected worker: name, role and provider; its state (Working, Needs you, Done, or "State unavailable"); its blocker; its linked task's title and `progress` ("No task linked", "Its task is not in the snapshot" and "No progress reported" are said as such, never 0%); `lastMessage`, with its age "unknown"; and "provider usage, shared by all Claude/Codex workers" |
 | Team channel | "not in the feed yet" |
@@ -134,28 +136,21 @@ nothing taken from the API but its types and its two display helpers. `tests/pan
 runs against the real helpers: no other panel decides freshness, resets or days, and an unknown time
 zone reads unknown.
 
-## The rundown: a TEMPORARY mirror until fuzyb/agent-office#40 merges
+## The rundown: on the contract
 
-Backend's Stage 3 contract, fuzyb/agent-office#40, is at `c9478ef1f9832ca2bd247cd4e038d997cbd60cb4`
-and still unapproved. Its `api/rundown.ts` composes the briefing (`composeRundown`). Until it's on
-`main`:
-- `rundown-shim.ts` declares **only the `Rundown` fields the panel reads**, all `readonly`, with
-  fuzyb/agent-office#40's names and types. It has no logic and no values, and reuses `Progress`,
-  `Provider` and `WindowStatus` from `icathos/api` on `main`. `tests/panels/rundown-view.test.ts`
-  checks the marker, the head, the `readonly` fields, that there's no logic, and that every declared
-  field is read.
-- `rundown-fixture.ts` holds the morning and evening briefings that fuzyb/agent-office#40's
-  `composeRundown` returns at its fixtures' fixed "now", generated by running that code. Only the
-  preview reads it (a test checks this).
-- **The panels compose nothing.** `rundown-view.ts` only formats what it's given, so no rundown logic
-  is duplicated.
-
-**When fuzyb/agent-office#40 merges:**
-- delete both files;
-- import the types from `icathos/api/rundown.js`;
-- replace the `rundown` option with a `composeRundown` call on the snapshot and the track stream.
-
-The "no panel redeclares an API name" test in `shim.test.ts` fails as soon as `Rundown` is on `main`.
+The panels call the contract's own `composeRundown` (`icathos/api/rundown.ts`, fuzyb/agent-office#40, on
+`main`). They pass the kind on show, the v1 snapshot, the owner's clock and time zone.
+- **What shipped.** The track stream isn't wired into the panels here, so they pass `track: null`.
+  The shipped count is "—" (never 0), and the briefing's own unknowns say why ("What shipped: the
+  Stage 3 feed is not available from this office."). Once the panels take the track stream
+  (fuzyb/agent-office#43's `updateTrack`), it goes into the same call.
+- **A time zone the runtime doesn't know** makes `composeRundown` throw; the panel then shows no
+  briefing rather than a wrong one.
+- **The panels compose nothing themselves.** `rundown-view.ts` only puts the result into words.
+  `shim.test.ts` allows the one value import (`composeRundown`) beside the two usage helpers.
+- **No mirror.** The temporary mirror (`rundown-shim.ts`), its copied fixture (`rundown-fixture.ts`)
+  and the `rundown(kind)` stand-in option are deleted; `tests/panels/rundown-view.test.ts` checks
+  they're gone.
 
 ## What came from the Scene desk's HUD branch (reference only)
 
@@ -168,8 +163,7 @@ adapted:
 - **From `hud.css`:** the `max-height: 800px` and `max-width: 1400px` breakpoints. Here they tighten
   the glass panels and the top bar, so 1366×768 stays on one row with nothing overlapping (a browser
   check guards it).
-- **From `hud.ts`:** the mockup's "Task board" tab in the top bar. Here it's disabled, with its
-  reason, until the board screen exists.
+- **From `hud.ts`:** the mockup's "Task board" tab in the top bar. It opens the Task board (see "The mount point").
 
 ## Contract needs (raised through the Claude Chief to the Backend desk)
 
@@ -179,9 +173,8 @@ adapted:
 - **Approvals**: there is no approvals model (plain summary, review verdict, risk, media, head). The
   button says "not in the feed yet" until one exists.
 - **Update & restart**: no command (Stage 4, owner-gated).
-- **The rundown**: composed from the feeds by fuzyb/agent-office#40's `composeRundown` (mirrored
-  until it merges). It isn't Chief-written prose, so the panel says "From the feeds". Reading it
-  aloud is an open question for Sky.
+- **The rundown**: composed from the feeds by the contract's `composeRundown`. What shipped needs the
+  track stream in the panels (fuzyb/agent-office#43). Reading it aloud is an open question for Sky.
 - **The team channel**: no worker-to-worker messages (from, to, text, time). The panel says "not in
   the feed yet" until they exist.
 - **Per-worker usage**: the unit card shows "provider usage, shared by all Claude/Codex workers".
@@ -196,7 +189,8 @@ npx tsc -p icathos/panels/tsconfig.json                      # typecheck (panels
 node --import tsx --test icathos/tests/panels/*.test.ts      # tests
 npx vite build --config icathos/panels/vite.config.ts        # preview build to icathos/dist/panels-preview
 npx vite --config icathos/panels/vite.config.ts              # preview dev server on 127.0.0.1:4805 (ICATHOS_PANELS_PORT)
-node --import tsx icathos/tests/panels/shots.ts <out-dir> 4796  # screenshots, DOM and keyboard checks, recording
+node --import tsx icathos/tests/panels/shots.ts <out-dir> 4796  # screenshots, DOM and keyboard checks, recordings
+node --import tsx icathos/tests/panels/app-board-shots.ts <out-dir> 4813  # the Task board over the real map (see ../board/README.md)
 ```
 
 The screenshot run serves the build with `vite preview` on the given port and stops it afterwards. It

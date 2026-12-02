@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { TILE_DEPTH, createArch, createBrokenWall, createIsoLights, createPillar, createRockChunk, createTileField, mockupIslandCells } from '../../assets/index.js';
 import { createObelisk, updateObelisk } from '../../assets/obelisk.js';
+import { easeEnergy } from '../daylight.js';
 import { ARCH, OBELISK, PILLARS, STATIONS, WALL, type Prism } from '../layout.js';
 import { createStation, type StationVisual } from './stations.js';
 
@@ -15,6 +16,15 @@ export interface Citadel {
   obeliskBase: THREE.Vector3;
   /** Advance ambient motion (the crystal's hover, the halos). Not a state: nothing here says anything about work. */
   update(seconds: number, reducedMotion: boolean): void;
+  /** The time of day's light: multiplies the kit's calibrated lights (1 = the day look, exactly). */
+  setDaylight(light: number): void;
+  /**
+   * The obelisk's energy (daylight.ts obeliskEnergy): the share of tasks done, or null to keep the kit's default.
+   * It eases there over about two seconds, at once with reduced motion.
+   */
+  setEnergy(target: number | null): void;
+  /** The obelisk's energy now (for tests and the test hooks). */
+  readonly energy: number;
 }
 
 /** The centre of a layout box's footprint, on the ground: where the kit's pieces stand. */
@@ -23,7 +33,13 @@ const centre = (p: Prism): [number, number, number] => [p.i + p.w / 2, 0, p.j + 
 export function buildCitadel(): Citadel {
   const group = new THREE.Group();
   group.name = 'citadel';
-  group.add(createIsoLights());
+  const lights = createIsoLights();
+  group.add(lights);
+  // the kit's calibrated intensities, which the time of day scales
+  const lightBase = new Map<THREE.Light, number>();
+  lights.traverse((o) => {
+    if (o instanceof THREE.Light) lightBase.set(o, o.intensity);
+  });
 
   // the island: the mockup's tiles, and the rock it floats on (its flat top just under the tiles)
   group.add(createTileField(mockupIslandCells()));
@@ -64,13 +80,33 @@ export function buildCitadel(): Citadel {
   obelisk.position.set(OBELISK.i, 0, OBELISK.j);
   group.add(obelisk);
 
+  const DEFAULT_ENERGY = 1; // the kit's own default
+  let energy = DEFAULT_ENERGY;
+  let target = DEFAULT_ENERGY;
+  let last: number | null = null;
+  let measured = false;
   return {
     group,
     stations,
     obeliskBase: new THREE.Vector3(OBELISK.i, 0, OBELISK.j),
+    get energy() {
+      return energy;
+    },
     update(seconds, reducedMotion) {
-      // energy stays at the kit's default: no feed tells the scene how much of the day's work has landed yet
-      updateObelisk(obelisk, reducedMotion ? 0 : seconds);
+      // the obelisk brightens as tasks land (setEnergy, from the feed's snapshots), eased, or at once with reduced motion
+      energy = easeEnergy(energy, target, last === null ? 0 : seconds - last, reducedMotion);
+      if (last === null && energy !== target && reducedMotion) energy = target;
+      last = seconds;
+      updateObelisk(obelisk, reducedMotion ? 0 : seconds, energy);
+    },
+    setDaylight(light) {
+      for (const [l, base] of lightBase) l.intensity = base * light;
+    },
+    setEnergy(next) {
+      target = next ?? DEFAULT_ENERGY;
+      // the first measure is where it starts; later ones (work landing) ease there
+      if (!measured) energy = target;
+      measured = true;
     },
   };
 }

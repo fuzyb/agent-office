@@ -17,7 +17,11 @@ import { assertAppPage, assertBlankRecorderPage, launchForCapture, openAppPage, 
 const CHROME = process.env.ICATHOS_CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const FPS = 15;
 
-export async function record(out: string, port: number, seconds: number, query = '', size = { width: 1366, height: 768 }, select?: { at: number; id: string }[]): Promise<number> {
+/**
+ * `hours`, when given, sweeps the time of day from the first hour to the second across the recording (the map's
+ * setHour test hook; hours past 24 wrap), so a short recording shows a whole day on the owner's clock.
+ */
+export async function record(out: string, port: number, seconds: number, query = '', size = { width: 1366, height: 768 }, select?: { at: number; id: string }[], hours?: [number, number]): Promise<number> {
   const server = await preview({ configFile: resolve(import.meta.dirname, '../../scene/vite.config.ts'), preview: { port, strictPort: true, host: '127.0.0.1' } });
   const app = `http://127.0.0.1:${port}`;
   const browser = await launchForCapture(chromium, CHROME); // headless, fixed flags (capture-guard.ts)
@@ -27,7 +31,9 @@ export async function record(out: string, port: number, seconds: number, query =
     await page.waitForFunction(() => window.__icathos?.ready === true, null, { timeout: 60_000 });
     const frames: string[] = [];
     const picks = [...(select ?? [])].sort((a, b) => a.at - b.at);
-    for (let n = 0; n < seconds * FPS; n++) {
+    const total = seconds * FPS;
+    for (let n = 0; n < total; n++) {
+      if (hours) await page.evaluate((h) => window.__icathos!.setHour(h % 24), hours[0] + ((hours[1] - hours[0]) * n) / Math.max(1, total - 1));
       await page.evaluate((ms) => window.__icathos!.advance(ms), 1000 / FPS);
       while (picks.length && picks[0].at * 1000 <= ((n + 1) * 1000) / FPS) await page.evaluate((id) => window.__icathos!.select(id), picks.shift()!.id);
       await assertAppPage(page, app); // refuse to capture anything but the app page
@@ -84,11 +90,20 @@ export async function record(out: string, port: number, seconds: number, query =
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {
   const out = process.argv[2];
-  if (!out) throw new Error('usage: node --import tsx icathos/tests/scene/record.ts <out.webm> [port] [seconds] [query]');
-  const n = await record(resolve(out), Number(process.argv[3] ?? 4793), Number(process.argv[4] ?? 27), process.argv[5] ?? '', undefined, [
-    { at: 5, id: 'fx-builder' },
-    { at: 7.5, id: 'fx-reviewer' },
-    { at: 21.5, id: 'fx-reviewer-k' },
-  ]);
+  if (!out) throw new Error('usage: node --import tsx icathos/tests/scene/record.ts <out.webm> [port] [seconds] [query] [hours, e.g. 12-36]');
+  const sweep = /^(d+(?:.d+)?)-(d+(?:.d+)?)$/.exec(process.argv[6] ?? '');
+  const n = await record(
+    resolve(out),
+    Number(process.argv[3] ?? 4793),
+    Number(process.argv[4] ?? 27),
+    process.argv[5] ?? '',
+    undefined,
+    [
+      { at: 5, id: 'fx-builder' },
+      { at: 7.5, id: 'fx-reviewer' },
+      { at: 21.5, id: 'fx-reviewer-k' },
+    ],
+    sweep ? [Number(sweep[1]), Number(sweep[2])] : undefined,
+  );
   console.log(`wrote ${out} (${(n / 1e6).toFixed(1)} MB)`);
 }

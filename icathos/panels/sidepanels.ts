@@ -1,6 +1,6 @@
 // The left column of the command map: the rundown and the districts panel.
 //
-// The rundown (Stage 3) is fuzyb/agent-office#40's composed briefing: the morning rundown or the
+// The rundown (Stage 3) is the contract's composed briefing (`composeRundown`): the morning rundown or the
 // evening wrap-up, chosen with the panel's own Morning / Evening switch. Its four tiles count what
 // shipped in its window, what's in progress, what's blocked and what needs the owner; below them, the
 // detail: each task with its progress bar, why things are blocked, what needs the owner, the usage
@@ -12,7 +12,7 @@
 // text changes, so its scroll position survives too.
 import { h, setAttrs, setText } from './dom.js';
 import { NOT_IN_FEED, districtNameNote } from './feed-labels.js';
-import type { RundownKind } from './rundown-shim.js';
+import type { RundownKind } from '../api/rundown.js';
 import { RUNDOWN_TITLES, type RundownView } from './rundown-view.js';
 import type { DistrictRow } from './side-view.js';
 
@@ -79,7 +79,8 @@ export function createLeftColumn(onKind: (kind: RundownKind) => void = () => {})
     tiles.classList.toggle('icp-stats-empty', r === null);
     const counts = r ? [r.counts.shipped, r.counts.inProgress, r.counts.blocked, r.counts.needsYou] : null;
     stats.forEach((s, i) => {
-      setText(s.n, counts ? String(counts[i]) : '—');
+      // A count the feed doesn't have (what shipped, without the track stream) is "—", never 0.
+      setText(s.n, counts && counts[i] !== null ? String(counts[i]) : '—');
       setText(s.l, i === 0 ? (kind === 'morning' ? 'shipped overnight' : 'shipped today') : TILES[i]);
     });
     setAttrs(tiles, { 'aria-hidden': r ? null : 'true' });
@@ -105,7 +106,7 @@ export function createLeftColumn(onKind: (kind: RundownKind) => void = () => {})
       section('NOT KNOWN', r.unknowns, 'icp-rd-unknowns'),
     ].filter((p): p is HTMLElement => p !== null);
     // An empty list is said as such, never left blank.
-    const none = [r.needsYou.length ? null : 'Nothing needs you.', r.blocked.length ? null : 'Nothing is blocked.', r.shipped.length ? null : 'Nothing shipped in this window.'].filter((x): x is string => x !== null);
+    const none = [r.needsYou.length ? null : 'Nothing needs you.', r.blocked.length ? null : 'Nothing is blocked.', r.counts.shipped !== 0 ? null : 'Nothing shipped in this window.'].filter((x): x is string => x !== null);
     detail.replaceChildren(...(none.length ? [h('div', { class: 'icp-rd-none' }, none.join(' '))] : []), ...parts);
   }
 
