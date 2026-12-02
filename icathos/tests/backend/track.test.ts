@@ -24,7 +24,7 @@ const media = (p: Partial<MediaRef> = {}): MediaRef => ({
 
 test('v1 is unchanged: API_VERSION is still 1 and the track version is its own', () => {
   assert.equal(API_VERSION, 1);
-  assert.equal(TRACK_VERSION, 1);
+  assert.equal(TRACK_VERSION, 2, 'track v2: stand-ups');
 });
 
 test('a v1 ClientStore ignores every track message, and a v1 server refuses track-hello as invalid', () => {
@@ -125,8 +125,8 @@ test('fixture track data is labelled as fixture, serves no media file, and every
   assert.equal(s.origin.kind, 'fixture');
   assert.match(s.origin.label, /FIXTURE/);
   assert.ok(s.media.length > 0 && s.media.every((m) => m.url === null));
-  assert.ok([...s.districts, ...s.milestones, ...s.messages, ...s.media, ...s.shipped].every((x) => x.source === 'fixture'));
-  assert.deepEqual(Object.keys(s.feeds).sort(), ['chat', 'districts', 'media', 'milestones', 'progress', 'replies', 'shipped', 'team']);
+  assert.ok([...s.districts, ...s.milestones, ...s.messages, ...s.media, ...s.shipped, ...s.standUps].every((x) => x.source === 'fixture'));
+  assert.deepEqual(Object.keys(s.feeds).sort(), ['chat', 'districts', 'media', 'milestones', 'progress', 'replies', 'shipped', 'standups', 'team']);
   assert.deepEqual(s.pausing.map((p) => p.workerId), ['fx-reviewer']);
   assert.ok(s.shipped.every((x) => x.repo === 'example/fixture'), 'no real repository');
 });
