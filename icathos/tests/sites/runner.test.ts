@@ -673,6 +673,8 @@ test('a bundle check with no bundle from this run is never up (a recipe whose bu
   const w = world();
   const r = await deploy(noBuild, LOCAL, req({ scope: 'web' }), w.deps);
   assert.equal(r.code, 'check-failed', r.message);
+  assert.equal(r.ok, false);
+  assert.ok(r.checks.every((c) => c.state !== 'not-applicable'), 'deploy never exempts a missing bundle check');
   assert.deepEqual(r.checks.map((c) => [c.state, c.detail]), [
     ['unknown', "This run built no bundle for the page to load, so it wasn't checked."],
     ['unknown', "This run built no bundle for the page to load, so it wasn't checked."],

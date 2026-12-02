@@ -176,7 +176,7 @@ export interface RunnerDeps {
 export type RunEvent =
   | { t: 'step'; id: string; title: string; state: 'running' | 'done' | 'skipped' | 'failed'; detail: string | null }
   | { t: 'line'; step: string; text: string }
-  | { t: 'check'; id: string; label: string; where: string; state: HealthState; detail: string | null };
+  | { t: 'check'; id: string; label: string; where: string; state: CheckResult['state']; detail: string | null };
 
 export type DeployCode = 'deployed' | 'nothing-to-deploy' | 'refused' | 'busy' | 'failed' | 'check-failed';
 
@@ -184,7 +184,8 @@ export interface CheckResult {
   id: string;
   label: string;
   where: string;
-  state: HealthState;
+  /** A rollback has no new bundle to verify; it must never report that check as up. */
+  state: HealthState | 'not-applicable';
   detail: string | null;
 }
 
@@ -656,7 +657,7 @@ async function run(
  * reads up to 64 KB of the page and must find this run's bundle; a page still served from a cache is asked again.
  * A bundle check with no bundle from this run is never up: the run didn't build what the page should load.
  */
-async function waitUp(c: SiteRecipe['checks'][number], deps: RunnerDeps, bundleRef: string | null): Promise<CheckResult> {
+export async function waitUp(c: SiteRecipe['checks'][number], deps: RunnerDeps, bundleRef: string | null = null): Promise<CheckResult> {
   const base = { id: c.id, label: c.label, where: whereOf(c.url) };
   if (c.expect === 'html-references-bundle' && bundleRef === null) return { ...base, state: 'unknown', detail: "This run built no bundle for the page to load, so it wasn't checked." };
   const until = deps.now() + CHECK_WAIT_MS[c.expect];
@@ -685,7 +686,7 @@ async function waitUp(c: SiteRecipe['checks'][number], deps: RunnerDeps, bundleR
 }
 
 /** Set one key of the deploy state file, keeping every other key as it is (the same file "Update Galexii.ps1" keeps). */
-async function writeState(deps: RunnerDeps, file: string, key: string, value: string, now: number): Promise<void> {
+export async function writeState(deps: RunnerDeps, file: string, key: string, value: string, now: number): Promise<void> {
   const o = JSON.parse((await deps.readText(file, STATE_MAX)).replace(/^﻿/, '')) as Record<string, unknown>;
   if (typeof o !== 'object' || o === null || Array.isArray(o)) throw new Error('not an object');
   o[key] = value;

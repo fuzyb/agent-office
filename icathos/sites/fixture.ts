@@ -50,11 +50,21 @@ export const FIXTURE_GALEXII: SiteStatus = {
   steps: stepsOf(GALEXII),
 };
 
-/** Galexii up to date, with the database check failing. */
+/**
+ * Galexii just deployed (f1c2a3b), with the database check failing: the moment Roll back is offered. The rollback
+ * point is a sample: made-up Worker version ids, as the runner would have recorded them before the deploy.
+ */
 export const FIXTURE_GALEXII_DOWN: SiteStatus = {
   ...FIXTURE_GALEXII,
   parts: FIXTURE_GALEXII.parts.map((p) => ({ ...p, deployed: { kind: 'known', sha: 'f1c2a3b' }, waiting: { kind: 'known', commits: [], more: false } })),
   migrations: { kind: 'known', last: '0045', pending: [] },
+  rollback: {
+    runId: 'galexii-fixture-run', at: at(6), migrated: '0045',
+    parts: [
+      { part: 'api', label: 'API', versionId: '5a6b7c8d-1111-4111-8111-111111111111', deployedCommit: 'f1c2a3b', prevCommit: '9e8d7c6' },
+      { part: 'web', label: 'Web app', versionId: '9d8c7b6a-2222-4222-8222-222222222222', deployedCommit: 'f1c2a3b', prevCommit: '9e8d7c6' },
+    ],
+  },
   health: [
     health('api-health', 'up', 200, 175, null),
     health('db-health', 'down', 200, 2210, 'The database answered "down".'),

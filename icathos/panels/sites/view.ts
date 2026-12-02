@@ -2,15 +2,156 @@
 //
 // Unknown is said as unknown, with its reason; nothing is guessed. Times are in the owner's zone
 // (America/New_York, plan Decision 13).
-import type { Fact, HealthStatus, PartStatus, SiteStatus } from '../../sites/status.js';
+import type { Fact, HealthStatus, PartStatus, RollbackOffer, SiteStatus } from '../../sites/status.js';
+import type { SiteOutcome } from './client.js';
 
 export type Tone = 'good' | 'bad' | 'warn' | 'running' | 'quiet';
 
 export const TIME_ZONE = 'America/New_York';
 
-/** Why Deploy and Deploy web only are disabled: the panel only reads. */
-export const DEPLOY_UNAVAILABLE = "This panel only reads. Deploys come with the deploy runner (S4-D2), after Sky's OK; nothing here deploys, rolls back or runs wrangler.";
 export const BACK_UNAVAILABLE = 'There is no map to go back to in this preview.';
+
+// ── The buttons (S4-D3) ──────────────────────────────────────────────────────
+
+/** Why the buttons are off when the panel was given no channel to the office. */
+export const NO_CHANNEL = 'This view has no channel to the office, so Deploy and Roll back are off. Nothing is sent from here.';
+export const WAITING_ANSWER = "Waiting for the office's answer.";
+export const MAIN_UNKNOWN = "main is unknown on this PC, so the commit going live can't be named. Fetch main, then read the site again.";
+export const NO_WEB_PART = 'This site has no web part to deploy alone.';
+/** Under the buttons when they're available: who decides, and that Roll back is only ever offered. */
+export const ACTIONS_WHY = "Deploy and Roll back go to the office, which checks it's the owner, from the desktop app, with the typed confirmation. A rollback point is recorded before anything changes; Roll back is only offered, never automatic.";
+
+/** The typed confirmations: the owner route's own rules (src/server/http/routes/icathos-owner.ts and decision K). */
+export const deployConfirmText = (siteId: string, sha: string) => `${siteId} ${sha.slice(0, 7)}`;
+export const migrateConfirmText = (siteId: string) => `migrate ${siteId} database`;
+/** Spaces and case aside, as the route compares. */
+export const typedMatches = (typed: string, want: string) => typed.trim().replace(/\s+/g, ' ').toLowerCase() === want.toLowerCase();
+
+export interface ActionsView {
+  /** Why each is off, or `null` when it may be clicked. */
+  deploy: string | null;
+  web: string | null;
+  /** Roll back shows only when a rollback point is recorded. */
+  rollback: { shown: boolean; disabled: string | null };
+  why: string;
+}
+
+export function actionsView(s: SiteStatus, unavailable: string | null, busy: boolean): ActionsView {
+  const offer = s.rollback ?? null;
+  const off = unavailable ?? (busy ? WAITING_ANSWER : null);
+  const noMain = s.main.kind === 'known' ? null : MAIN_UNKNOWN;
+  return {
+    deploy: off ?? noMain,
+    web: off ?? noMain ?? (s.parts.some((p) => p.id === 'web') ? null : NO_WEB_PART),
+    rollback: { shown: offer !== null, disabled: off },
+    why: unavailable ?? (busy ? WAITING_ANSWER : noMain ?? ACTIONS_WHY),
+  };
+}
+
+export interface SheetLine {
+  label: string;
+  value: string;
+}
+
+export interface DeploySheet {
+  title: string;
+  lines: SheetLine[];
+  /** The full commit going live, as sent. */
+  commit: string;
+  confirmText: string;
+  /** Migrations wait and this deploy would apply them: the second confirmation and the password are asked. */
+  migrations: string[];
+  migrateText: string;
+  notes: string[];
+}
+
+/** The Deploy sheet for a site and a scope; `null` when main is unknown (nothing can be named to confirm). */
+export function deploySheet(s: SiteStatus, scope: 'all' | 'web'): DeploySheet | null {
+  if (s.main.kind !== 'known') return null;
+  const sha = s.main.sha;
+  const waiting = s.parts
+    .filter((p) => scope === 'all' || p.id === 'web')
+    .map((p) => `${p.label}: ${p.waiting.kind === 'known' ? (p.waiting.commits.length ? plural(p.waiting.commits.length, 'commit') : 'nothing new') : 'unknown'}`);
+  const migrations = scope === 'all' && s.migrations?.kind === 'known' ? s.migrations.pending : [];
+  const notes = [
+    'A rollback point is recorded for each part before anything changes. If a live check fails afterwards, Roll back is offered; nothing rolls back by itself.',
+    ...(migrations.length ? ['The migrations change the production database, and no button rolls them back. The password is used for that one step and kept nowhere: not here, not in the office, not in any record.'] : []),
+    ...(scope === 'all' && s.migrations?.kind === 'unknown' ? [`Whether migrations wait is unknown (${s.migrations.reason}); the office checks again and refuses if it can't tell.`] : []),
+  ];
+  return {
+    title: scope === 'all' ? `Deploy ${s.name}` : `Deploy ${s.name}: web only`,
+    lines: [
+      { label: 'Site', value: `${s.name} (${s.repo})` },
+      { label: 'What', value: scope === 'all' ? 'Every part with changes, and migrations if they wait' : 'The web app only: no API, no migrations' },
+      { label: 'Going live', value: `main at ${sha.slice(0, 7)}` },
+      { label: 'Waiting', value: waiting.join(' · ') || 'unknown' },
+      ...(migrations.length ? [{ label: 'Migrations', value: `${plural(migrations.length, 'migration')}: ${migrations.join(', ')}` }] : []),
+    ],
+    commit: sha,
+    confirmText: deployConfirmText(s.id, sha),
+    migrations,
+    migrateText: migrateConfirmText(s.id),
+    notes,
+  };
+}
+
+/** Whether the Deploy sheet may send: the typed line, and with migrations the second line and a password. */
+export function deployReady(sheet: DeploySheet, typed: string, migrateTyped: string, passwordLength: number): boolean {
+  if (!typedMatches(typed, sheet.confirmText)) return false;
+  if (!sheet.migrations.length) return true;
+  return typedMatches(migrateTyped, sheet.migrateText) && passwordLength > 0 && passwordLength <= 200;
+}
+
+export interface RollbackSheet {
+  title: string;
+  lines: SheetLine[];
+  confirmText: string;
+  notes: string[];
+}
+
+/** The Roll back sheet: exactly what the record says it would restore; `null` when nothing is recorded. */
+export function rollbackSheet(s: SiteStatus): RollbackSheet | null {
+  const offer: RollbackOffer | null = s.rollback ?? null;
+  if (!offer) return null;
+  return {
+    title: `Roll back ${s.name}`,
+    lines: [
+      { label: 'Undoes', value: `the deploy of ${clock(offer.at)}` },
+      ...offer.parts.map((p) => ({ label: p.label, value: `back to version ${p.versionId.slice(0, 8)} (commit ${p.deployedCommit.slice(0, 7)} back to ${p.prevCommit ? p.prevCommit.slice(0, 7) : 'an unrecorded commit'})` })),
+    ],
+    confirmText: s.id,
+    notes: [
+      'Each part goes back to the Worker version recorded just before that deploy, then its live checks are asked.',
+      ...(offer.migrated ? [`Migrations aren't rolled back: the database stays at migration ${offer.migrated}.`] : []),
+      'Roll back is only offered: nothing rolls back by itself.',
+    ],
+  };
+}
+
+const TITLES: Record<string, { text: string; tone: Tone }> = {
+  'not-available': { text: 'Not built yet', tone: 'warn' },
+  'desktop-only': { text: 'Desktop app only', tone: 'warn' },
+  'not-owner': { text: 'Owner only', tone: 'warn' },
+  'confirm-mismatch': { text: 'Not confirmed', tone: 'warn' },
+  busy: { text: 'Busy', tone: 'warn' },
+  'nothing-to-deploy': { text: 'Nothing new to deploy', tone: 'good' },
+  'nothing-to-roll-back': { text: 'Nothing to roll back', tone: 'quiet' },
+  'check-failed': { text: 'A live check failed', tone: 'bad' },
+  failed: { text: 'Failed', tone: 'bad' },
+  refused: { text: 'Refused', tone: 'warn' },
+  'rate-limited': { text: 'Too many requests', tone: 'warn' },
+  network: { text: "Couldn't reach the office", tone: 'bad' },
+  'bad-answer': { text: "The answer couldn't be read", tone: 'bad' },
+};
+
+/** What the office answered, for the card. Only `ok: true` reads as done. */
+export function outcomeView(action: 'deploy' | 'rollback', o: SiteOutcome): { title: string; tone: Tone; text: string; note: string } {
+  if (o.kind === 'done') return { title: TITLES[o.code]?.text ?? (action === 'deploy' ? 'Deployed' : 'Rolled back'), tone: 'good', text: o.message, note: '' };
+  const t = TITLES[o.code] ?? (/^http-4\d\d$/.test(o.code) ? { text: "The office doesn't take this yet", tone: 'warn' as Tone } : { text: 'Refused', tone: 'warn' as Tone });
+  const said = /Nothing was|Already changed|already rolled back/i.test(o.message);
+  const note = o.rollbackOffered ? 'Roll back is offered: it is the button below. Nothing rolled back by itself.' : said ? '' : action === 'deploy' ? 'Nothing was deployed.' : 'Nothing was rolled back.';
+  return { title: t.text, tone: t.tone, text: o.message, note };
+}
 
 export interface Row {
   label: string;

@@ -81,6 +81,63 @@ export interface SiteStatus {
   steps: { n: number; title: string; change: string | null }[];
   /** `fixture` for sample data; `live` when read from this PC and the live URLs. */
   origin: { kind: 'fixture' | 'live'; label: string };
+  /**
+   * What Roll back would restore, from the site's run record (S4-D3): the last deploy's recorded rollback points.
+   * `null` when nothing is recorded to roll back to; absent when the record wasn't read. Roll back is only offered.
+   */
+  rollback?: RollbackOffer | null;
+}
+
+/** The last deploy that put something live, and the versions it recorded before it did (S4-D3). */
+export interface RollbackOffer {
+  /** The deploy run it undoes. */
+  runId: string;
+  /** When that deploy was clicked. */
+  at: Iso;
+  /** Each part that went live in that run: the version to go back to, and the commits. */
+  parts: { part: string; label: string; versionId: string; deployedCommit: string; prevCommit: string | null }[];
+  /** The last migration that run applied, if any. No button rolls a migration back. */
+  migrated: string | null;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const RUN_ID = /^[a-z0-9-]{1,100}$/;
+
+/**
+ * What Roll back would restore, from the run record's text (`<site>.jsonl`, written by runner.ts). Pure. The last run
+ * that put a part live counts; its parts are those with both a `deployed` line and a recorded `rollback-point` (a
+ * Worker version id) in that run. Nothing when that run was already rolled back. Lines that aren't exactly what the
+ * runner writes are skipped: the offer is never guessed.
+ */
+export function rollbackOfferOf(recordText: string, recipe: SiteRecipe): RollbackOffer | null {
+  const lines: Record<string, unknown>[] = [];
+  for (const raw of recordText.split(/\r?\n/)) {
+    if (!raw.trim()) continue;
+    try {
+      const v = JSON.parse(raw) as unknown;
+      if (typeof v === 'object' && v !== null && !Array.isArray(v) && (v as Record<string, unknown>).site === recipe.id) lines.push(v as Record<string, unknown>);
+    } catch {
+      // a torn or damaged line is skipped
+    }
+  }
+  const runOf = (l: Record<string, unknown>) => (typeof l.runId === 'string' && RUN_ID.test(l.runId) ? l.runId : null);
+  let last: string | null = null;
+  for (const l of lines) if (l.kind === 'deployed' && runOf(l)) last = runOf(l);
+  if (!last) return null;
+  if (lines.some((l) => l.kind === 'rollback-finished' && l.forRunId === last && l.code === 'rolled-back')) return null;
+  const run = lines.filter((l) => runOf(l) === last);
+  const parts: RollbackOffer['parts'] = [];
+  for (const p of recipe.parts) {
+    const point = run.find((l) => l.kind === 'rollback-point' && l.part === p.id);
+    const went = run.find((l) => l.kind === 'deployed' && l.part === p.id);
+    if (!point || !went || typeof point.versionId !== 'string' || !UUID.test(point.versionId) || typeof went.commit !== 'string' || !COMMIT.test(went.commit)) continue;
+    const prev = typeof point.prevCommit === 'string' && COMMIT.test(point.prevCommit) ? point.prevCommit : null;
+    parts.push({ part: p.id, label: p.label, versionId: point.versionId, deployedCommit: went.commit, prevCommit: prev });
+  }
+  if (!parts.length) return null;
+  const clicked = run.find((l) => l.kind === 'deploy-clicked');
+  const migrated = run.find((l) => l.kind === 'migrated' && typeof l.last === 'string' && /^[0-9]{1,8}$/.test(l.last));
+  return { runId: last, at: typeof clicked?.at === 'string' ? clicked.at : typeof run[0].at === 'string' ? run[0].at : '', parts, migrated: migrated ? (migrated.last as string) : null };
 }
 
 // ── Redaction ────────────────────────────────────────────────────────────────
@@ -173,7 +230,7 @@ export function judgeCheck(check: LiveCheck, status: number, body: unknown, bund
   }
 }
 
-export const VERSION_UNKNOWN = 'Reading the live Worker version needs wrangler, which this read-only panel never runs (the deploy runner, S4-D2, will).';
+export const VERSION_UNKNOWN = "Reading the live Worker version needs wrangler, which the status reader never runs. A deploy records each version in the site's run record.";
 
 /** A status where everything is unknown, for a site that could not be read at all. */
 export function unreadStatus(recipe: SiteRecipe, readAt: Iso, reason: string, origin: SiteStatus['origin']): SiteStatus {
