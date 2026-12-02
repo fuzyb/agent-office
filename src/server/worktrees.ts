@@ -361,6 +361,12 @@ export function workspaceOf(info: { worktree?: { path: string }; repos?: unknown
   return info.repos?.length ? path.dirname(info.worktree.path) : info.worktree.path;
 }
 
+/** Where a worker works, on the office's machine: its worktree, a workspace across repositories, or the project itself (`dir`). */
+export function workerCwd(dir: string, info: { worktree?: { path: string }; repos?: unknown[] }): string {
+  const rel = workspaceOf(info);
+  return rel ? path.join(dir, rel) : dir;
+}
+
 /** Why deleting this would lose something ("2 uncommitted changes, 1 unpushed commit"), or '' when it wouldn't. */
 export function describeWork(s: WorktreeState): string {
   if (s.error) return `could not check it (${s.error})`;

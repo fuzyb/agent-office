@@ -88,6 +88,94 @@
 .icp-stat-2 .icp-stat-n { color: var(--icp-warn); }
 .icp-stat-3 .icp-stat-n { color: var(--icp-gold-text); }
 
+/* The rundown's header: its title and the Morning / Evening switch. */
+.icp-rd-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.icp-kinds {
+  display: flex;
+  gap: 4px;
+}
+
+.icp-kind {
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid #343a55;
+  background: transparent;
+  color: var(--icp-dim);
+  font-size: 11px;
+}
+
+.icp-kind[aria-pressed='true'] {
+  border-color: transparent;
+  background: rgba(62, 230, 255, 0.16);
+  color: #bff3ff;
+}
+
+/* The briefing's detail scrolls inside the panel, so the left column keeps its height. */
+/* More below the fold: the bottom edge fades, so a short window shows there's more to scroll to. */
+.icp-rd-detail.icp-more {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent);
+}
+
+.icp-rd-detail {
+  margin-top: 10px;
+  max-height: 210px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #343a55 transparent;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--icp-soft);
+}
+
+.icp-rd-detail .icp-headline {
+  margin: 0;
+}
+
+.icp-rd-sec {
+  margin-top: 8px;
+}
+
+.icp-rd-sec:first-child {
+  margin-top: 0;
+}
+
+.icp-rd-detail .icp-rd-h {
+  margin: 0 0 2px;
+  font-size: 10.5px;
+}
+
+.icp-rd-needs .icp-rd-item { color: var(--icp-gold-text); }
+.icp-rd-blocked .icp-rd-item { color: var(--icp-warn); }
+.icp-rd-unknowns .icp-rd-item,
+.icp-rd-none {
+  color: var(--icp-faint);
+  font-style: italic;
+}
+
+.icp-rd-task {
+  margin-top: 6px;
+}
+
+.icp-rd-title {
+  color: var(--icp-text);
+}
+
+.icp-rd-pct {
+  color: #7ee8ff;
+}
+
+.icp-rd-bar {
+  height: 4px;
+  margin-top: 3px;
+}
+
 .icp-headline {
   font-size: 12.5px;
   line-height: 1.5;
@@ -273,11 +361,206 @@
   color: var(--icp-faint);
 }
 
+/* A unit's screenshots and recordings, as tiles in the media box (scrolls sideways when there are many). */
+.icp-media[data-media='tiles'] {
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 6px;
+  border-style: solid;
+  border-color: rgba(126, 232, 255, 0.22);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.icp-tile {
+  flex: 1 0 120px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 180px;
+  height: 100%;
+  padding: 4px 8px 4px 4px;
+  border-radius: 8px;
+  border: 1px solid #2c3150;
+  background: #121626;
+  color: var(--icp-soft);
+  text-align: left;
+}
+
+.icp-tile:hover {
+  border-color: rgba(126, 232, 255, 0.45);
+}
+
+.icp-thumb {
+  flex: none;
+  width: 40px;
+  height: 100%;
+  min-height: 36px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: #0b0e1a;
+}
+
+.icp-thumb-none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #7ee8ff;
+  font-size: 15px;
+  border: 1px dashed rgba(126, 232, 255, 0.3);
+  box-sizing: border-box;
+}
+
+.icp-tile-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.icp-tile-title {
+  font-size: 11.5px;
+  color: var(--icp-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icp-tile-cap {
+  font-size: 10.5px;
+  color: var(--icp-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .icp-actions {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
   margin-top: 12px;
+}
+
+.icp-actions .icp-btn {
+  padding-left: 2px;
+  padding-right: 2px;
+  font-size: 12px;
+}
+
+/* The district's progress items (task progress summed over its tasks). */
+.icp-items {
+  margin-top: 6px;
+}
+
+.icp-items-value {
+  color: #c9a9ff;
+}
+
+.icp-bar-items {
+  height: 3px;
+  margin-top: 3px;
+}
+
+.icp-bar-items .icp-bar-fill {
+  background: var(--icp-violet);
+}
+
+/* ── The media viewer: a dialog over the map ──────────────────────────────── */
+.icp-viewer {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(4, 6, 14, 0.72);
+}
+
+.icp-viewer[hidden] {
+  display: none;
+}
+
+.icp-viewer-box {
+  width: min(960px, calc(100% - 80px));
+  height: min(680px, calc(100% - 80px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: rgba(10, 12, 24, 0.96);
+}
+
+.icp-viewer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.icp-viewer-title {
+  margin: 0;
+  font-family: var(--icp-font-head);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.icp-viewer-cap {
+  font-size: 12px;
+  color: var(--icp-dim);
+}
+
+.icp-viewer-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-radius: 10px;
+  background: #070912;
+  border: 1px solid #1f2440;
+  display: grid;
+  /* safe: a zoomed file larger than the stage still scrolls to its top-left corner */
+  place-items: safe center;
+}
+
+.icp-viewer-img,
+.icp-viewer-video {
+  display: block;
+  max-width: none;
+}
+
+.icp-viewer-video {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.icp-viewer-none {
+  text-align: center;
+  color: var(--icp-faint);
+  font-size: 13px;
+  max-width: 360px;
+}
+
+.icp-viewer-kind {
+  font-size: 34px;
+  color: #7ee8ff;
+  opacity: 0.6;
+}
+
+.icp-viewer-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.icp-vbtn {
+  min-width: 36px;
+  padding: 6px 10px;
+}
+
+.icp-zoom-text {
+  min-width: 72px;
+  font-size: 12px;
+  color: var(--icp-soft);
+  font-variant-numeric: tabular-nums;
 }
 
 .icp-btn {
@@ -523,5 +806,24 @@
 
   .icp-last {
     margin-top: 10px;
+  }
+
+  /* The rundown: smaller tiles and a shorter detail, so the left column clears the chat bar. */
+  .icp-stats {
+    margin-top: 8px;
+    gap: 6px;
+  }
+
+  .icp-stat {
+    padding: 6px 10px;
+  }
+
+  .icp-stat-n {
+    font-size: 16px;
+  }
+
+  .icp-rd-detail {
+    max-height: 92px;
+    margin-top: 8px;
   }
 }

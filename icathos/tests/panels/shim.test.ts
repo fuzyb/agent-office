@@ -1,7 +1,8 @@
 // The owner's rule: the panels consume icathos/api/ and never redefine it. #21 is on main, so the
 // temporary shim (panels/contract.ts) is gone and the panels import the contract's own types. These
 // tests hold that: no shim, no panel type that redeclares an API name, and nothing from the API but
-// its types, its two display helpers and the track stream's own thread rule (`threadWith`).
+// its types, its two display helpers, the track stream's own thread rule (`threadWith`), its
+// media-URL rule (`isMediaUrl`) and the rundown's own composer (`composeRundown`).
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -42,7 +43,7 @@ test('no panel redeclares a type the API exports', () => {
   assert.deepEqual(clashes, []);
 });
 
-test('from the API the panels take only types, plus describeWindow, describeToday and threadWith', () => {
+test('from the API the panels take only types, plus describeWindow, describeToday, threadWith, isMediaUrl and composeRundown', () => {
   const values: string[] = [];
   for (const f of sources(panels)) {
     for (const m of code(f).matchAll(/^import (?!type )\{([^}]*)\} from '((?:\.\.\/)+api\/[\w-]+\.js)'/gm)) {
@@ -51,5 +52,13 @@ test('from the API the panels take only types, plus describeWindow, describeToda
     }
   }
   // threadWith: the contract's own rule for the owner's thread with a unit or a district.
-  assert.deepEqual(values.sort(), ['panels/talk-view.ts: threadWith from ../api/track.js', 'panels/usage-view.ts: describeToday from ../api/usage.js', 'panels/usage-view.ts: describeWindow from ../api/usage.js']);
+  // isMediaUrl: the contract's own rule for which media files may be loaded (only same-origin media paths).
+  // composeRundown: the contract composes the briefing.
+  assert.deepEqual(values.sort(), [
+    'panels/media-view.ts: isMediaUrl from ../api/track.js',
+    'panels/panels.ts: composeRundown from ../api/rundown.js',
+    'panels/talk-view.ts: threadWith from ../api/track.js',
+    'panels/usage-view.ts: describeToday from ../api/usage.js',
+    'panels/usage-view.ts: describeWindow from ../api/usage.js',
+  ]);
 });

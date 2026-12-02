@@ -1,0 +1,539 @@
+/* The Sites panel, in the approved mockup's palette and the Approvals screen's layout. Every class
+   is prefixed ics-. Fonts fall back to Bahnschrift and Segoe UI on Windows (no font files were
+   approved). */
+.ics-sites {
+  --ics-text: #e7e9f3;
+  --ics-soft: #c9cde0;
+  --ics-dim: #9aa0b8;
+  --ics-faint: #7f86a3;
+  --ics-gold: #f2c14e;
+  --ics-gold-text: #f6d98a;
+  --ics-cyan: #7ee8ff;
+  --ics-line: #252b48;
+  --ics-panel: #0f1324;
+  --ics-font-head: 'Space Grotesk', 'Bahnschrift', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  --ics-font-body: Inter, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --ics-font-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
+
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  overflow: auto;
+  background:
+    radial-gradient(1200px 500px at 70% -10%, rgba(62, 230, 255, 0.06), transparent 60%),
+    #0a0c18;
+  color: var(--ics-text);
+  font-family: var(--ics-font-body);
+  font-size: 13px;
+  line-height: 1.4;
+  box-sizing: border-box;
+}
+
+.ics-sites *,
+.ics-sites *::before,
+.ics-sites *::after {
+  box-sizing: border-box;
+}
+
+/* `hidden` always wins over the display rules below. */
+.ics-sites [hidden] {
+  display: none !important;
+}
+
+.ics-sites button,
+.ics-sites summary {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.ics-sites button:disabled {
+  cursor: not-allowed;
+}
+
+.ics-sites :focus-visible {
+  outline: 2px solid #3ee6ff;
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+.ics-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ── Header ──────────────────────────────────────────────────────────────── */
+.ics-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 20px;
+  border-bottom: 1px solid rgba(242, 193, 78, 0.3);
+}
+
+.ics-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ics-mark {
+  color: #3ee6ff;
+}
+
+.ics-wordmark {
+  font-family: var(--ics-font-head);
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  font-size: 16px;
+}
+
+.ics-h1 {
+  margin: 0;
+  font-family: var(--ics-font-head);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--ics-gold-text);
+}
+
+.ics-spacer {
+  flex: 1 1 20px;
+}
+
+.ics-read {
+  font-size: 12px;
+  color: var(--ics-dim);
+  white-space: nowrap;
+}
+
+.ics-read:empty {
+  display: none;
+}
+
+.ics-back {
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(126, 232, 255, 0.4);
+  background: transparent;
+  color: var(--ics-cyan);
+  font-size: 13px;
+}
+
+.ics-back:disabled {
+  color: #5d6380;
+  border-color: rgba(126, 232, 255, 0.18);
+}
+
+/* ── Body: the list and the card ─────────────────────────────────────────── */
+.ics-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding: 18px 20px;
+  align-items: flex-start;
+}
+
+.ics-list {
+  flex: 1 1 240px;
+  max-width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ics-item {
+  text-align: left;
+  background: var(--ics-panel);
+  border: 1px solid var(--ics-line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  color: var(--ics-text);
+}
+
+.ics-item[aria-pressed='true'] {
+  background: #1a1f38;
+  border-color: var(--ics-gold);
+}
+
+.ics-item-title {
+  font-family: var(--ics-font-head);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.ics-item-sub {
+  font-size: 11.5px;
+  color: var(--ics-dim);
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+
+.ics-item-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ics-card,
+.ics-empty {
+  flex: 999 1 640px;
+  min-width: 0;
+  background: var(--ics-panel);
+  border: 1px solid var(--ics-line);
+  border-radius: 16px;
+  padding: 20px 22px;
+}
+
+.ics-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px 16px;
+}
+
+.ics-title {
+  margin: 0;
+  font-family: var(--ics-font-head);
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.ics-sub {
+  font-size: 12px;
+  color: var(--ics-dim);
+  margin-top: 4px;
+}
+
+.ics-summary {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ics-soft);
+  margin: 12px 0 0;
+  max-width: 720px;
+}
+
+.ics-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ics-chip {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: #1c1f33;
+  white-space: nowrap;
+}
+
+/* ── The three sections ──────────────────────────────────────────────────── */
+.ics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.ics-sec {
+  background: #0c1020;
+  border: 1px solid #1d2240;
+  border-radius: 12px;
+  padding: 12px 14px;
+  min-width: 0;
+}
+
+.ics-sec-title {
+  margin: 0 0 8px;
+  font-family: var(--ics-font-head);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ics-cyan);
+}
+
+.ics-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ics-flags {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #1d2240;
+}
+
+.ics-row {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 2px 10px;
+}
+
+.ics-row-label {
+  color: var(--ics-dim);
+  font-size: 12px;
+}
+
+.ics-row-value {
+  font-weight: 600;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.ics-row-note {
+  grid-column: 2;
+  font-size: 11.5px;
+  color: var(--ics-faint);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ics-main {
+  margin: 0 0 10px;
+  font-size: 11.5px;
+  color: var(--ics-faint);
+}
+
+.ics-waiting {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ics-group-head {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.ics-group > .ics-row-note {
+  margin: 4px 0 0 102px;
+}
+
+.ics-commits {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0 0 0 102px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ics-commits li {
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ics-soft);
+  min-width: 0;
+}
+
+.ics-commits code {
+  font-family: var(--ics-font-mono);
+  font-size: 11px;
+  color: var(--ics-cyan);
+  flex: none;
+}
+
+.ics-commits span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ics-health {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ics-check {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  grid-template-areas: 'dot label' 'dot text' 'dot where';
+  column-gap: 8px;
+}
+
+.ics-dot {
+  grid-area: dot;
+  width: 10px;
+  height: 10px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: #4a5070;
+}
+
+.ics-dot[data-tone='good'] {
+  background: #4fe08c;
+  box-shadow: 0 0 8px rgba(79, 224, 140, 0.6);
+}
+
+.ics-dot[data-tone='bad'] {
+  background: #ff6b5a;
+  box-shadow: 0 0 8px rgba(255, 107, 90, 0.6);
+}
+
+.ics-dot[data-tone='quiet'] {
+  background: transparent;
+  border: 1px dashed #6c7190;
+}
+
+.ics-check-label {
+  grid-area: label;
+  font-weight: 600;
+}
+
+.ics-check-text {
+  grid-area: text;
+  font-size: 12px;
+}
+
+.ics-check-where {
+  grid-area: where;
+  font-family: var(--ics-font-mono);
+  font-size: 10.5px;
+  color: var(--ics-faint);
+  overflow-wrap: anywhere;
+}
+
+.ics-note {
+  margin: 10px 0 0;
+  font-size: 11px;
+  color: var(--ics-faint);
+}
+
+/* ── How a deploy runs ───────────────────────────────────────────────────── */
+.ics-how {
+  margin-top: 14px;
+  border: 1px solid #1d2240;
+  border-radius: 12px;
+  padding: 10px 14px;
+  background: #0c1020;
+}
+
+.ics-how summary {
+  font-size: 13px;
+  color: var(--ics-soft);
+}
+
+.ics-steps {
+  margin: 10px 0 0;
+  padding-left: 26px;
+  columns: 2 320px;
+  column-gap: 28px;
+  font-size: 12px;
+}
+
+.ics-steps li {
+  break-inside: avoid;
+  margin-bottom: 6px;
+  color: var(--ics-soft);
+}
+
+.ics-step-title {
+  display: block;
+}
+
+.ics-step-change {
+  display: block;
+  font-size: 11px;
+  color: var(--ics-gold-text);
+  opacity: 0.85;
+}
+
+/* ── Actions ─────────────────────────────────────────────────────────────── */
+.ics-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.ics-btn {
+  padding: 11px 20px;
+  border-radius: 10px;
+  border: 1px solid #343a55;
+  background: transparent;
+  color: var(--ics-text);
+  font-size: 14px;
+}
+
+.ics-btn-gold {
+  border: 0;
+  background: var(--ics-gold);
+  color: #1a1406;
+  font-weight: 600;
+}
+
+/* Disabled (read-only until S4-D2): visibly unavailable, the reason shown below. */
+.ics-sites .ics-btn:disabled {
+  color: #6c7190;
+  border: 1px dashed #2c3150;
+  background: transparent;
+}
+
+.ics-sites .ics-btn-gold:disabled {
+  background: rgba(242, 193, 78, 0.22);
+  color: #8f8360;
+  border: 0;
+}
+
+.ics-why {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--ics-faint);
+}
+
+/* Tones. */
+.ics-sites [data-tone='good'] { color: #7ef0a8; }
+.ics-sites [data-tone='bad'] { color: #ff9b8a; }
+.ics-sites [data-tone='warn'] { color: var(--ics-gold-text); }
+.ics-sites [data-tone='running'] { color: var(--ics-cyan); }
+.ics-sites [data-tone='quiet'] { color: var(--ics-faint); }
+.ics-chip[data-tone='good'] { background: #142a22; }
+.ics-chip[data-tone='bad'] { background: #2a1620; }
+.ics-chip[data-tone='warn'] { background: #2e2410; }
+.ics-chip[data-tone='quiet'] { background: #1a1d2e; font-style: italic; }
+
+.ics-foot {
+  margin: 0 20px 20px;
+  font-size: 11px;
+  color: #6c7190;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.ics-origin {
+  color: #8a90aa;
+}
+
+.ics-origin:empty {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ics-sites *,
+  .ics-sites *::before,
+  .ics-sites *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+.ics-sites.ics-reduced *,
+.ics-sites.ics-reduced *::before,
+.ics-sites.ics-reduced *::after {
+  transition: none !important;
+  animation: none !important;
+}

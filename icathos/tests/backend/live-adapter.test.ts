@@ -23,7 +23,7 @@ function info(p: Partial<WorkerInfo> = {}): WorkerInfo {
   } as WorkerInfo;
 }
 const qtask = (p: Partial<QueueTask> = {}): QueueTask =>
-  ({ id: 'task-0001-abcd', title: 'SECRET title', prompt: 'SECRET', addedBy: 'x', addedAt: 1, status: 'running', workerId: 'w1', ...p }) as QueueTask;
+  ({ id: 'task-0001-abcd', title: 'Plan the task board', prompt: 'SECRET', addedBy: 'x', addedAt: 1, status: 'running', workerId: 'w1', ...p }) as QueueTask;
 
 /** The office side: an observer, a mutable floor, and a connected SSE reader feeding a LiveAdapter. */
 function pipeline() {
@@ -145,8 +145,9 @@ test('queue task links: running links worker and task; done unlinks; removal cle
   const t = p.store.state!.tasks[0];
   assert.equal(t.ownerWorkerId, 'w1');
   assert.equal(t.column, 'in-progress');
-  assert.equal(t.progress, null, 'no progress source: unknown, never 0');
-  assert.equal(t.title, 'Queue task task-000', 'a neutral label; the real title stays in the office');
+  assert.equal(t.progress, null, 'no checklist reported: unknown, never 0');
+  assert.equal(t.title, 'Plan the task board', 'the queue title (Stage 3, owner decision A); never the prompt');
+  assert.equal(JSON.stringify(p.store.state).includes('SECRET'), false);
 
   p.floor.tasks = [qtask({ status: 'done' })];
   p.observer.see('icathos', { t: 'queue', state: { tasks: p.floor.tasks, maxWorkers: 1 } });

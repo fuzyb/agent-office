@@ -82,7 +82,7 @@ test('the fixture track (TEMPORARY) sends its events as the clock reaches them, 
   track.tick(90_000);
 });
 
-test("the fixture track is a contract track snapshot: fixture origin, only the team channel and replies in the feed", () => {
+test("the fixture track is a contract track snapshot: fixture origin, only the team channel, replies and stand-ups in the feed", () => {
   const m = TRACK_TIMELINE[0].event;
   // a corrected message (same id) replaces the old one, and a repeated pause request keeps its first time
   const track = createFixtureTrack([
@@ -95,7 +95,7 @@ test("the fixture track is a contract track snapshot: fixture origin, only the t
   assert.equal(track.state.origin.kind, 'fixture');
   assert.deepEqual(
     Object.entries(track.state.feeds).filter(([, on]) => on).map(([k]) => k),
-    ['team', 'replies'],
+    ['team', 'replies', 'standups'],
   );
   track.tick(10);
   assert.equal(track.state.seq, 4);

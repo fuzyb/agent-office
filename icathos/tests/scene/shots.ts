@@ -57,6 +57,15 @@ export const SHOTS: Shot[] = [
   { name: 'dawn-1366x768', width: 1366, height: 768, at: 6000, query: 'hour=6.5' },
   { name: 'dusk-1920x1080', width: 1920, height: 1080, at: 6000, query: 'hour=18.5' },
   { name: 'work-landed-1920x1080', width: 1920, height: 1080, at: 28_000, select: 'fx-builder' },
+  // stand-ups at the war table (the fixture track reports one running from 19 s to 25 s): walking there, gathered,
+  // gathered at night, with reduced motion, walking back; and with no track stream, "not in the feed yet"
+  { name: 'standup-walking-1366x768', width: 1366, height: 768, at: 20_600 },
+  { name: 'standup-1920x1080', width: 1920, height: 1080, at: 24_500 },
+  { name: 'standup-1366x768', width: 1366, height: 768, at: 24_500, select: 'fx-chief' },
+  { name: 'standup-night-1920x1080', width: 1920, height: 1080, at: 24_500, query: 'hour=23' },
+  { name: 'standup-1366x768-reduced-motion', width: 1366, height: 768, at: 19_300, query: 'motion=reduced' },
+  { name: 'standup-ended-1366x768', width: 1366, height: 768, at: 26_200 },
+  { name: 'standup-not-in-feed-1366x768', width: 1366, height: 768, at: 22_000, query: 'track=none' },
   // reduced motion at the same moment: everyone already where they are going, no pulse
   { name: 'later-1366x768-reduced-motion', width: 1366, height: 768, at: 22_500, select: 'fx-reviewer', query: 'motion=reduced' },
   // a gap in the feed (seq 3 seen while at 1): the map is not live through the late reply (the fixture is only at seq 1
