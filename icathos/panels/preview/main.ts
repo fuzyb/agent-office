@@ -7,6 +7,7 @@
 //   ?status=resyncing  show the last synced snapshot while not live
 //   ?track=none        no track stream (Stage 3 messages "not in the feed yet"); default: its fixture
 //   ?track=resyncing   the track stream's last synced snapshot while its own store isn't live
+//   ?media=none        no media references ("not in the feed yet"); default: the track fixture's references
 //
 // Every snapshot handed to the panels is deep-frozen, so a panel that wrote to one would throw
 // (modules run in strict mode) and the screenshot checks would catch the error.
@@ -19,7 +20,7 @@ import type { Command, CommandResult } from '../../api/protocol.js';
 import { deepFreeze } from '../freeze.js';
 import { FIXTURE_NOW, FIXTURE_SNAPSHOT } from '../fixture-snapshot.js';
 import type { DeepReadonly } from '../../api/own.js';
-import type { ReadonlyTrackSnapshot, TrackMessage } from '../../api/track.js';
+import type { MediaRef, ReadonlyTrackSnapshot, TrackMessage } from '../../api/track.js';
 import { createFixtureTrackBackend } from '../../server/track-fixtures.js';
 
 declare global {
@@ -44,6 +45,8 @@ declare global {
       post(message: DeepReadonly<TrackMessage>): void;
       /** The sync status a TrackStore would report (`connecting` hands over no track). */
       setTrackStatus(status: SyncStatus): void;
+      /** Add one media reference, the way a `media.added` event would (fixture driver; tests only). */
+      addMedia(ref: DeepReadonly<MediaRef>): void;
     };
   }
 }
@@ -72,7 +75,12 @@ const onCommand =
         return { ok: false, code: 'not-available', message: 'this is the fixture preview, which has no backend; nothing was sent.' };
       };
 
-const panels = mountPanels(app, { now, timeZone: 'America/New_York', tickMs: manual ? 0 : 30_000, reducedMotion: reduced, onCommand });
+// Media references: the backend's own track fixture (`createFixtureTrackBackend()`, already detached and
+// deep-frozen), the track stream's `media`. With ?media=none there are none in the feed.
+let media: readonly DeepReadonly<MediaRef>[] = createFixtureTrackBackend().trackSnapshot().media;
+const mediaSource = params.get('media') === 'none' ? undefined : () => media;
+
+const panels = mountPanels(app, { now, timeZone: 'America/New_York', tickMs: manual ? 0 : 30_000, reducedMotion: reduced, onCommand, media: mediaSource });
 
 let snap: Snapshot = deepFreeze(structuredClone(FIXTURE_SNAPSHOT));
 const asked = params.get('status');
@@ -121,5 +129,9 @@ window.__icathosPanels = {
   setTrackStatus(s) {
     trackStatus = s;
     panels.updateTrack(s === 'connecting' ? null : track, s);
+  },
+  addMedia(ref) {
+    media = deepFreeze([...structuredClone(media), structuredClone(ref)]);
+    panels.refresh();
   },
 };
