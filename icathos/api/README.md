@@ -156,34 +156,6 @@ The event that follows it:
 
 Limitations, reserved paths and the live-adapter plan are in `../BACKEND-FEASIBILITY.md`.
 
-## Stage 4: the usage ledger (ledger v1, fixture-backed)
-
-The design is §2 of `../docs/stage4-plan.md` (S4-L3). **v1 is unchanged.** The ledger is a message pair of its own,
-`ledger-get {id, ledgerVersion: 1, period}` → `ledger-view {id, view}` (or `ledger-error`), which a v1 client never sees.
-
-- **The files:** `usage.ts` has `LedgerTurn`, `computeLedgerView`, `ledgerWindow` and the messages;
-  `../server/ledger.ts` turns the office's per-turn records into `LedgerTurn`s and answers `ledger-get`;
-  `../server/ledger-fixtures.ts` has FIXTURE records and `createFixtureLedgerSource()`.
-- **The periods,** per provider (Claude, then Codex):
-  - `today`: since local midnight in the owner's zone;
-  - `session`: the current 5-hour window, from its reported reset time minus 5 hours;
-  - `weekly`: the current weekly window, from its reset time minus 7 days.
-
-  Without a reset time, or once it has passed, the window is unknown, and `rows` is `null` with the reason.
-- **The rows:** totals, then by task. "Turns without a task" (L-2) is shown apart, and so are turns whose task the
-  office couldn't tell. Each district has its own rows too, for the Weekly tab. A turn counts in the period it ended in.
-- **Unknown stays unknown (L-3):**
-  - unmeasured tokens and missing costs are left out of a sum and counted (`tokensUnknownTurns`,
-    `costUnknownTurns`), so the sum is shown as a lower bound;
-  - turns none of which was measured give `null`, never 0;
-  - Codex cost is `null` ("not reported");
-  - `partial` means the records start after the window does;
-  - no records in the feed gives `rows: null` ("not in the feed yet").
-- **The plan figure** beside the rows is `describeToday` (today) or `describeWindow` (session, weekly) of the v1
-  readings. It's never split per task.
-- **The office's record shape** is mirrored, types only, in `../server/ledger-records.ts` (TEMPORARY, until
-  fuzyb/agent-office#61 merges).
-
 ## Stage 3: the track stream (track v2, fixture-backed)
 
 The design is in `../docs/stage3-backend.md`. **v1 is unchanged:** `API_VERSION` stays `1`.
@@ -283,3 +255,32 @@ The design is §1.6 of `../docs/stage4-plan.md` (S4-M2), with Sky's approved def
   - an owner-only card needs `ownerOnlyConfirm` to be exactly `OWNER_ONLY_CONFIRM`;
   - a card is held once and released once.
 - **The fixtures** refuse a broken command with its rule, and answer a valid one `not-available`. Show both.
+
+## Stage 4: the usage ledger (ledger v1, fixture-backed)
+
+The design is §2 of `../docs/stage4-plan.md` (S4-L3). **v1 is unchanged.** The ledger is part of API v2, as its own
+versioned message pair (like the approvals stream),
+`ledger-get {id, ledgerVersion: 1, period}` → `ledger-view {id, view}` (or `ledger-error`), which a v1 client never sees.
+
+- **The files:** `usage.ts` has `LedgerTurn`, `computeLedgerView`, `ledgerWindow` and the messages;
+  `../server/ledger.ts` turns the office's per-turn records into `LedgerTurn`s and answers `ledger-get`;
+  `../server/ledger-fixtures.ts` has FIXTURE records and `createFixtureLedgerSource()`.
+- **The periods,** per provider (Claude, then Codex):
+  - `today`: since local midnight in the owner's zone;
+  - `session`: the current 5-hour window, from its reported reset time minus 5 hours;
+  - `weekly`: the current weekly window, from its reset time minus 7 days.
+
+  Without a reset time, or once it has passed, the window is unknown, and `rows` is `null` with the reason.
+- **The rows:** totals, then by task. "Turns without a task" (L-2) is shown apart, and so are turns whose task the
+  office couldn't tell. Each district has its own rows too, for the Weekly tab. A turn counts in the period it ended in.
+- **Unknown stays unknown (L-3):**
+  - unmeasured tokens and missing costs are left out of a sum and counted (`tokensUnknownTurns`,
+    `costUnknownTurns`), so the sum is shown as a lower bound;
+  - turns none of which was measured give `null`, never 0;
+  - Codex cost is `null` ("not reported");
+  - `partial` means the records start after the window does;
+  - no records in the feed gives `rows: null` ("not in the feed yet").
+- **The plan figure** beside the rows is `describeToday` (today) or `describeWindow` (session, weekly) of the v1
+  readings. It's never split per task.
+- **The office's record shape** is mirrored, types only, in `../server/ledger-records.ts` (TEMPORARY, until
+  fuzyb/agent-office#61 merges).
