@@ -338,3 +338,15 @@ test('a pattern with a set number of rounds says so, and names them; a range is 
   assert.equal(f.start({ pattern: 'lead', rounds: 5 }), undefined);
   assert.equal(f.room.state().current!.rounds, 3);
 });
+
+test('stopping a meeting interrupts its busy workers, but never a paused one (Icathos pause)', (t) => {
+  const f = fixture(); t.after(() => f.close());
+  assert.equal(f.start({}), undefined);
+  const seated = f.room.state().current!.seats.map((s) => f.workers.find((w) => w.id === s.workerId)!);
+  for (const w of seated) w.status = 'working';
+  seated[1].paused = { by: 'Sky', at: 1 }; // paused mid-turn: its turn ends by itself
+  assert.equal(f.room.stop('Ada'), undefined);
+  const escaped = f.typed.filter((x) => x.data === '\x1b').map((x) => x.id);
+  assert.deepEqual(escaped.sort(), seated.filter((w) => !w.paused).map((w) => w.id).sort());
+  assert.ok(!escaped.includes(seated[1].id));
+});

@@ -130,3 +130,13 @@ test('a pause survives a restart; a malformed saved pause is dropped; a shell ne
   assert.equal(bad.manager.get('w1')!.paused, undefined);
   assert.equal(bad.manager.get('sh')!.paused, undefined);
 });
+
+test('the manager only asks pause.ts: one check in the delivery and in a start with a prompt, and no mark of its own', () => {
+  const src = readFileSync(path.join(import.meta.dirname, '..', 'src', 'server', 'workers', 'manager.ts'), 'utf8');
+  assert.equal(/\.paused\b/.test(src), false, 'the manager never reads or writes the pause mark itself');
+  const prompt = src.slice(src.indexOf('  prompt(id: string, text: string, by?: string)'), src.indexOf('  /** Pushes a worktree worker'));
+  assert.match(prompt, /^ {4}if \(held\(w\.info\)\) return held\(w\.info\);$/m, 'the one check in prompt()');
+  assert.ok(prompt.indexOf('held(w.info)') < prompt.indexOf('.write('), 'checked before anything is typed');
+  const resume = src.slice(src.indexOf('  resume(id: string, prompt?: string)'), src.indexOf('  station(deskId'));
+  assert.match(resume, /if \(prompt && held\(w\.info\)\) return held\(w\.info\);/, 'and in a start with a prompt');
+});
