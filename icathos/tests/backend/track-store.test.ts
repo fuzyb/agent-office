@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TrackStore } from '../../api/track-client.js';
+import { TRACK_VERSION } from '../../api/track.js';
 import type { TrackClientMessage, TrackServerMessage } from '../../api/track-protocol.js';
 import { handleTrackMessage } from '../../server/track-adapter.js';
 import { createFixtureTrackBackend } from '../../server/track-fixtures.js';
@@ -32,7 +33,7 @@ test('connect → snapshot → live; pushes then apply in order; state is frozen
   assert.equal(store.state, null);
   store.connect();
   assert.equal(store.status, 'connecting');
-  assert.deepEqual(sent[0], { type: 'track-hello', id: 't1', trackVersion: 1, resume: null });
+  assert.deepEqual(sent[0], { type: 'track-hello', id: 't1', trackVersion: TRACK_VERSION, resume: null });
   await answer();
   assert.equal(store.status, 'live');
   assert.equal(store.state!.seq, b.trackSnapshot().seq);
@@ -67,7 +68,7 @@ test('a gap resyncs with resume, and the store is live only once the answer cove
   store.receive({ type: 'track-events', events: [envs[2]] } as TrackServerMessage);
   assert.equal(store.status, 'resyncing');
   assert.equal(store.resyncs, 1);
-  assert.deepEqual(sent.at(-1), { type: 'track-hello', id: 't2', trackVersion: 1, resume: { epoch: 'e1', seq: 1 } });
+  assert.deepEqual(sent.at(-1), { type: 'track-hello', id: 't2', trackVersion: TRACK_VERSION, resume: { epoch: 'e1', seq: 1 } });
   // While that hello is out, more is pushed (4), and the answer computed now covers it.
   district(b, 'd');
   store.receive({ type: 'track-events', events: [envs[3]] } as TrackServerMessage);

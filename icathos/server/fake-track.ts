@@ -16,14 +16,14 @@ import { own, type DeepReadonly } from '../api/own.js';
 import {
   applyTrackEvent, emptyTrack, talkRefusal,
   type District, type MediaRef, type Milestone, type ReadonlyTrackEnvelope, type ReadonlyTrackSnapshot,
-  type ShippedItem, type TrackEvent, type TrackFeeds, type TrackMessage,
+  type ShippedItem, type StandUp, type TrackEvent, type TrackFeeds, type TrackMessage,
 } from '../api/track.js';
 import type { TalkRefusal, TrackCommand, TrackCommandResult } from '../api/track-protocol.js';
 import { FIXTURE_ORIGIN } from './fake-adapter.js';
 import type { TrackAdapter } from './track-adapter.js';
 
 export const ALL_FEEDS: TrackFeeds = Object.freeze({
-  districts: true, milestones: true, chat: true, team: true, replies: true, media: true, shipped: true, progress: true,
+  districts: true, milestones: true, chat: true, team: true, replies: true, media: true, shipped: true, progress: true, standups: true,
 });
 
 export interface FakeTrackOptions {
@@ -143,6 +143,15 @@ export class FakeTrackBackend implements TrackAdapter {
 
   clearPause(workerId: WorkerId): number {
     return this.emit({ type: 'pause.cleared', workerId });
+  }
+
+  /** A stand-up as a source reports it (begun, changed or ended). Refused when it isn't a true record. */
+  putStandUp(s: DeepReadonly<StandUp>): number {
+    return this.emit({ type: 'standup.upserted', standUp: s as StandUp });
+  }
+
+  removeStandUp(id: string): number {
+    return this.emit({ type: 'standup.removed', standUpId: id });
   }
 
   // ── Internals ──────────────────────────────────────────────────────────────

@@ -3,7 +3,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { talkRefusal } from '../../api/track.js';
+import { talkRefusal, TRACK_VERSION } from '../../api/track.js';
 import { MAX_TALK_TEXT, parseTrackClientMessage, parseTrackCommand } from '../../api/track-protocol.js';
 import { WORKER_STATES, type Worker } from '../../api/model.js';
 import { createFixtureBackend, FIXTURE_NOW } from '../../server/fixtures.js';
@@ -103,14 +103,17 @@ test('talk to a district: each unit there is delivered or refused, one message t
 test('handleTrackMessage: hello, resume, version, invalid input, and commands answer with their id', async () => {
   const { track } = setup();
   const snap = track.trackSnapshot();
-  const [s] = await handleTrackMessage(track, { type: 'track-hello', id: 'h1', trackVersion: 1, resume: null });
+  const [s] = await handleTrackMessage(track, { type: 'track-hello', id: 'h1', trackVersion: TRACK_VERSION, resume: null });
   assert.equal(s.type === 'track-snapshot' && s.id, 'h1');
-  const [r] = await handleTrackMessage(track, { type: 'track-hello', id: 'h2', trackVersion: 1, resume: { epoch: snap.epoch, seq: snap.seq - 2 } });
+  const [r] = await handleTrackMessage(track, { type: 'track-hello', id: 'h2', trackVersion: TRACK_VERSION, resume: { epoch: snap.epoch, seq: snap.seq - 2 } });
   assert.equal(r.type === 'track-resumed' && r.events.length, 2);
-  const [f] = await handleTrackMessage(track, { type: 'track-hello', id: 'h3', trackVersion: 1, resume: { epoch: 'gone', seq: 1 } });
+  const [f] = await handleTrackMessage(track, { type: 'track-hello', id: 'h3', trackVersion: TRACK_VERSION, resume: { epoch: 'gone', seq: 1 } });
   assert.equal(f.type, 'track-snapshot');
-  const [v] = await handleTrackMessage(track, { type: 'track-hello', id: 'h4', trackVersion: 2, resume: null });
-  assert.equal(v.type === 'track-error' && v.code, 'unsupported-version');
+  // Another version, older (a track-v1 client, whose reducer would throw on stand-ups) or newer, is refused plainly.
+  for (const other of [1, TRACK_VERSION + 1]) {
+    const [v] = await handleTrackMessage(track, { type: 'track-hello', id: 'h4', trackVersion: other, resume: null });
+    assert.equal(v.type === 'track-error' && v.code, 'unsupported-version', String(other));
+  }
   const [i] = await handleTrackMessage(track, { type: 'track-command', id: 'c0', command: { type: 'worker.send-home', workerId: 'fx-designer' } });
   assert.equal(i.type === 'track-error' && i.code, 'invalid-message');
   const [c] = await handleTrackMessage(track, { type: 'track-command', id: 'c1', command: { type: 'talk.send', target: { kind: 'worker', workerId: 'fx-designer' }, text: 'hi' } });

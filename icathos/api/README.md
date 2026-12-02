@@ -156,7 +156,7 @@ The event that follows it:
 
 Limitations, reserved paths and the live-adapter plan are in `../BACKEND-FEASIBILITY.md`.
 
-## Stage 3: the track stream (track v1, fixture-backed)
+## Stage 3: the track stream (track v2, fixture-backed)
 
 The design is in `../docs/stage3-backend.md`. **v1 is unchanged:** `API_VERSION` stays `1`.
 
@@ -207,3 +207,17 @@ tstore.connect();
   - call `composeRundown({ kind: 'morning' | 'evening', snapshot, track, nowMs, timeZone })`;
   - the morning window starts at 18:00 the day before, in the owner's zone, and the evening one at local midnight;
   - show `unknowns` as written.
+- **Stand-ups (track v2):** a gathering of named units at a district's war table.
+  - **Real sources only.** In the office, the one source is the meeting room: a meeting a person called, with
+    declared seats and a status. It isn't wired to Icathos yet, so a live office's `feeds.standups` is not
+    `true`. Nothing makes a stand-up from a clock or a schedule.
+  - **Call `standUpsNow(track, district)`.**
+    - `not-in-feed`: draw no gathering, and never guess one.
+    - `known`: draw the `running` stand-ups. Each one's `seats` lists who sits at the table, head first, with their
+      `part`.
+  - **`standUpOf(track, workerId)`** is the running stand-up a unit sits at, or `null`.
+  - **Records are true or refused.** A record is refused if it is running but has an end time, finished without
+    one, has no seats, ends before it starts, or has a round outside its count.
+  - **Versioning:** `feeds.standups` is optional, so feeds written for track v1 still type-check and read as "not
+    in the feed". **`TRACK_VERSION` is now 2**, because a track-v1 reducer would throw on the new events. Compare
+    against the constant, not a literal.
