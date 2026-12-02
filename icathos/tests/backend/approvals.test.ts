@@ -16,7 +16,7 @@ import {
 } from '../../api/approvals.js';
 import {
   APPROVAL_COMMANDS, approvalsHello, checkApprovalCommand, OWNER_ONLY_CONFIRM, parseApprovalCommand, parseApprovalsClientMessage,
-  type ApprovalCommand,
+  type ApprovalCommand, type ApprovalCommandResult, type ApprovalErrorCode,
 } from '../../api/approvals-protocol.js';
 import { handleClientMessage } from '../../server/adapter.js';
 import { FIXTURE_ORIGIN } from '../../server/fake-adapter.js';
@@ -217,4 +217,16 @@ test('fixtures: labelled fixture, a fake repository, every record true, one of e
   assert.ok(s.approvals.some((a) => a.ownerOnly.length && a.kind === 'pr'), 'an owner-only PR');
   assert.ok(s.approvals.some((a) => a.heldBy), 'a held card');
   assert.ok(s.approvals.some((a) => a.verdict && a.verdict.reviews.length === 2), 'a strict-tier verdict with two reviews');
+});
+
+test("the owner's merge answers (S4-M3): four new refusal codes, and a merge's commit and tree check, additive in v2", () => {
+  // These are the shapes the office's route sends (src/server/http/routes/icathos.ts runOwnerMerge); typed here, so tsc holds them.
+  const codes: ApprovalErrorCode[] = ['stopped', 'busy', 'behind', 'refused'];
+  const refusals: ApprovalCommandResult[] = codes.map((code) => ({ ok: false, code, message: `${code}: nothing was merged.` }));
+  const merged: ApprovalCommandResult = { ok: true, seq: 1, mergeCommit: 'c'.repeat(40), tree: 'mismatch', message: 'Merged, but the merged tree isn\'t the head you approved.' };
+  const plain: ApprovalCommandResult = { ok: true, seq: 2 };
+  assert.deepEqual(refusals.map((r) => !r.ok && r.code), codes);
+  assert.equal(merged.ok && merged.tree, 'mismatch');
+  assert.equal(plain.ok && plain.mergeCommit, undefined, 'the merge fields are optional: older answers still fit');
+  assert.equal(API_V2, 2, 'still API v2');
 });

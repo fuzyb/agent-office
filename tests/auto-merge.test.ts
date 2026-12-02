@@ -754,7 +754,7 @@ test('the audit is permanent, append-only, readable after a restart, and a merge
 
 test('the merge code cannot bypass, force, change settings, wait on a timer or call a model', () => {
   const dir = path.join(import.meta.dirname, '..', 'src');
-  const files = ['server/merge/service.ts', 'server/merge/store.ts', 'server/merge/gate.ts', 'server/gh-merge.ts', 'shared/merge.ts', 'server/ws/handlers/merge.ts'];
+  const files = ['server/merge/service.ts', 'server/merge/store.ts', 'server/merge/gate.ts', 'server/merge/owner.ts', 'server/gh-merge.ts', 'shared/merge.ts', 'server/ws/handlers/merge.ts'];
   for (const file of files) {
     const src = readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
     assert.ok(!/--admin|--auto\b|--force|--delete-branch|push -f|--no-verify/.test(src), `${file}: a bypass`);
@@ -773,7 +773,7 @@ test('the merge code cannot bypass, force, change settings, wait on a timer or c
     assert.ok(!/autopilot|requestCorrection|MergeService|mergePolicy|\.merge\.|merge\.(policy|stop|resume|approve)/.test(readFileSync(file, 'utf8')), `${file}: an agent route to automatic merging`);
   }
   const names = readdirSync(path.join(dir, 'server', 'merge')).sort();
-  assert.deepEqual(names, ['gate.ts', 'service.ts', 'store.ts']);
+  assert.deepEqual(names, ['gate.ts', 'owner.ts', 'service.ts', 'store.ts']);
   assert.ok(statSync(path.join(dir, 'server', 'gh-merge.ts')).isFile());
 });
 

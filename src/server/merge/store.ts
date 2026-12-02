@@ -8,7 +8,14 @@ import { DEFAULT_MAX_FILES, DEFAULT_MAX_LINES, METHODS } from '../../shared/merg
 import type { AuditEntry, AuditKind, MergeApproval, MergeMode, RepoMergePolicy } from '../../shared/protocol/merge.js';
 
 const MODES: readonly MergeMode[] = ['off', 'approve', 'auto'];
-const KINDS: ReadonlySet<string> = new Set<AuditKind>(['decision', 'approval', 'revoked', 'attempt', 'merging', 'merged', 'blocked', 'policy', 'stop', 'resume', 'assigned', 'routed', 'escalated']);
+const KINDS: ReadonlySet<string> = new Set<AuditKind>([
+  'decision', 'approval', 'revoked', 'attempt', 'merging', 'merged', 'blocked', 'policy', 'stop', 'resume', 'assigned', 'routed', 'escalated',
+  'owner-approve-click', 'owner-refused', 'owner-merging', 'owner-merged', 'tree-verified', 'tree-mismatch', 'tree-unverified',
+  'owner-changes-asked', 'owner-hold', 'owner-hold-released',
+]);
+/** A commit merged by either path: the office's automatic merge, or the owner's. */
+const MERGED_KINDS: ReadonlySet<string> = new Set<AuditKind>(['merged', 'owner-merged']);
+const cut = (v: unknown, n: number): string | undefined => (typeof v === 'string' ? v.slice(0, n) : undefined);
 
 interface SavedPolicy {
   repos: Record<string, RepoMergePolicy>;
@@ -179,14 +186,36 @@ export class MergePolicyStore {
   }
 }
 
+/** The owner-merge fields of a line, each bounded as `reasons` is: no field can make a line long (S4-M3). */
+function bounded(e: AuditEntry): Partial<AuditEntry> {
+  const out: Partial<AuditEntry> = {};
+  if (e.byId !== undefined) out.byId = cut(e.byId, 64);
+  if (e.code !== undefined) out.code = cut(e.code, 40);
+  if (e.base !== undefined) out.base = cut(e.base, 100);
+  if (e.baseSha !== undefined) out.baseSha = cut(e.baseSha, 64);
+  if (e.headTree !== undefined) out.headTree = cut(e.headTree, 64);
+  if (e.mergeTree !== undefined) out.mergeTree = cut(e.mergeTree, 64);
+  if (e.mergeCommit !== undefined) out.mergeCommit = cut(e.mergeCommit, 64);
+  if (e.toWorkerId !== undefined) out.toWorkerId = cut(e.toWorkerId, 64);
+  if (e.reason !== undefined) out.reason = cut(e.reason, 300);
+  if (e.requiredChecks) out.requiredChecks = e.requiredChecks.map((c) => String(c).slice(0, 100)).slice(0, 20);
+  if (e.reviews) out.reviews = e.reviews.slice(0, 6).map((r) => ({ reviewer: String(r.reviewer).slice(0, 64), ...(r.provider ? { provider: String(r.provider).slice(0, 20) } : {}), kind: r.kind === 'human' ? 'human' : 'worker', at: Number(r.at) || 0 }));
+  return out;
+}
+
 /** One floor's permanent record, and the approvals a person gave. */
 export class FloorMergeStore {
   readonly approvals = new Map<number, MergeApproval>();
   private auditFile: string;
   private approvalsFile: string;
-  /** From the record, so they survive a restart: commits already merged, and the times GitHub was asked to merge each commit. */
+  /** From the record, so they survive a restart: commits already merged (by either path), and the times GitHub was asked to merge each commit automatically. */
   readonly merged = new Set<string>();
   readonly attempts = new Map<string, number>();
+  /**
+   * The merges running on this floor right now, as `pr@sha`: the automatic merge's and the owner's, in one set, so the
+   * two never run at the same time on one repository (icathos/docs/stage4-m3-design.md §4). In memory only.
+   */
+  readonly inFlight = new Set<string>();
 
   constructor(dataDir: string) {
     this.auditFile = path.join(dataDir, 'merge-audit.jsonl');
@@ -194,7 +223,7 @@ export class FloorMergeStore {
     for (const e of this.read(100000)) {
       if (e.pr === undefined || !e.sha) continue;
       const key = `${e.pr}@${e.sha}`;
-      if (e.kind === 'merged') this.merged.add(key);
+      if (MERGED_KINDS.has(e.kind)) this.merged.add(key);
       if (e.kind === 'merging') this.attempts.set(key, (this.attempts.get(key) ?? 0) + 1);
     }
     try {
@@ -206,7 +235,7 @@ export class FloorMergeStore {
 
   /** Appends one line. Never rewrites what is there. */
   add(e: AuditEntry) {
-    const entry: AuditEntry = { ...e, ...(e.reasons ? { reasons: e.reasons.map((r) => r.slice(0, 300)).slice(0, 12) } : {}) };
+    const entry: AuditEntry = { ...e, ...(e.reasons ? { reasons: e.reasons.map((r) => r.slice(0, 300)).slice(0, 12) } : {}), ...bounded(e) };
     try {
       appendFileSync(this.auditFile, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
     } catch {
@@ -215,7 +244,7 @@ export class FloorMergeStore {
     }
     if (e.pr !== undefined && e.sha) {
       const key = `${e.pr}@${e.sha}`;
-      if (e.kind === 'merged') this.merged.add(key);
+      if (MERGED_KINDS.has(e.kind)) this.merged.add(key);
       if (e.kind === 'merging') this.attempts.set(key, (this.attempts.get(key) ?? 0) + 1);
     }
   }

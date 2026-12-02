@@ -1,7 +1,8 @@
 // S4-M4: the owner's commands on POST /api/icathos/command (approval.*, site.*, app.*), the owner
 // account, desktop-only and typed confirmation; and pause/resume becoming the owner's once one is named.
 // A stand-in office: no real worker, terminal, GitHub, deploy or network. Nothing here may run anything:
-// every command that passes every check answers `not-available`.
+// every command that passes every check answers `not-available`, except approval.merge, which reaches the
+// floor's owner merge (S4-M3): here a stand-in that records the call and merges nothing.
 
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -36,9 +37,13 @@ function office(ownerAccountId: string | undefined, opts: { trustProxy?: boolean
   const owner: OwnerState = opts.owner ?? (ownerAccountId === undefined ? { kind: 'none' } : { kind: 'named', id: ownerAccountId });
   const prompts: string[] = [];
   const pauses: string[] = [];
+  const merges: unknown[] = [];
   const w = { id: 'u1', kind: 'agent', name: 'U1', status: 'idle' } as WorkerInfo;
   const floor: CommandFloor = {
     id: 'icathos',
+    def: { repo: 'fuzyb/agent-office' },
+    // A stand-in owner merge: it records that it was reached and merges nothing.
+    ownerMerge: { merge: async (r) => (merges.push(r), REACHED) },
     workers: {
       get: (id) => (id === 'u1' ? w : undefined),
       list: () => [w],
@@ -54,8 +59,13 @@ function office(ownerAccountId: string | undefined, opts: { trustProxy?: boolean
     workerFloor: (id) => (floor.workers.get(id) ? floor : undefined),
     floors: new Map([[floor.id, floor]]),
   };
-  return { ctx, prompts, pauses };
+  return { ctx, prompts, pauses, merges };
 }
+
+/** What the stand-in owner merge answers: the route maps it to the contract's `not-ready`. */
+const REACHED = { ok: false as const, code: 'not-ready' as const, message: 'stand-in: the owner merge was reached. Nothing was merged.' };
+/** What a command that passed every check answers here: the owner merge's answer for a merge, `not-available` for the rest. */
+const passed = (type: string) => (type === 'approval.merge' ? 'not-ready' : 'not-available');
 
 let n = 0;
 interface Over { account?: string | null; desktop?: boolean; remote?: string; headers?: Record<string, string | undefined> }
@@ -210,7 +220,7 @@ test('merge, deploy, roll back and update need the desktop app: the desktop proo
     }
     for (const remote of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) {
       const r = await call(o.ctx, body, { account: OWNER, desktop: true, remote });
-      assert.deepEqual([r.status, r.json.code], [200, 'not-available'], `${type} from ${remote}`);
+      assert.deepEqual([r.status, r.json.code], [200, passed(type)], `${type} from ${remote}`);
     }
   }
   // Hold, release and ask for changes are allowed from the owner's phone or browser too.
@@ -244,7 +254,7 @@ test("a restart writes a new key; the last run's key no longer counts", async ()
     const stale = await call(o.ctx, VALID['approval.merge'], { account: OWNER, headers: { [DESKTOP_PROOF_HEADER]: oldKey } });
     assert.deepEqual([stale.status, stale.json.code], [403, 'desktop-only']);
     const fresh = await call(o.ctx, VALID['approval.merge'], { account: OWNER, headers: { [DESKTOP_PROOF_HEADER]: newKey } });
-    assert.deepEqual([fresh.status, fresh.json.code], [200, 'not-available']);
+    assert.deepEqual([fresh.status, fresh.json.code], [200, passed('approval.merge')]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -305,14 +315,14 @@ test('typed confirmation: the PR number, the owner-only line, the site and commi
   const o = office(OWNER);
   const code = async (body: unknown) => (await call(o.ctx, body, { account: OWNER, desktop: true })).json.code;
   // The contract's rule (icathos/api/approvals-protocol.ts): exactly the number, spaces around ignored, no "#".
-  assert.equal(await code(merge({ confirm: '42' })), 'not-available');
-  assert.equal(await code(merge({ confirm: ' 42 ' })), 'not-available');
+  assert.equal(await code(merge({ confirm: '42' })), passed('approval.merge'));
+  assert.equal(await code(merge({ confirm: ' 42 ' })), passed('approval.merge'));
   for (const typed of ['#42', '43', '042', '4 2', 'yes', '#', '42.0', '+42']) assert.equal(await code(merge({ confirm: typed })), 'confirm-mismatch', typed);
-  // The same for a PR card of pr:example/fixture:101: only "101".
+  // The same for a PR card of pr:example/fixture:101: only "101". (That repository has no floor here, so a confirmed one is unknown.)
   const card101 = merge({ repo: 'example/fixture', pr: 101 });
-  assert.equal(await code({ ...card101, confirm: '101' }), 'not-available');
+  assert.equal(await code({ ...card101, confirm: '101' }), 'unknown-approval');
   assert.equal(await code({ ...card101, confirm: '#101' }), 'confirm-mismatch');
-  assert.equal(await code(merge({ ownerOnlyConfirm: OWNER_ONLY_CONFIRM })), 'not-available');
+  assert.equal(await code(merge({ ownerOnlyConfirm: OWNER_ONLY_CONFIRM })), passed('approval.merge'));
   assert.equal(await code(merge({ ownerOnlyConfirm: 'yes' })), 'confirm-mismatch');
   assert.equal(await code({ ...VALID['site.deploy'], confirm: 'GALEXII  F1C2A3B' }), 'not-available');
   for (const typed of ['galexii', 'f1c2a3b', 'galexii f1c2a3', 'other f1c2a3b']) assert.equal(await code({ ...VALID['site.deploy'], confirm: typed }), 'confirm-mismatch', typed);
@@ -322,14 +332,17 @@ test('typed confirmation: the PR number, the owner-only line, the site and commi
   assert.equal(confirmRefusal(parseOwnerCommand(VALID['approval.hold'])!), null, 'hold needs no typing');
 });
 
-test('nothing runs: every command that passes every check answers not-available, and touches no worker', async () => {
+test('nothing runs: every command that passes every check answers not-available (a merge reaches only the owner merge), and touches no worker', async () => {
   const o = office(OWNER);
   for (const [type, body] of Object.entries(VALID)) {
     const r = await call(o.ctx, body, { account: OWNER, desktop: true });
-    assert.deepEqual(r, { status: 200, json: { ok: false, code: 'not-available', message: NOT_WIRED[type as keyof typeof NOT_WIRED] } }, type);
+    const want = type === 'approval.merge' ? REACHED.message : NOT_WIRED[type as keyof typeof NOT_WIRED];
+    assert.deepEqual(r, { status: 200, json: { ok: false, code: passed(type), message: want } }, type);
     assert.match(r.json.message, /Nothing was/);
   }
   assert.deepEqual([o.prompts, o.pauses], [[], []]);
+  assert.equal(o.merges.length, 1, 'the merge reached the owner merge once, and nothing else did');
+  assert.equal('approval.merge' in NOT_WIRED, false, 'approval.merge is no longer answered "not built yet"');
   const src = readFileSync(path.join(import.meta.dirname, '..', 'src', 'server', 'http', 'routes', 'icathos-owner.ts'), 'utf8').replace(/^\s*(\/\/|\*).*$/gm, '');
   for (const banned of ['child_process', 'spawn(', 'exec', 'fetch(', 'writeFile', 'process.env', 'Access-Control', "from '../../github", "from '../../merge", 'wrangler ', 'gh pr']) {
     assert.equal(src.includes(banned), false, `icathos-owner.ts mentions ${banned}`);
