@@ -89,8 +89,16 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     await open(page);
     const s = await readSide(page);
     results.side = s;
-    // The rundown, the team channel and the Approvals count are "not in the feed yet": no figures.
-    check(/^Morning rundown not in the feed yet/.test(s.rundown) && !/\d/.test(s.rundown), `rundown: ${s.rundown}`);
+    // The rundown (Stage 3): fuzyb/agent-office#40's composed morning rundown for the fixture, put into
+    // words and nothing added: its counts, what needs you, each task with its progress, what shipped
+    // (≈: approximate merge times), the usage left (unknown, never 100%), and its unknowns as written.
+    check(
+      s.rundown ===
+        'Morning rundown Morning Evening From the feeds · 12:30 PM · since Mon 6:00 PM 2 shipped overnight 5 in progress 0 blocked 1 need you Nothing is blocked. NEEDS YOU Codex Chief: Needs your OK on a package IN PROGRESS Plan Icathos stage 2 desks 40% Claude Chief · 2 of 5 steps · Drafting handoffs World scene: citadel tiles and ruins 60% Builder 2 · 3 of 5 steps · Lighting Package approval 80% Codex Chief · 4 of 5 steps · Waiting on owner Review the scene skeleton PR 33% Reviewer H · 1 of 3 steps · Reading diff Unit card art pass 100% Designer · 4 of 4 steps SHIPPED OVERNIGHT PR #101 (example/fixture): Units walk to their stations · ≈10:10 PM PR #102 (example/fixture): Task board columns from live states · ≈8:40 AM USAGE LEFT Claude session: 66% left · resets 3:10 PM Claude weekly: 84% left · resets Fri 10:00 AM Codex session: unknown Codex weekly: unknown NOT KNOWN Some merge times are approximate (the last update of the pull request). Codex session usage: not reported. Codex weekly usage: not reported.',
+      `rundown: ${s.rundown}`,
+    );
+    const bars = (await page.evaluate("[...document.querySelectorAll('.icp-rd-bar')].map((b) => b.getAttribute('aria-valuenow') + ' ' + b.getAttribute('aria-valuetext'))")) as string[];
+    check(JSON.stringify(bars) === JSON.stringify(['40 2 of 5 steps · Drafting handoffs', '60 3 of 5 steps · Lighting', '80 4 of 5 steps · Waiting on owner', '33 1 of 3 steps · Reading diff', '100 4 of 4 steps']), `rundown progress bars: ${JSON.stringify(bars)}`);
     check(s.channel === 'TEAM CHANNEL Worker-to-worker messages are not in the feed yet.', `channel: ${s.channel}`);
     // District bars are "tasks done / total", never milestone progress.
     check(JSON.stringify(s.districts) === JSON.stringify(['Icathos 0 / 5 tasks done / total', 'Galexii 0 / 1 tasks done / total']), `districts: ${JSON.stringify(s.districts)}`);
@@ -212,6 +220,45 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     const targets = (await readSide(page)).chat.targets;
     check(empty === false, 'the card asks to pick a unit when none is selected');
     check(JSON.stringify(targets) === JSON.stringify(['Chief [on]', 'Unit [disabled]', 'District [disabled]']), `chat falls back to the Chief: ${JSON.stringify(targets)}`);
+    await page.close();
+  }
+
+  // 8. The rundown: the Evening switch shows the evening wrap-up (since midnight); focus stays on the
+  //    switch across updates; without a composed rundown the panel is "not in the feed yet", with
+  //    empty tiles and no figures; before the first snapshot it shows nothing.
+  {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    await open(page);
+    await page.click('.icp-kind[data-kind="evening"]');
+    const ev = await readSide(page);
+    check(ev.rundown.startsWith('Evening wrap-up Morning Evening From the feeds · 12:30 PM · since Tue 12:00 AM 1 shipped today 5 in progress 0 blocked 1 need you'), `evening wrap-up: ${ev.rundown.slice(0, 160)}`);
+    check(/SHIPPED TODAY PR #102 \(example\/fixture\): Task board columns from live states · ≈8:40 AM USAGE LEFT/.test(ev.rundown), `evening shipped: ${ev.rundown}`);
+    await shoot(page, 'panels-main-1366x768-evening');
+    await page.focus('.icp-kind[data-kind="morning"]');
+    await page.keyboard.press('Enter');
+    await page.evaluate(() => window.__icathosPanels!.advance(60_000));
+    const kept = await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.kind ?? null);
+    const back = await readSide(page);
+    check(kept === 'morning' && back.rundown.startsWith('Morning rundown'), `Enter switches back, and focus stays on the switch across an update (${kept})`);
+    await page.close();
+  }
+  {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    await open(page, 'rundown=none');
+    const s = await readSide(page);
+    check(
+      s.rundown ===
+        'Morning rundown Morning Evening not in the feed yet — shipped overnight — in progress — blocked — need you The morning rundown is not in the feed yet; it appears here when the Stage 3 feed is connected.',
+      `no composed rundown: ${s.rundown}`,
+    );
+    await shoot(page, 'panels-main-1366x768-no-rundown');
+    await page.close();
+  }
+  {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    await open(page, 'status=connecting');
+    const s = await readSide(page);
+    check(!/\d/.test(s.rundown) && !/shipped|need you/.test(s.rundown.replace(/shipped overnight|need you/g, '')), `connecting: no rundown figures (${s.rundown})`);
     await page.close();
   }
 }

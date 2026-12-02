@@ -265,7 +265,7 @@ export async function run(out: string, port: number): Promise<{ failures: string
       await page.close();
     }
 
-    // Keyboard: Tab reaches the districts, both usage groups, then the unit card's available commands,
+    // Keyboard: Tab reaches the districts, both usage groups, then the rundown's Morning / Evening switch,
     // with a visible focus ring. Disabled commands (Approvals, Update, Assign, Pause) are skipped: they
     // can't be clicked or focused, and their reasons are shown as text.
     {
@@ -277,11 +277,11 @@ export async function run(out: string, port: number): Promise<{ failures: string
         order.push(await page.evaluate(() => {
           const a = document.activeElement as HTMLElement;
           const ring = getComputedStyle(a).outlineStyle !== 'none';
-          return `${a.dataset.district ?? a.dataset.provider ?? a.dataset.action ?? a.className}${ring ? '' : ' (no ring)'}`;
+          return `${a.dataset.district ?? a.dataset.provider ?? a.dataset.kind ?? a.dataset.action ?? a.className}${ring ? '' : ' (no ring)'}`;
         }));
       }
       results.keyboard = order;
-      check(failures, JSON.stringify(order) === JSON.stringify(['icathos', 'galexii', 'claude', 'codex', 'talk', 'home']), `tab order ${JSON.stringify(order)}`);
+      check(failures, JSON.stringify(order) === JSON.stringify(['icathos', 'galexii', 'claude', 'codex', 'morning', 'evening']), `tab order ${JSON.stringify(order)}`);
       // Back to the Codex usage group for the focus picture and the focus-survives-updates check.
       for (let i = 0; i < 2; i++) await page.keyboard.press('Shift+Tab');
       await shoot(page, 'panels-main-1366x768-keyboard-focus', { x: 0, y: 0, width: 1366, height: 120 });

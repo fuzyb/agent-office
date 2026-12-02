@@ -17,6 +17,8 @@ import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
 import type { WorkerId } from '../api/model.js';
 import type { Command, CommandResult } from '../api/protocol.js';
 import { districtViews } from './derive.js';
+import type { Rundown, RundownKind } from './rundown-shim.js';
+import { defaultKind, rundownView } from './rundown-view.js';
 import { h, setText } from './dom.js';
 import { createSyncGuard } from './sync-view.js';
 import { createLeftColumn } from './sidepanels.js';
@@ -43,6 +45,13 @@ export interface PanelsOptions {
    * Without it, the panels have no command channel and those buttons say so.
    */
   onCommand?(command: Command): Promise<CommandResult>;
+  /**
+   * TEMPORARY stand-in for fuzyb/agent-office#40's `composeRundown` until it is on main: the composed
+   * morning rundown or evening wrap-up for `kind`, or `null` when there is none. Without it the
+   * rundown says "not in the feed yet". The panels never compose a rundown themselves; when
+   * fuzyb/agent-office#40 merges they call `composeRundown` and this option goes.
+   */
+  rundown?(kind: RundownKind): Rundown | null;
 }
 
 export interface Panels {
@@ -84,7 +93,13 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
   });
 
   const send = opts.onCommand ? (c: Command) => opts.onCommand!(c) : undefined;
-  const left = createLeftColumn();
+  // The briefing on show: the morning rundown or the evening wrap-up by the owner's clock, until the
+  // owner picks one with the panel's switch.
+  let kind: RundownKind | null = null;
+  const left = createLeftColumn((k) => {
+    kind = k;
+    render();
+  });
   const chat = createChatBar(send);
   const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit') });
 
@@ -106,8 +121,11 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       selectedDistrict: district,
       usage: state ? usageViews(state.usage, t, tz) : null,
     });
-    // The rundown, the team channel and the Approvals count are "not in the feed yet" (feed-labels.ts).
-    left.update(state !== null, state ? districtRows(state) : []);
+    // The team channel and the Approvals count are "not in the feed yet" (feed-labels.ts). The rundown
+    // is the composed one (Stage 3), or "not in the feed yet" without a source.
+    const shownKind = kind ?? defaultKind(t, tz);
+    const composed = state && opts.rundown ? opts.rundown(shownKind) : null;
+    left.update(state !== null, state ? districtRows(state) : [], composed ? rundownView(composed) : null, shownKind);
     const unit = state ? unitView(state, selected, t, tz) : null;
     card.update(unit);
     const chief = state ? chiefOf(state) : null;
@@ -116,10 +134,11 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       unit: unit ? { id: unit.id, name: unit.name } : null,
       ready: state !== null,
     });
-    // Fixture data must say so on screen (api/README.md).
-    const fixture = state?.origin.kind === 'fixture';
-    origin.hidden = !fixture;
-    setText(origin, fixture ? state!.origin.label : '');
+    // Fixture data must say so on screen (api/README.md), from the snapshot or the rundown.
+    const labels = [state?.origin.kind === 'fixture' ? state.origin.label : null, composed?.origin.kind === 'fixture' ? composed.origin.label : null];
+    const said = [...new Set(labels.filter((l): l is string => l !== null))];
+    origin.hidden = said.length === 0;
+    setText(origin, said.join(' · '));
     root.dataset.status = shown;
   }
 
