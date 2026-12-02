@@ -439,7 +439,7 @@ export class MeetingRoom {
     m.status = 'stopped';
     m.reason = reason;
     m.finishedAt = Date.now();
-    const busy = new Set(this.workers.list().filter((w) => w.status === 'working' || w.status === 'needs_input').map((w) => w.id));
+    const busy = new Set(this.workers.list().filter((w) => (w.status === 'working' || w.status === 'needs_input') && !w.paused).map((w) => w.id)); // never a paused one (workers/pause.ts)
     for (const s of m.seats) if (s.workerId && busy.has(s.workerId)) this.workers.write(s.workerId, '\x1b', BY);
     this.readPreview(m);
     this.keepNotes(m);

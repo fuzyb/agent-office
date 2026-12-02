@@ -111,6 +111,12 @@ export interface WorkerInfo {
   workingSince?: number;
   /** Sent out by a map's herald (the castle's Hand of the King), so every browser has it run to its seat from beside them. */
   via?: 'herald';
+  /**
+   * Paused by a person (Icathos, owner decision B): it takes no NEW turn until unpaused. Every
+   * prompt and every start with a prompt is refused with a reason; a turn already running is never
+   * interrupted, and nothing is typed, killed or sent home. Kept across restarts.
+   */
+  paused?: { by: string; at: number };
 }
 
 /** Where the branch of a worker whose worktree was deleted still is (see WorkerInfo.lost). */
