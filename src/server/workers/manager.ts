@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import type { AgentChoice, AgentEffort, AgentProvider, TerminalHit, WorkerInfo, WorkerKind, WorkerRepo, WorkerStatus } from '../../shared/protocol.js';
 import { AGENT_PROVIDERS, takesEffort, takesModel } from '../../shared/providers.js';
-import { Worktrees, workspaceOf, type WorktreeCleanup, type WorktreeState } from '../worktrees.js';
+import { Worktrees, workerCwd, type WorktreeCleanup, type WorktreeState } from '../worktrees.js';
 import { DESK_BY_ID, STATION_AGENT, deskBuilt } from '../../shared/layout.js';
 import { stationBrief } from '../stations.js';
 import type { PromptSource } from '../prompts.js';
@@ -32,6 +32,7 @@ import { SHELL_MARK, workerSlug } from '../../shared/worker-identity.js';
 import { WorkerIdentity } from './identity.js';
 import { COLORS, NAMES, newWorker, syncViewers } from './worker.js';
 import { WorkerTrees, lostMessage } from './worktree.js';
+import { IcathosReads } from './icathos-reads.js';
 
 const SCREEN_INTERVAL_MS = 250;
 /** How often a steady typist's "last typed" time is refreshed for everyone. */
@@ -67,6 +68,8 @@ export class WorkerManager {
   private prs: WorkerPrs;
   /** What its workers are called and what they're for (see WorkerIdentity.update). */
   readonly identity: WorkerIdentity;
+  /** What Icathos's read-only observer asks of a worker: its last reply and its handoff checklist (icathos-reads.ts). */
+  readonly icathos = new IcathosReads({ worker: (id) => this.workers.get(id), cwd: (info) => workerCwd(this.dir, info) });
   private usageTimer: NodeJS.Timeout;
   /** Runs the workers' terminals outside the office, so they outlive a restart of it (see ptys.ts). */
   private host: PtyHost;
@@ -116,7 +119,7 @@ export class WorkerManager {
       persist: () => this.persist(),
       setStatus: (w, status) => this.setStatus(w, status),
       resume: (id, prompt) => this.resume(id, prompt),
-      cwd: (info) => this.cwd(info),
+      cwd: (info) => workerCwd(this.dir, info),
       command: (info) => this.command(info),
       notePrompt: (w, prompt) => this.tasks.notePrompt(w, prompt),
       syncBranch: (w) => this.worktrees.syncBranch(w),
@@ -202,7 +205,7 @@ export class WorkerManager {
       workerId: w.info.id,
       pid: w.pty?.pid,
       agent: w.info.kind === 'agent',
-      cwd: this.cwd(w.info),
+      cwd: workerCwd(this.dir, w.info),
       root: this.dir,
     }));
   }
@@ -629,7 +632,7 @@ export class WorkerManager {
       if (keep && midTurn(w)) w.interrupted = true;
       try {
         w.pty?.kill();
-        if (w.pty && w.info.kind === 'agent') providerAdapter(w.info.provider)?.exited?.(this.handleOf(w), this.cwd(w.info)); // its exit won't be heard
+        if (w.pty && w.info.kind === 'agent') providerAdapter(w.info.provider)?.exited?.(this.handleOf(w), workerCwd(this.dir, w.info)); // its exit won't be heard
       } catch {
         // ignore
       }
@@ -667,7 +670,7 @@ export class WorkerManager {
     const isShell = info.kind === 'shell';
     const adapter = isShell ? undefined : providerAdapter(info.provider);
     const configured = !isShell && info.provider === this.defaultProvider;
-    const cwd = this.cwd(info);
+    const cwd = workerCwd(this.dir, info);
     const command = this.command(info);
     const commandPath = isShell ? undefined : configured ? this.agentPath : resolveCommand(command);
     const base = isShell ? (WIN && !process.env.SHELL ? [] : ['-l']) : configured ? [...this.agentArgs] : [];
@@ -703,6 +706,7 @@ export class WorkerManager {
       this.runAs.apply(w.owner, env, [this.dir, cwd]);
     }
     adapter?.usage?.locate?.(this.handleOf(w), cwd, env);
+    this.icathos.launched(info.id, env); // where its config folders are, for the Icathos reads (only those, never a token)
 
     if (adapter?.transport === 'acp') {
       // No PTY and no argv for prompts or resume: the office owns an ACP connection instead, and
@@ -766,7 +770,7 @@ export class WorkerManager {
     }
     const adapter = providerAdapter(info.provider);
     const locate = adapter?.usage?.locate;
-    if (locate) locate(this.handleOf(w), this.cwd(info), childEnv());
+    if (locate) locate(this.handleOf(w), workerCwd(this.dir, info), childEnv());
     this.follow(w, adopted.pty, term, undefined);
     // A turn that ended while the office was down says so with its Stop hook, which retries until
     // the office is back. Claude's progress report, where it gives one, says a turn is still going.
@@ -802,7 +806,7 @@ export class WorkerManager {
       if (w.viewers.size) this.events.data(info.id, data, [...w.viewers.keys()]);
     });
     proc.onExit(({ exitCode, error, lost }) => {
-      if (w.pty === proc || !w.pty) adapter?.exited?.(this.handleOf(w), this.cwd(info)); // not for a run it has since replaced
+      if (w.pty === proc || !w.pty) adapter?.exited?.(this.handleOf(w), workerCwd(this.dir, info)); // not for a run it has since replaced
       if (w.pty !== proc || this.workers.get(info.id) !== w) return;
       w.pty = undefined;
       if (error) {
@@ -865,12 +869,6 @@ export class WorkerManager {
   /** What a worker's terminal runs: the shell, the configured agent command, or another provider's CLI. */
   private command(info: WorkerInfo): string {
     return info.kind === 'shell' ? defaultShell() : providerCommand(info.provider ?? this.defaultProvider, this.agentCmd);
-  }
-
-  /** Where a worker works: its worktree, a workspace for a worker across repositories, or the project itself. */
-  private cwd(info: WorkerInfo): string {
-    const rel = workspaceOf(info);
-    return rel ? path.join(this.dir, rel) : this.dir;
   }
 
   /** Hooks fire in bursts (every tool call); one read a moment later covers the whole burst. */
