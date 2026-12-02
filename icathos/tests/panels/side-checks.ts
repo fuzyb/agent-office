@@ -143,11 +143,11 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     // Commands known to be unavailable are disabled, with their reason shown.
     check(c.talk.disabled === false, 'Talk is available');
     check(c.assign.disabled === true && c.assign.why === "Assign isn't available yet: the office has no assign command.", `Assign disabled with its reason (${c.assign.why})`);
-    // Pause and Resume: approved for Stage 3, disabled with one shared reason until the office's Pause lands.
-    const pauseWhy = "Pause and Resume wait for the office's Pause, which Backend is building.";
-    check(c.pause.disabled === true && c.pause.why === pauseWhy && c.pause.title === pauseWhy, `Pause disabled with its reason (${c.pause.why})`);
-    check(c.resume.disabled === true && c.resume.why === pauseWhy && c.resume.title === pauseWhy && c.resume.text === 'Resume', `Resume disabled with the same reason (${c.resume.why})`);
-    check(c.why === `Assign isn't available yet: the office has no assign command. ${pauseWhy}`, `the reasons are shown as text under the buttons, once each: ${c.why}`);
+    // Pause and Resume: in a browser they go to the office's command route (talk-checks.ts covers them),
+    // so they're available, with no reason shown.
+    check(c.pause.disabled === false && c.pause.why === null && c.pause.text === 'Pause', `Pause available in the browser (${JSON.stringify(c.pause)})`);
+    check(c.resume.disabled === false && c.resume.why === null && c.resume.text === 'Resume', `Resume available in the browser (${JSON.stringify(c.resume)})`);
+    check(c.why === "Assign isn't available yet: the office has no assign command.", `the reasons are shown as text under the buttons, once each: ${c.why}`);
     check(c.home.disabled === false && c.home.text === 'Send home', 'Send home is available (command channel present)');
     check(JSON.stringify(s.chat.targets) === JSON.stringify(['Chief', 'Builder 2 [on]', 'Icathos']), `chat targets: ${JSON.stringify(s.chat.targets)}`);
     // Live Talk: in a browser, Send and the box are available (talk-checks.ts covers the sends).
@@ -190,9 +190,8 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     await page.fill('.icp-input', '');
     await page.click('.icp-target[data-target="unit"]');
 
-    // 3. Disabled commands can't be clicked: forced clicks on Pause and Assign do nothing.
+    // 3. A disabled command can't be clicked: a forced click on Assign does nothing.
     //    Send home asks to confirm, then shows the refusal.
-    await page.click('.icp-unit [data-action="pause"]', { force: true });
     await page.click('.icp-unit [data-action="assign"]', { force: true });
     await page.click('.icp-unit [data-action="home"]');
     const confirm = await readSide(page);

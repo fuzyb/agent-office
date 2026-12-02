@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { outcomeText } from '../../panels/chatbar.js';
-import { COMMAND_PATH, inDesktopShell, readAnswer, sendTalk, TALK_NOT_IN_SHELL, type FetchLike } from '../../panels/talk-client.js';
+import { COMMAND_PATH, inDesktopShell, PAUSE_NOT_IN_SHELL, readAnswer, readControlAnswer, sendControl, sendTalk, TALK_NOT_IN_SHELL, type FetchLike } from '../../panels/talk-client.js';
+import { controlText } from '../../panels/unitcard.js';
 
 const names: Record<string, string> = { 'fx-builder': 'Builder 2', 'fx-designer': 'Designer', 'fx-reviewer': 'Reviewer H' };
 const nameOf = (id: string) => names[id] ?? id;
@@ -78,4 +79,53 @@ test("inside the desktop shell (its preload's window.icathos) Talk is unavailabl
   assert.equal(inDesktopShell({}), false);
   assert.equal(inDesktopShell(undefined), false);
   assert.equal(TALK_NOT_IN_SHELL, "Talk isn't available in the desktop app yet.");
+});
+
+// Pause and Resume (the v1 worker.pause / worker.resume, through the same route; the office's pause is
+// fuzyb/agent-office#47): the request is exactly the route's; only ok: true is done.
+test('Pause and Resume: the request is exactly the route\'s worker.pause / worker.resume', async () => {
+  const seen: { url: string; init: Parameters<FetchLike>[1] }[] = [];
+  const fake: FetchLike = async (url, init) => {
+    seen.push({ url, init });
+    return { status: 200, json: async () => ({ ok: true, delivered: [], refused: [] }) };
+  };
+  assert.deepEqual(await sendControl({ type: 'worker.pause', workerId: 'fx-builder' }, fake), { kind: 'done' });
+  assert.deepEqual(await sendControl({ type: 'worker.resume', workerId: 'fx-builder' }, fake), { kind: 'done' });
+  assert.equal(seen.length, 2);
+  for (const [i, type] of (['worker.pause', 'worker.resume'] as const).entries()) {
+    assert.equal(seen[i].url, '/api/icathos/command');
+    assert.deepEqual(seen[i].init, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', 'x-icathos': '1' },
+      body: JSON.stringify({ type, workerId: 'fx-builder' }),
+    });
+  }
+});
+
+test("Pause and Resume: the office's answers, read honestly", async () => {
+  assert.deepEqual(readControlAnswer(200, { ok: true, delivered: [], refused: [] }), { kind: 'done' });
+  // The office's refusals (fuzyb/agent-office#49's route over #47's pause), in its own words.
+  assert.deepEqual(readControlAnswer(200, { ok: false, code: 'invalid-transition', message: 'Builder 2 is already paused' }), { kind: 'error', code: 'invalid-transition', message: 'Builder 2 is already paused' });
+  assert.deepEqual(readControlAnswer(200, { ok: false, code: 'invalid-transition', message: 'Builder 2 is not paused' }), { kind: 'error', code: 'invalid-transition', message: 'Builder 2 is not paused' });
+  assert.deepEqual(readControlAnswer(200, { ok: false, code: 'unknown-worker', message: 'No worker fx-gone.' }), { kind: 'error', code: 'unknown-worker', message: 'No worker fx-gone.' });
+  assert.deepEqual(readControlAnswer(429, { error: 'Too many commands; wait a minute' }), { kind: 'error', code: 'rate-limited', message: 'Too many commands in the last minute; wait a minute and try again.' });
+  assert.deepEqual(readControlAnswer(403, { error: 'Forbidden' }), { kind: 'error', code: 'http-403', message: 'The office refused the request (HTTP 403: Forbidden).' });
+  // An answer that can't be read is never taken as done.
+  for (const body of [null, 'yes', { ok: 'true' }, {}]) assert.equal(readControlAnswer(200, body).kind, 'error', JSON.stringify(body));
+  const down: FetchLike = async () => {
+    throw new Error('Failed to fetch');
+  };
+  assert.deepEqual(await sendControl({ type: 'worker.pause', workerId: 'fx-builder' }, down), { kind: 'error', code: 'network', message: "Couldn't reach the office (Failed to fetch)." });
+  // Talk's own wording is unchanged by the shared reader.
+  assert.equal((readAnswer(429, null) as { message: string }).message, 'Too many messages in the last minute; wait a minute and try again.');
+  assert.equal((readAnswer(200, null) as { message: string }).message, "The office's answer couldn't be read, so this can't say whether it was sent.");
+});
+
+test('Pause and Resume in words, and inside the desktop shell', () => {
+  assert.equal(controlText('worker.pause', 'Builder 2', { kind: 'done' }), "Paused Builder 2: it takes no new turn until you resume it. A turn already running isn't interrupted.");
+  assert.equal(controlText('worker.resume', 'Builder 2', { kind: 'done' }), 'Resumed Builder 2. Nothing is sent; it takes its next turn when someone talks to it.');
+  assert.equal(controlText('worker.pause', 'Builder 2', { kind: 'error', code: 'invalid-transition', message: 'Builder 2 is already paused' }), 'Not paused: Builder 2 is already paused');
+  assert.equal(controlText('worker.resume', 'Builder 2', { kind: 'error', code: 'invalid-transition', message: 'Builder 2 is not paused' }), 'Not resumed: Builder 2 is not paused');
+  assert.equal(PAUSE_NOT_IN_SHELL, "Pause and Resume aren't available in the desktop app yet.");
 });

@@ -5,8 +5,10 @@
 // only, with the route's own answer shapes (runIcathosCommand in src/server/http/routes/icathos.ts):
 // delivered; refused as busy, with a prompt open, or paused; rate-limited (429); a district partly
 // delivered. Every request the page makes to it is captured and checked: POST, same origin, JSON,
-// `x-icathos: 1`, exactly the talk.send fields. Inside the desktop shell (a page whose preload
-// exposes `window.icathos`), Send stays disabled with its reason and nothing is requested.
+// `x-icathos: 1`, exactly the talk.send fields. The unit card's Pause and Resume go the same way
+// (the v1 worker.pause / worker.resume; the office's pause is fuzyb/agent-office#47). Inside the
+// desktop shell (a page whose preload exposes `window.icathos`), Send, Pause and Resume stay disabled
+// with their reasons and nothing is requested.
 import type { Browser, Page, Request } from 'playwright-core';
 import type { Recorder } from './record.js';
 
@@ -133,17 +135,74 @@ export async function talkChecks(browser: Browser, open: Open, shoot: Shoot, rec
     await open(page);
     const seen = await answer(page, [{ status: 200, body: { ok: true, delivered: ['fx-builder'], refused: [] } }]);
     const s = (await page.evaluate("(() => { const b = document.querySelector('.icp-send'); return { send: b.disabled, input: document.querySelector('.icp-input').disabled, title: b.title, why: document.querySelector('.icp-chat .icp-why').innerText.trim() }; })()")) as { send: boolean; input: boolean; title: string; why: string };
+    const p = (await page.evaluate("(() => { const q = (a) => document.querySelector('.icp-unit [data-action=\"' + a + '\"]'); return { pause: q('pause').disabled, resume: q('resume').disabled, title: q('pause').title, why: document.querySelector('.icp-unit .icp-why').innerText.trim() }; })()")) as { pause: boolean; resume: boolean; title: string; why: string };
     await page.click('.icp-send', { force: true });
     await page.press('.icp-input', 'Enter', { timeout: 1000 }).catch(() => undefined);
+    await page.click('.icp-unit [data-action="pause"]', { force: true });
+    await page.click('.icp-unit [data-action="resume"]', { force: true });
     await page.waitForTimeout(300);
     check(s.send && s.input && s.title === "Talk isn't available in the desktop app yet." && s.why.includes("Talk isn't available in the desktop app yet."), `in the desktop app: Send disabled with its reason (${JSON.stringify(s)})`);
-    check(seen.length === 0, `in the desktop app nothing is requested (${seen.length})`);
+    check(p.pause && p.resume && p.title === "Pause and Resume aren't available in the desktop app yet." && p.why.includes("Pause and Resume aren't available in the desktop app yet."), `in the desktop app: Pause and Resume disabled with their reason (${JSON.stringify(p)})`);
+    const cmdStatus = (await page.evaluate("document.querySelector('.icp-cmd-status').textContent")) as string;
+    check(seen.length === 0 && cmdStatus === '', `in the desktop app nothing is requested (${seen.length}, ${JSON.stringify(cmdStatus)})`);
     await shoot(page, 'talk-desktop-app-1366x768');
     await page.close();
   }
 
+  // 5b. Pause and Resume in a browser: the request is exactly the route's; "Pausing…" while the office
+  //     answers (another press sends nothing more); done, refused (already paused, not paused) and the
+  //     rate limit, each said in the card's status line.
+  {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    await open(page);
+    const origin = new URL(page.url()).origin;
+    const seen = await answer(page, [
+      { status: 200, body: { ok: true, delivered: [], refused: [] }, delayMs: 700 },
+      { status: 200, body: { ok: true, delivered: [], refused: [] } },
+      { status: 200, body: { ok: false, code: 'invalid-transition', message: 'Builder 2 is not paused' } },
+      { status: 200, body: { ok: false, code: 'invalid-transition', message: 'Builder 2 is already paused' } },
+      { status: 429, body: { error: 'Too many commands; wait a minute' } },
+    ]);
+    const cmd = () => page.evaluate("document.querySelector('.icp-cmd-status').textContent") as Promise<string>;
+    const settle = () => page.waitForFunction(() => !document.querySelector('.icp-unit [aria-busy]') && !/…$/.test(document.querySelector('.icp-cmd-status')!.textContent ?? ''));
+    await page.click('.icp-unit [data-action="pause"]');
+    await page.waitForFunction(() => document.querySelector('.icp-cmd-status')!.textContent === 'Pausing Builder 2…');
+    await page.click('.icp-unit [data-action="pause"]');
+    await page.click('.icp-unit [data-action="resume"]');
+    await shoot(page, 'pause-pausing-1366x768');
+    await settle();
+    const paused = await cmd();
+    const r = seen[0];
+    const headers = r ? await r.allHeaders() : {};
+    check(seen.length === 1, `one request for one Pause, even with more presses while it's out (${seen.length})`);
+    check(r?.method() === 'POST' && new URL(r.url()).origin === origin && new URL(r.url()).pathname === '/api/icathos/command' && headers['content-type'] === 'application/json' && headers['x-icathos'] === '1', `Pause: POST, this origin, JSON, x-icathos: 1 (${r?.url()})`);
+    check(r?.postData() === JSON.stringify({ type: 'worker.pause', workerId: 'fx-builder' }), `Pause: exactly worker.pause (${r?.postData()})`);
+    check(paused === "Paused Builder 2: it takes no new turn until you resume it. A turn already running isn't interrupted.", `Pause done, said so (${paused})`);
+    await shoot(page, 'pause-done-1366x768');
+    await page.click('.icp-unit [data-action="resume"]');
+    await settle();
+    const resumed = await cmd();
+    check(seen[1]?.postData() === JSON.stringify({ type: 'worker.resume', workerId: 'fx-builder' }), `Resume: exactly worker.resume (${seen[1]?.postData()})`);
+    check(resumed === 'Resumed Builder 2. Nothing is sent; it takes its next turn when someone talks to it.', `Resume done, said so (${resumed})`);
+    await page.click('.icp-unit [data-action="resume"]');
+    await settle();
+    const notPaused = await cmd();
+    check(notPaused === 'Not resumed: Builder 2 is not paused', `Resume refused, in the office's words (${notPaused})`);
+    await page.click('.icp-unit [data-action="pause"]');
+    await settle();
+    const already = await cmd();
+    check(already === 'Not paused: Builder 2 is already paused', `Pause refused, in the office's words (${already})`);
+    await shoot(page, 'pause-refused-1366x768');
+    await page.click('.icp-unit [data-action="pause"]');
+    await settle();
+    const limited = await cmd();
+    check(limited === 'Not paused: Too many commands in the last minute; wait a minute and try again.', `Pause rate-limited, said so (${limited})`);
+    await page.close();
+  }
+
   // 6. A short recording (page frames only, through the guard): a message to Builder 2 is refused as
-  //    mid-turn and stays in the box; sent again once the office takes it; then the district.
+  //    mid-turn and stays in the box; sent again once the office takes it; then the district; then
+  //    Builder 2 is paused and resumed from its card.
   {
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
     await open(page);
@@ -151,6 +210,8 @@ export async function talkChecks(browser: Browser, open: Open, shoot: Shoot, rec
       { status: 200, body: { ok: true, delivered: [], refused: [refusals[0][1]] }, delayMs: 500 },
       { status: 200, body: { ok: true, delivered: ['fx-builder'], refused: [] }, delayMs: 500 },
       { status: 200, body: { ok: true, delivered: ['fx-builder', 'fx-designer'], refused: [{ workerId: 'fx-reviewer', code: 'busy', message: 'Reviewer H is mid-turn; the message was not sent.' }] }, delayMs: 500 },
+      { status: 200, body: { ok: true, delivered: [], refused: [] }, delayMs: 500 },
+      { status: 200, body: { ok: true, delivered: [], refused: [] }, delayMs: 500 },
     ]);
     const rec = record(page);
     await rec.hold(800);
@@ -169,7 +230,13 @@ export async function talkChecks(browser: Browser, open: Open, shoot: Shoot, rec
     await page.keyboard.press('Enter');
     await rec.hold(2400);
     const end = (await page.evaluate("document.querySelector('.icp-chat-status').textContent")) as string;
-    check(end.startsWith('Sent to 2 units (Builder 2, Designer).'), `the recording ends on the district send (${end})`);
+    check(end.startsWith('Sent to 2 units (Builder 2, Designer).'), `the recording shows the district send (${end})`);
+    await page.click('.icp-unit [data-action="pause"]');
+    await rec.hold(1800);
+    await page.click('.icp-unit [data-action="resume"]');
+    await rec.hold(1800);
+    const last = (await page.evaluate("document.querySelector('.icp-cmd-status').textContent")) as string;
+    check(last.startsWith('Resumed Builder 2.'), `the recording ends on Resume (${last})`);
     results.talkRecordingFrames = await rec.save(browser, out('talk-recording.webm'));
     await page.close();
   }

@@ -612,6 +612,7 @@
 }
 
 /* While the office is answering: Send reads as busy (one send at a time), the status line is cyan. */
+.icp-btn[aria-busy='true'],
 .icp-send[aria-busy='true'] {
   opacity: 0.55;
   cursor: progress;

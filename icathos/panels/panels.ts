@@ -18,7 +18,7 @@
 // chat thread and the team channel). Without it, those say "not in the feed yet".
 import { mountBoard } from '../board/index.js';
 import { createChatBar, type TalkChannel } from './chatbar.js';
-import { inDesktopShell, sendTalk, TALK_NOT_IN_SHELL, type FetchLike } from './talk-client.js';
+import { inDesktopShell, NO_OFFICE, PAUSE_NOT_IN_SHELL, sendControl, sendTalk, TALK_NOT_IN_SHELL, type ControlChannel, type FetchLike } from './talk-client.js';
 import type { SyncStatus } from '../api/client.js';
 import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
 import type { WorkerId } from '../api/model.js';
@@ -70,15 +70,32 @@ export interface PanelsOptions {
    * that route yet, unavailable with that reason. The preview and the tests pass their own.
    */
   talk?: TalkChannel;
+  /**
+   * Where the unit card's Pause and Resume go. By default, like `talk`: in a browser, the office's
+   * command route; inside the desktop shell, unavailable with that reason.
+   */
+  control?: ControlChannel;
+}
+
+/** This page's way to the office's command route, or why there is none (the desktop shell, no fetch). */
+function officeFetch(inShell: string): FetchLike | { unavailable: string } {
+  const g = globalThis as unknown as { fetch?: FetchLike; window?: unknown };
+  if (inDesktopShell(g.window)) return { unavailable: inShell };
+  const f = g.fetch;
+  if (typeof f !== 'function') return { unavailable: NO_OFFICE };
+  return (url, init) => f.call(globalThis, url, init);
 }
 
 /** The default talk channel for this page (see `PanelsOptions.talk`). */
 export function defaultTalk(): TalkChannel {
-  const g = globalThis as unknown as { fetch?: FetchLike; window?: unknown };
-  if (inDesktopShell(g.window)) return { unavailable: TALK_NOT_IN_SHELL };
-  const f = g.fetch;
-  if (typeof f !== 'function') return { unavailable: "This page can't reach the office." };
-  return { send: (c) => sendTalk(c, (url, init) => f.call(globalThis, url, init)) };
+  const f = officeFetch(TALK_NOT_IN_SHELL);
+  return typeof f === 'function' ? { send: (c) => sendTalk(c, f) } : f;
+}
+
+/** The default Pause and Resume channel for this page (see `PanelsOptions.control`). */
+export function defaultControl(): ControlChannel {
+  const f = officeFetch(PAUSE_NOT_IN_SHELL);
+  return typeof f === 'function' ? { send: (c) => sendControl(c, f) } : f;
 }
 
 export interface Panels {
@@ -133,7 +150,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
   const left = createLeftColumn();
   const chat = createChatBar(opts.talk ?? defaultTalk());
   const viewer = createMediaViewer();
-  const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit'), onMedia: (items, i, opener) => viewer.open(items, i, opener) });
+  const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit'), onMedia: (items, i, opener) => viewer.open(items, i, opener), control: opts.control ?? defaultControl() });
 
   const origin = h('div', { class: 'icp-origin', role: 'note', hidden: true });
   const root = h('div', { class: 'icp-overlay', 'data-icathos-panels': '' }, topbar.el, origin, left.el, card.el, chat.el, viewer.el);
