@@ -38,6 +38,8 @@ const READ_SIDE = `(() => {
       usageLabel: t('.icp-usage-label'),
       usage: t('.icp-unit-usage'),
       blocker: q('.icp-blocker').hidden ? null : t('.icp-blocker'),
+      stateNote: q('.icp-state-note').hidden ? null : t('.icp-state-note'),
+      ring: getComputedStyle(q('.icp-pill')).color,
       why: t('.icp-unit .icp-why'),
       monospace,
       talk: btn('talk'), assign: btn('assign'), pause: btn('pause'), resume: btn('resume'), home: btn('home'),
@@ -82,7 +84,7 @@ export interface SideRead {
   districtNotes: string[];
   card: {
     state: string | null; name: string; sub: string; pill: string; pillTitle: string; task: string; steps: string; meter: string | null;
-    lastLabel: string; last: string; usageLabel: string; usage: string; blocker: string | null; why: string; monospace: boolean; status: string | null;
+    lastLabel: string; last: string; usageLabel: string; usage: string; blocker: string | null; stateNote: string | null; ring: string; why: string; monospace: boolean; status: string | null;
     talk: Btn; assign: Btn; pause: Btn; resume: Btn; home: Btn;
   };
   chat: { targets: string[]; placeholder: string; value: string; input: boolean; send: boolean; why: string; threadHead: string; thread: string };
@@ -165,7 +167,8 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     // The mockup's Task board tab opens the board (checked in step 8); the board starts closed.
     const tab = (await page.evaluate("(() => { const b = document.querySelector('.icp-board-tab'); return { text: b.textContent, disabled: b.disabled, expanded: b.getAttribute('aria-expanded'), board: document.querySelector('[data-icathos-board]').hidden }; })()")) as { text: string; disabled: boolean; expanded: string; board: boolean };
     check(tab.text === 'Task board' && !tab.disabled && tab.expanded === 'false' && tab.board, `Task board tab available, board closed (${JSON.stringify(tab)})`);
-    check(!/paus/i.test(s.overlayText.replace(/Pause comes later|\bPause\b/g, '')), 'no "paused" state anywhere on the panels');
+    // No unit the feed reports paused is selected, so nothing says paused (only the Pause button).
+    check(!/paus/i.test(s.overlayText.replace(/\bPause\b/g, '')) && c.stateNote === null, 'no "paused" state on the panels while no paused unit is shown');
     check(/FIXTURE: sample data, not live workers/.test(s.overlayText), 'the fixture label is on screen');
 
     // Nothing overlaps at the small size.
@@ -220,7 +223,8 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     await page.close();
   }
 
-  // 5. Other units: needs you with its blocker; a Codex unit's usage; a paused unit is "State unavailable".
+  // 5. Other units: needs you with its blocker; a Codex unit's usage; a unit the feed reports paused reads
+  //    "Paused" (Stage 3), with its look, its note and its last message; an idle one is still "State unavailable".
   {
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
     await open(page, 'select=fx-codex-chief');
@@ -230,13 +234,22 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     await shoot(page, 'panels-main-1366x768-needs-you');
     await page.evaluate("window.__icathosPanels.select('fx-paused')");
     const p = await readSide(page);
-    check(p.card.pill === 'State unavailable' && p.card.state === 'unavailable', `paused unit reads "State unavailable" (${p.card.pill})`);
-    check(!/paus/i.test(p.overlayText.replace(/Pause comes later|\bPause\b/g, '')), `"paused" hidden on a paused unit's card: ${p.card.last}`);
+    check(p.card.pill === 'Paused' && p.card.state === 'paused', `a unit the feed reports paused reads "Paused" (${p.card.pill}, ${p.card.state})`);
+    check(p.card.ring === 'rgb(185, 167, 255)', `the paused look: its own ring colour (${p.card.ring})`);
+    check(p.card.stateNote === 'Paused by the owner: it takes no new turn until it is resumed.', `the paused note (${p.card.stateNote})`);
+    check(p.card.last === 'Paused, work saved', `its last message is shown (${p.card.last})`);
+    check(/^Paused, reported by /.test(p.card.pillTitle), `the pill says who reported it (${p.card.pillTitle})`);
     check(p.card.task === 'No task linked' && p.card.steps === 'No progress reported', 'no task and no progress said plainly');
-    // Review of #26, finding 3: its message is hidden, and the card says so instead of "No message reported yet."
-    check(p.card.last === "Message hidden: its state isn't shown in Stage 2", `hidden message said as hidden (${p.card.last})`);
     const width = await page.evaluate(() => (document.querySelector('.icp-unit-bar .icp-bar-fill') as HTMLElement).getBoundingClientRect().width);
     check(width === 0, `switching units jumps the bar to the new unit's progress, no slide from the last one (${width}px)`);
+    await shoot(page, 'panels-main-1366x768-paused');
+    // Stage 2 still holds for the other states: the same unit reported idle is "State unavailable", its words hidden.
+    await page.evaluate("window.__icathosPanels.setWorkerState('fx-paused', 'idle')");
+    const idle = await readSide(page);
+    check(idle.card.pill === 'State unavailable' && idle.card.state === 'unavailable' && idle.card.stateNote === null, `an idle unit reads "State unavailable" (${idle.card.pill})`);
+    // Review of #26, finding 3: its message is hidden, and the card says so instead of "No message reported yet."
+    check(idle.card.last === "Message hidden: its state isn't shown in Stage 2", `hidden message said as hidden (${idle.card.last})`);
+    check(!/paus/i.test(idle.overlayText.replace(/\bPause\b/g, '')), 'nothing says paused once the feed no longer does');
     await shoot(page, 'panels-main-1366x768-state-unavailable');
     await page.close();
   }
