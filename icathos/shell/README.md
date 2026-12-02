@@ -9,6 +9,7 @@ from `icathos/scene`) and guards it. Every decision is in a pure, tested module:
 | `protocol.ts` | Which file an `icathos://app/...` URL serves. Never anything outside the bundle, and only known types. |
 | `ipc.ts` | The one IPC channel (`icathos:command`): four unit commands, validated, from the app's own page only. |
 | `backend.ts` | How the backend is started: on the host's Node, never on Electron's executable. |
+| `office.ts` | Live data: which office (loopback only), which two read-only routes reach it, what the app gets back, and the sign-in window's rules. |
 | `main.ts` | Wires them to Electron. |
 | `preload.cts` | Exposes `window.icathos.command()` and nothing else. |
 
@@ -36,6 +37,28 @@ from `icathos/scene`) and guards it. Every decision is in a pure, tested module:
   - `ELECTRON_*` variables are stripped from its environment.
 
   The shell loads no host-native module (`node-pty` and the like), so it needs no rebuild tools. It starts no backend until `ICATHOS_BACKEND_ENTRY` names one.
+
+## Live data and the office sign-in (owner 7329984854, option (a))
+
+With `ICATHOS_OFFICE_URL` set, the app reads that Agent Office's read-only observer on its own origin, the same way it does in a browser behind the renderer's dev proxy.
+
+**Which office:** only a loopback one, `http(s)://127.0.0.1` or `http(s)://localhost`, with an optional port and nothing else. Any other value is refused, and the app shows its labelled fixture.
+
+**What passes through:** exactly `GET /api/observer` (with at most `resume`) and `GET /api/whoami`, from `icathos://app` only. No other route, method or parameter.
+- The app's request passes on only its `Accept` header.
+- The office's answer reaches the app as it streams (the scheme is registered with `stream: true`), with only `content-type`, `cache-control: no-store` and `nosniff`. Never `Set-Cookie`.
+
+**The sign-in window:** when the shell isn't signed in to that office, it opens a window on the office's own `/login` page.
+- It's sandboxed and isolated, with no preload, so the office page can reach nothing of the shell.
+- It may navigate only to that page.
+- It closes as soon as `/api/whoami` answers 200, and then the app reloads and reads live data.
+
+**The session cookie** stays in the main process's Electron session store.
+- The office sets it, and it's HttpOnly, in the sign-in window.
+- The main process sends it with its own requests to the office.
+- It's never handed to the app page, never put in the IPC, never logged, and never written anywhere else.
+
+`tests/shell/office.test.ts` holds each rule.
 
 ## Install (owner-run) and use
 
