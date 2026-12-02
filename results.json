@@ -1,0 +1,339 @@
+{
+  "failures": [],
+  "guardSelfTest": {
+    "blank-page": "refused",
+    "other-origin-with-marker": "refused",
+    "preview-without-the-app": "refused",
+    "not-a-headless-browser": "refused"
+  },
+  "sites-1920x1080": {
+    "h1": "Sites · 1 site",
+    "read": "Read Dec 1, 12:29 PM",
+    "items": [
+      "Galexii fuzyb/ao-hq-001-lead-capture · main All checks up 3 commits waiting · 1 migration [on]"
+    ],
+    "chips": [
+      "health: All checks up",
+      "waiting: 3 commits waiting · 1 migration"
+    ],
+    "live": [
+      "API commit 9e8d7c6 Worker ao-hq-001-api · version unknown",
+      "Web app commit 9e8d7c6 Worker galexii-web · version unknown",
+      "Database migrations through 0044",
+      "Last recorded 2026-11-30T21:04:12 from the deploy state file"
+    ],
+    "main": "main is at f1c2a3b on this PC, last fetched Dec 1, 12:16 PM. Commits pushed since then don't show.",
+    "waiting": [
+      "API 1 commit f1c2a3b Sample: creator payouts list pages by month",
+      "Web app 3 commits f1c2a3b Sample: creator payouts list pages by month a7b8c9d Sample: glass cards on the studio home (option B) 4d5e6f7 Sample: fix the sign-in button focus ring"
+    ],
+    "flags": [
+      "Migrations 1 migration waiting 0045_sample_payout_months. Applying one changes the production database, and no button rolls it back.",
+      "Packages no change"
+    ],
+    "health": [
+      "API Up · 182 ms ao-hq-001-api.ao-hq-api.workers.dev/health",
+      "Database Up · 240 ms ao-hq-001-api.ao-hq-api.workers.dev/v1/health/db",
+      "app.galexii.com Up · 95 ms app.galexii.com",
+      "Web app on workers.dev Up · 110 ms galexii-web.ao-hq-api.workers.dev"
+    ],
+    "steps": 16,
+    "deploy": {
+      "disabled": true,
+      "title": "This panel only reads. Deploys come with the deploy runner (S4-D2), after Sky's OK; nothing here deploys, rolls back or runs wrangler."
+    },
+    "web": {
+      "disabled": true,
+      "title": "This panel only reads. Deploys come with the deploy runner (S4-D2), after Sky's OK; nothing here deploys, rolls back or runs wrangler."
+    },
+    "rollback": false,
+    "why": "This panel only reads. Deploys come with the deploy runner (S4-D2), after Sky's OK; nothing here deploys, rolls back or runs wrangler.",
+    "empty": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample site readings, not read from this PC or the live sites Read-only: the deploy state file and read-only git on this PC, and public GETs to the live addresses. No deploy, no wrangler, no secrets.",
+    "errors": []
+  },
+  "sites-1366x768": {
+    "h1": "Sites · 1 site",
+    "read": "Read Dec 1, 12:29 PM",
+    "items": [
+      "Galexii fuzyb/ao-hq-001-lead-capture · main All checks up 3 commits waiting · 1 migration [on]"
+    ],
+    "chips": [
+      "health: All checks up",
+      "waiting: 3 commits waiting · 1 migration"
+    ],
+    "live": [
+      "API commit 9e8d7c6 Worker ao-hq-001-api · version unknown",
+      "Web app commit 9e8d7c6 Worker galexii-web · version unknown",
+      "Database migrations through 0044",
+      "Last recorded 2026-11-30T21:04:12 from the deploy state file"
+    ],
+    "main": "main is at f1c2a3b on this PC, last fetched Dec 1, 12:16 PM. Commits pushed since then don't show.",
+    "waiting": [
+      "API 1 commit f1c2a3b Sample: creator payouts list pages by month",
+      "Web app 3 commits f1c2a3b Sample: creator payouts list pages by month a7b8c9d Sample: glass cards on the studio home (option B) 4d5e6f7 Sample: fix the sign-in button focus ring"
+    ],
+    "flags": [
+      "Migrations 1 migration waiting 0045_sample_payout_months. Applying one changes the production database, and no button rolls it back.",
+      "Packages no change"
+    ],
+    "health": [
+      "API Up · 182 ms ao-hq-001-api.ao-hq-api.workers.dev/health",
+      "Database Up · 240 ms ao-hq-001-api.ao-hq-api.workers.dev/v1/health/db",
+      "app.galexii.com Up · 95 ms app.galexii.com",
+      "Web app on workers.dev Up · 110 ms galexii-web.ao-hq-api.workers.dev"
+    ],
+    "steps": 16,
+    "deploy": {
+      "disabled": true,
+      "title": "This panel only reads. Deploys come with the deploy runner (S4-D2), after Sky's OK; nothing here deploys, rolls back or runs wrangler."
+    },
+    "web": {
+      "disabled": true,
+      "title": "This panel only reads. Deploys come with the deploy runner (S4-D2), after Sky's OK; nothing here deploys, rolls back or runs wrangler."
+    },
+    "rollback": false,
+    "why": "This panel only reads. Deploys come with the deploy runner (S4-D2), after Sky's OK; nothing here deploys, rolls back or runs wrangler.",
+    "empty": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample site readings, not read from this PC or the live sites Read-only: the deploy state file and read-only git on this PC, and public GETs to the live addresses. No deploy, no wrangler, no secrets.",
+    "errors": []
+  },
+  "sites-1440x900": {
+    "h1": "Sites · 1 site",
+    "read": "Read Dec 1, 12:29 PM",
+    "items": [
+      "Galexii fuzyb/ao-hq-001-lead-capture · main All checks up 3 commits waiting · 1 migration [on]"
+    ],
+    "chips": [
+      "health: All checks up",
+      "waiting: 3 commits waiting · 1 migration"
+    ],
+    "live": [
+      "API commit 9e8d7c6 Worker ao-hq-001-api · version unknown",
+      "Web app commit 9e8d7c6 Worker galexii-web · version unknown",
+      "Database migrations through 0044",
+      "Last recorded 2026-11-30T21:04:12 from the deploy state file"
+    ],
+    "main": "main is at f1c2a3b on this PC, last fetched Dec 1, 12:16 PM. Commits pushed since then don't show.",
+    "waiting": [
+      "API 1 commit f1c2a3b Sample: creator payouts list pages by month",
+      "Web app 3 commits f1c2a3b Sample: creator payouts list pages by month a7b8c9d Sample: glass cards on the studio home (option B) 4d5e6f7 Sample: fix the sign-in button focus ring"
+    ],
+    "flags": [
+      "Migrations 1 migration waiting 0045_sample_payout_months. Applying one changes the production database, and no button rolls it back.",
+      "Packages no change"
+    ],
+    "health": [
+      "API Up · 182 ms ao-hq-001-api.ao-hq-api.workers.dev/health",
+      "Database Up · 240 ms ao-hq-001-api.ao-hq-api.workers.dev/v1/health/db",
+      "app.galexii.com Up · 95 ms app.galexii.com",
+      "Web app on workers.dev Up · 110 ms galexii-web.ao-hq-api.workers.dev"
+    ],
+    "steps": 16,
+    "deploy": {
+      "disabled": true,
+      "title": "This panel only reads. Deploys come with the deploy runner (S4-D2), after Sky's OK; nothing here deploys, rolls back or runs wrangler."
+    },
+    "web": {
+      "disabled": true,
+      "title": "This panel only reads. Deploys come with the deploy runner (S4-D2), after Sky's OK; nothing here deploys, rolls back or runs wrangler."
+    },
+    "rollback": false,
+    "why": "This panel only reads. Deploys come with the deploy runner (S4-D2), after Sky's OK; nothing here deploys, rolls back or runs wrangler.",
+    "empty": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample site readings, not read from this PC or the live sites Read-only: the deploy state file and read-only git on this PC, and public GETs to the live addresses. No deploy, no wrangler, no secrets.",
+    "errors": []
+  },
+  "sites-1440x900-steps": {
+    "h1": "Sites · 1 site",
+    "read": "Read Dec 1, 12:29 PM",
+    "items": [
+      "Galexii fuzyb/ao-hq-001-lead-capture · main All checks up 3 commits waiting · 1 migration [on]"
+    ],
+    "chips": [
+      "health: All checks up",
+      "waiting: 3 commits waiting · 1 migration"
+    ],
+    "live": [
+      "API commit 9e8d7c6 Worker ao-hq-001-api · version unknown",
+      "Web app commit 9e8d7c6 Worker galexii-web · version unknown",
+      "Database migrations through 0044",
+      "Last recorded 2026-11-30T21:04:12 from the deploy state file"
+    ],
+    "main": "main is at f1c2a3b on this PC, last fetched Dec 1, 12:16 PM. Commits pushed since then don't show.",
+    "waiting": [
+      "API 1 commit f1c2a3b Sample: creator payouts list pages by month",
+      "Web app 3 commits f1c2a3b Sample: creator payouts list pages by month a7b8c9d Sample: glass cards on the studio home (option B) 4d5e6f7 Sample: fix the sign-in button focus ring"
+    ],
+    "flags": [
+      "Migrations 1 migration waiting 0045_sample_payout_months. Applying one changes the production database, and no button rolls it back.",
+      "Packages no change"
+    ],
+    "health": [
+      "API Up · 182 ms ao-hq-001-api.ao-hq-api.workers.dev/health",
+      "Database Up · 240 ms ao-hq-001-api.ao-hq-api.workers.dev/v1/health/db",
+      "app.galexii.com Up · 95 ms app.galexii.com",
+      "Web app on workers.dev Up · 110 ms galexii-web.ao-hq-api.workers.dev"
+    ],
+    "steps": 16,
+    "deploy": {
+      "disabled": true,
+      "title": "This panel only reads. Deploys come with the deploy runner (S4-D2), after Sky's OK; nothing here deploys, rolls back or runs wrangler."
+    },
+    "web": {
+      "disabled": true,
+      "title": "This panel only reads. Deploys come with the deploy runner (S4-D2), after Sky's OK; nothing here deploys, rolls back or runs wrangler."
+    },
+    "rollback": false,
+    "why": "This panel only reads. Deploys come with the deploy runner (S4-D2), after Sky's OK; nothing here deploys, rolls back or runs wrangler.",
+    "empty": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample site readings, not read from this PC or the live sites Read-only: the deploy state file and read-only git on this PC, and public GETs to the live addresses. No deploy, no wrangler, no secrets.",
+    "errors": []
+  },
+  "sites-1366x768-down": {
+    "h1": "Sites · 1 site",
+    "read": "Read Dec 1, 12:29 PM",
+    "items": [
+      "Galexii fuzyb/ao-hq-001-lead-capture · main 1 check down Up to date [on]"
+    ],
+    "chips": [
+      "health: 1 check down",
+      "waiting: Up to date"
+    ],
+    "live": [
+      "API commit f1c2a3b Worker ao-hq-001-api · version unknown",
+      "Web app commit f1c2a3b Worker galexii-web · version unknown",
+      "Database migrations through 0045",
+      "Last recorded 2026-11-30T21:04:12 from the deploy state file"
+    ],
+    "main": "main is at f1c2a3b on this PC, last fetched Dec 1, 12:16 PM. Commits pushed since then don't show.",
+    "waiting": [
+      "API Nothing waiting",
+      "Web app Nothing waiting"
+    ],
+    "flags": [
+      "Migrations none waiting",
+      "Packages no change"
+    ],
+    "health": [
+      "API Up · 175 ms ao-hq-001-api.ao-hq-api.workers.dev/health",
+      "Database Down · The database answered \"down\". ao-hq-001-api.ao-hq-api.workers.dev/v1/health/db",
+      "app.galexii.com Up · 88 ms app.galexii.com",
+      "Web app on workers.dev Unknown · No answer in 10 s. galexii-web.ao-hq-api.workers.dev"
+    ],
+    "steps": 16,
+    "deploy": {
+      "disabled": true,
+      "title": "This panel only reads. Deploys come with the deploy runner (S4-D2), after Sky's OK; nothing here deploys, rolls back or runs wrangler."
+    },
+    "web": {
+      "disabled": true,
+      "title": "This panel only reads. Deploys come with the deploy runner (S4-D2), after Sky's OK; nothing here deploys, rolls back or runs wrangler."
+    },
+    "rollback": false,
+    "why": "This panel only reads. Deploys come with the deploy runner (S4-D2), after Sky's OK; nothing here deploys, rolls back or runs wrangler.",
+    "empty": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample site readings, not read from this PC or the live sites Read-only: the deploy state file and read-only git on this PC, and public GETs to the live addresses. No deploy, no wrangler, no secrets.",
+    "errors": []
+  },
+  "sites-1366x768-unread": {
+    "h1": "Sites · 1 site",
+    "read": "Read Dec 1, 12:29 PM",
+    "items": [
+      "Galexii fuzyb/ao-hq-001-lead-capture · main Health unknown Waiting: unknown [on]"
+    ],
+    "chips": [
+      "health: Health unknown",
+      "waiting: Waiting: unknown"
+    ],
+    "live": [
+      "API unknown The site folder is not set on this PC.",
+      "Web app unknown The site folder is not set on this PC.",
+      "Database unknown The site folder is not set on this PC.",
+      "Last recorded unknown The site folder is not set on this PC."
+    ],
+    "main": "main is unknown: The site folder is not set on this PC.",
+    "waiting": [
+      "API Unknown The site folder is not set on this PC.",
+      "Web app Unknown The site folder is not set on this PC."
+    ],
+    "flags": [
+      "Migrations unknown The site folder is not set on this PC.",
+      "Packages unknown The site folder is not set on this PC."
+    ],
+    "health": [
+      "API Unknown · Not checked. ao-hq-001-api.ao-hq-api.workers.dev/health",
+      "Database Unknown · Not checked. ao-hq-001-api.ao-hq-api.workers.dev/v1/health/db",
+      "app.galexii.com Unknown · Not checked. app.galexii.com",
+      "Web app on workers.dev Unknown · Not checked. galexii-web.ao-hq-api.workers.dev"
+    ],
+    "steps": 16,
+    "deploy": {
+      "disabled": true,
+      "title": "This panel only reads. Deploys come with the deploy runner (S4-D2), after Sky's OK; nothing here deploys, rolls back or runs wrangler."
+    },
+    "web": {
+      "disabled": true,
+      "title": "This panel only reads. Deploys come with the deploy runner (S4-D2), after Sky's OK; nothing here deploys, rolls back or runs wrangler."
+    },
+    "rollback": false,
+    "why": "This panel only reads. Deploys come with the deploy runner (S4-D2), after Sky's OK; nothing here deploys, rolls back or runs wrangler.",
+    "empty": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample site readings, not read from this PC or the live sites Read-only: the deploy state file and read-only git on this PC, and public GETs to the live addresses. No deploy, no wrangler, no secrets.",
+    "errors": []
+  },
+  "sites-1366x768-empty": {
+    "h1": "Sites · not read yet",
+    "read": "",
+    "items": [],
+    "chips": [],
+    "live": [],
+    "main": null,
+    "waiting": [],
+    "flags": [],
+    "health": [],
+    "steps": 0,
+    "deploy": {
+      "disabled": true,
+      "title": "This panel only reads. Deploys come with the deploy runner (S4-D2), after Sky's OK; nothing here deploys, rolls back or runs wrangler."
+    },
+    "web": {
+      "disabled": true,
+      "title": "This panel only reads. Deploys come with the deploy runner (S4-D2), after Sky's OK; nothing here deploys, rolls back or runs wrangler."
+    },
+    "rollback": false,
+    "why": null,
+    "empty": "No site has been read yet When the office reads a site, its card shows here: the live version, what's waiting on main, and its live checks. This panel only reads. Nothing on it deploys.",
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "Read-only: the deploy state file and read-only git on this PC, and public GETs to the live addresses. No deploy, no wrangler, no secrets.",
+    "errors": []
+  },
+  "recordingFrames": 74
+}
