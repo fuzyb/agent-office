@@ -103,8 +103,16 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     await open(page);
     const s = await readSide(page);
     results.side = s;
-    // The rundown, the team channel and the Approvals count are "not in the feed yet": no figures.
-    check(/^Morning rundown not in the feed yet/.test(s.rundown) && !/\d/.test(s.rundown), `rundown: ${s.rundown}`);
+    // The rundown (Stage 3): the contract's composeRundown on the fixture snapshot and track stream, put
+    // into words and nothing added: its counts, what needs you, each task with its progress, what
+    // shipped (≈: approximate merge times), the usage left (unknown, never 100%), and its unknowns.
+    check(
+      s.rundown ===
+        'Morning rundown Morning Evening From the feeds · 12:30 PM · since Mon 6:00 PM 2 shipped overnight 5 in progress 0 blocked 1 need you Nothing is blocked. NEEDS YOU Codex Chief: Needs your OK on a package IN PROGRESS Plan Icathos stage 2 desks 40% Claude Chief · 2 of 5 steps · Drafting handoffs World scene: citadel tiles and ruins 60% Builder 2 · 3 of 5 steps · Lighting Package approval 80% Codex Chief · 4 of 5 steps · Waiting on owner Review the scene skeleton PR 33% Reviewer H · 1 of 3 steps · Reading diff Unit card art pass 100% Designer · 4 of 4 steps SHIPPED OVERNIGHT PR #101 (example/fixture): Units walk to their stations · ≈10:10 PM PR #102 (example/fixture): Task board columns from live states · ≈8:40 AM USAGE LEFT Claude session: 66% left · resets 3:10 PM Claude weekly: 84% left · resets Fri 10:00 AM Codex session: unknown Codex weekly: unknown NOT KNOWN Some merge times are approximate (the last update of the pull request). Codex session usage: not reported. Codex weekly usage: not reported.',
+      `rundown: ${s.rundown}`,
+    );
+    const bars = (await page.evaluate("[...document.querySelectorAll('.icp-rd-bar')].map((b) => b.getAttribute('aria-valuenow') + ' ' + b.getAttribute('aria-valuetext'))")) as string[];
+    check(JSON.stringify(bars) === JSON.stringify(['40 2 of 5 steps · Drafting handoffs', '60 3 of 5 steps · Lighting', '80 4 of 5 steps · Waiting on owner', '33 1 of 3 steps · Reading diff', '100 4 of 4 steps']), `rundown progress bars: ${JSON.stringify(bars)}`);
     // The team channel, from the track stream's fixture (fuzyb/agent-office#40): who to whom, when, what.
     check(
       s.channel ===
@@ -143,15 +151,15 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     // Commands known to be unavailable are disabled, with their reason shown.
     check(c.talk.disabled === false, 'Talk is available');
     check(c.assign.disabled === true && c.assign.why === "Assign isn't available yet: the office has no assign command.", `Assign disabled with its reason (${c.assign.why})`);
-    // Pause and Resume: approved for Stage 3, disabled with one shared reason until the office's Pause lands.
-    const pauseWhy = "Pause and Resume wait for the office's Pause, which Backend is building.";
-    check(c.pause.disabled === true && c.pause.why === pauseWhy && c.pause.title === pauseWhy, `Pause disabled with its reason (${c.pause.why})`);
-    check(c.resume.disabled === true && c.resume.why === pauseWhy && c.resume.title === pauseWhy && c.resume.text === 'Resume', `Resume disabled with the same reason (${c.resume.why})`);
-    check(c.why === `Assign isn't available yet: the office has no assign command. ${pauseWhy}`, `the reasons are shown as text under the buttons, once each: ${c.why}`);
+    // Pause and Resume: in a browser they go to the office's command route (talk-checks.ts covers them),
+    // so they're available, with no reason shown.
+    check(c.pause.disabled === false && c.pause.why === null && c.pause.text === 'Pause', `Pause available in the browser (${JSON.stringify(c.pause)})`);
+    check(c.resume.disabled === false && c.resume.why === null && c.resume.text === 'Resume', `Resume available in the browser (${JSON.stringify(c.resume)})`);
+    check(c.why === "Assign isn't available yet: the office has no assign command.", `the reasons are shown as text under the buttons, once each: ${c.why}`);
     check(c.home.disabled === false && c.home.text === 'Send home', 'Send home is available (command channel present)');
     check(JSON.stringify(s.chat.targets) === JSON.stringify(['Chief', 'Builder 2 [on]', 'Icathos']), `chat targets: ${JSON.stringify(s.chat.targets)}`);
-    // Live Talk waits for the owner's decision: Send and the box are disabled, with the reason shown.
-    check(s.chat.send && s.chat.input && s.chat.why === "Sending waits for the owner's decision on live Talk, so nothing is sent yet.", `Send disabled with its reason: ${s.chat.why}`);
+    // Live Talk: in a browser, Send and the box are available (talk-checks.ts covers the sends).
+    check(!s.chat.send && !s.chat.input && s.chat.why === '', `Send available in the browser, no reason shown: ${JSON.stringify(s.chat.why)}`);
     check(s.chat.threadHead === 'THREAD WITH BUILDER 2' && s.chat.thread === 'No messages with Builder 2 yet.', `thread with the unit: ${s.chat.threadHead} / ${s.chat.thread}`);
     check(s.chat.placeholder === 'Message Builder 2…', `chat placeholder: ${s.chat.placeholder}`);
     // The mockup's Task board tab opens the board (checked in step 8); the board starts closed.
@@ -166,8 +174,8 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     check(!overlaps(r.left, r.chat) && !overlaps(r.unit, r.chat) && !overlaps(r.unit, r.channel) && !overlaps(r.left, r.unit) && r.left.top >= r.top.bottom && r.unit.top >= r.top.bottom, 'no panels overlap at 1366×768');
     check(r.chat.bottom <= r.vh && r.unit.bottom <= r.vh && r.left.bottom <= r.vh, 'every panel is inside the window at 1366×768');
 
-    // 2. The threads: each target shows the owner's thread with it. Sending stays disabled: a forced
-    //    click on Send and typing send nothing and put nothing in the box.
+    // 2. The threads: each target shows the owner's thread with it. The preview has no office behind it,
+    //    so a send fails, says so, and keeps the text: nothing shows as sent.
     await page.click('.icp-target[data-target="chief"]');
     const chief = await readSide(page);
     check(
@@ -180,18 +188,18 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     await page.click('.icp-target[data-target="district"]');
     const dist = await readSide(page);
     check(dist.chat.threadHead === 'THREAD WITH ICATHOS DISTRICT' && dist.chat.thread === 'No messages with Icathos district yet.', `district thread: ${dist.chat.threadHead} / ${dist.chat.thread}`);
-    await page.click('.icp-send', { force: true });
-    await page.click('.icp-input', { force: true });
+    await page.click('.icp-input');
     await page.keyboard.type('Status on the lighting pass?');
     await page.keyboard.press('Enter');
+    await page.waitForFunction(() => /^Not sent: /.test((document.querySelector('.icp-chat-status') as HTMLElement).textContent ?? ''));
     const after = await readSide(page);
-    const sent = (await page.evaluate('window.__icathosPanels.sent()')) as unknown[];
-    check(after.chat.value === '' && sent.length === 0, `nothing typed or sent while Talk waits (${JSON.stringify(after.chat.value)}, ${JSON.stringify(sent)})`);
+    const status = (await page.evaluate("document.querySelector('.icp-chat-status').textContent")) as string;
+    check(after.chat.value === 'Status on the lighting pass?' && /^Not sent: /.test(status), `no office behind the preview: not sent, said so, text kept (${status})`);
+    await page.fill('.icp-input', '');
     await page.click('.icp-target[data-target="unit"]');
 
-    // 3. Disabled commands can't be clicked: forced clicks on Pause and Assign do nothing.
+    // 3. A disabled command can't be clicked: a forced click on Assign does nothing.
     //    Send home asks to confirm, then shows the refusal.
-    await page.click('.icp-unit [data-action="pause"]', { force: true });
     await page.click('.icp-unit [data-action="assign"]', { force: true });
     await page.click('.icp-unit [data-action="home"]');
     const confirm = await readSide(page);
@@ -203,12 +211,12 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     check(sent2.map((c) => c.type).join(',') === 'worker.send-home', `disabled commands sent nothing; send-home sent once (${sent2.map((c) => c.type)})`);
     check(homed.card.home.text === 'Send home', 'Send home resets after the result');
 
-    // 4. Talk aims the chat at the unit (its thread) and moves focus to the unit's target.
+    // 4. Talk aims the chat at the unit (its thread) and moves focus to the message box.
     await page.click('.icp-target[data-target="chief"]');
     await page.click('.icp-unit [data-action="talk"]');
-    const focused = await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.target ?? null);
+    const focused = await page.evaluate(() => (document.activeElement as HTMLElement | null)?.className ?? null);
     const talkAim = await readSide(page);
-    check(focused === 'unit' && talkAim.chat.targets[1] === 'Builder 2 [on]' && talkAim.chat.threadHead === 'THREAD WITH BUILDER 2', `Talk aims the chat at the unit (${focused})`);
+    check(focused === 'icp-input' && talkAim.chat.targets[1] === 'Builder 2 [on]' && talkAim.chat.threadHead === 'THREAD WITH BUILDER 2', `Talk aims the chat at the unit (${focused})`);
     await page.close();
   }
 
@@ -233,14 +241,15 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     await page.close();
   }
 
-  // 6. No command channel: Talk still aims the chat, but Send and Send home are disabled, with the reason.
+  // 6. No command channel for the unit card: Send home is disabled, with the reason. (The chat bar's Send
+  //    goes to the office's command route instead, so it doesn't depend on that channel.)
   {
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
     await open(page, 'commands=none');
     const s = await readSide(page);
     const why = 'Not connected to a backend yet, so commands cannot be sent.';
     check(s.card.home.disabled === true && s.card.home.why === why, 'Send home disabled without a channel');
-    check(s.chat.send === true && s.chat.why.includes("Sending waits for the owner's decision on live Talk"), `Send disabled, with the live Talk reason (${s.chat.why})`);
+    check(s.chat.send === false, 'the chat bar\'s Send is still available');
     await page.close();
   }
 
@@ -264,6 +273,7 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     const none = await readSide(page);
     check(none.channel === 'TEAM CHANNEL Worker-to-worker messages are not in the feed yet.', `no track: ${none.channel}`);
     check(none.chat.thread === 'Your conversations are not in the feed yet.', `no track: thread ${none.chat.thread}`);
+    check(/ — shipped overnight /.test(none.rundown) && /NOT KNOWN What shipped: the Stage 3 feed is not available from this office\./.test(none.rundown) && !/SHIPPED OVERNIGHT/.test(none.rundown), `no track: what shipped is unknown, never 0 (${none.rundown.slice(0, 120)})`);
     await shoot(page, 'panels-main-1366x768-no-track');
     await page.close();
   }
@@ -278,6 +288,36 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     const inView = await page.evaluate(LAST_LINE_IN_VIEW);
     check(p.channelLive === null && p.channel.endsWith('12:29 PM Builder 2 → Reviewer H: Both fixed, ready for another look.') && inView === true, `a new team message lands at the bottom, in view (${inView})`);
     await shoot(page, 'panels-main-1366x768-team-message');
+    await page.close();
+  }
+
+  // 8. The rundown: the Evening switch shows the evening wrap-up (since midnight); focus stays on the
+  //    switch across updates; before the first snapshot it shows no figures.
+  {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    await open(page);
+    await page.click('.icp-kind[data-kind="evening"]');
+    const ev = await readSide(page);
+    check(ev.rundown.startsWith('Evening wrap-up Morning Evening From the feeds · 12:30 PM · since Tue 12:00 AM 1 shipped today 5 in progress 0 blocked 1 need you'), `evening wrap-up: ${ev.rundown.slice(0, 160)}`);
+    check(/SHIPPED TODAY PR #102 \(example\/fixture\): Task board columns from live states · ≈8:40 AM USAGE LEFT/.test(ev.rundown), `evening shipped: ${ev.rundown}`);
+    await shoot(page, 'panels-main-1366x768-evening');
+    // On a short window the briefing detail has more below the fold: its bottom edge fades, and the fade
+    // clears once it is scrolled to the end (the Scene desk's review, finding 1).
+    const cue = (await page.evaluate("(() => { const d = document.querySelector('.icp-rd-detail'); const before = d.classList.contains('icp-more') && d.scrollHeight > d.clientHeight; d.scrollTop = d.scrollHeight; d.dispatchEvent(new Event('scroll')); const after = d.classList.contains('icp-more'); d.scrollTop = 0; d.dispatchEvent(new Event('scroll')); return { before, after, back: d.classList.contains('icp-more') }; })()")) as { before: boolean; after: boolean; back: boolean };
+    check(cue.before && !cue.after && cue.back, `the briefing's fade shows while there's more below, and clears at the end (${JSON.stringify(cue)})`);
+    await page.focus('.icp-kind[data-kind="morning"]');
+    await page.keyboard.press('Enter');
+    await page.evaluate(() => window.__icathosPanels!.advance(60_000));
+    const kept = await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.kind ?? null);
+    const back = await readSide(page);
+    check(kept === 'morning' && back.rundown.startsWith('Morning rundown'), `Enter switches back, and focus stays on the switch across an update (${kept})`);
+    await page.close();
+  }
+  {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    await open(page, 'status=connecting');
+    const s = await readSide(page);
+    check(!/\d/.test(s.rundown) && !/shipped|need you/.test(s.rundown.replace(/shipped overnight|need you/g, '')), `connecting: no rundown figures (${s.rundown})`);
     await page.close();
   }
 

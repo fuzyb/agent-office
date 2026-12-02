@@ -48,10 +48,19 @@ export function leave(from: Point, now: number): Walk {
   return walkTo(from, [GATE[0], GATE[1] + 0.6], now, true);
 }
 
-export function placement(w: Walk | null, rest: Point, now: number, reducedMotion: boolean): Placement {
-  if (!w) return { at: rest, dir: REST_DIR, walking: false, walked: 0, arrived: true };
+/** `restDir`: the way it faces once there (the viewer, or the war table for a unit at a stand-up). */
+export function placement(w: Walk | null, rest: Point, now: number, reducedMotion: boolean, restDir: Point = REST_DIR): Placement {
+  if (!w) return { at: rest, dir: restDir, walking: false, walked: 0, arrived: true };
   const walked = reducedMotion ? w.length : Math.max(0, (now - w.start) * SPEED);
   const p = pointAlong(w.route, walked);
-  if (p.done || walked >= w.length) return { at: p.at, dir: w.leaving ? p.dir : REST_DIR, walking: false, walked: w.length, arrived: true };
+  if (p.done || walked >= w.length) return { at: p.at, dir: w.leaving ? p.dir : restDir, walking: false, walked: w.length, arrived: true };
   return { at: p.at, dir: p.dir, walking: true, walked, arrived: false };
+}
+
+/** The unit direction from a point to the war table's centre (how a unit stands at a stand-up). */
+export function facing(from: Point, to: Point): Point {
+  const dx = to[0] - from[0];
+  const dz = to[1] - from[1];
+  const n = Math.hypot(dx, dz);
+  return n > 1e-6 ? [dx / n, dz / n] : REST_DIR;
 }

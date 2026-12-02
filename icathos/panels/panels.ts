@@ -17,12 +17,15 @@
 // Stage 3: `updateTrack(track, status)` takes the track stream (icathos/api/track.ts: messages for the
 // chat thread and the team channel). Without it, those say "not in the feed yet".
 import { mountBoard } from '../board/index.js';
-import { createChatBar } from './chatbar.js';
+import { createChatBar, type TalkChannel } from './chatbar.js';
+import { inDesktopShell, NO_OFFICE, PAUSE_NOT_IN_SHELL, sendControl, sendTalk, TALK_NOT_IN_SHELL, type ControlChannel, type FetchLike } from './talk-client.js';
 import type { SyncStatus } from '../api/client.js';
 import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
 import type { WorkerId } from '../api/model.js';
 import type { Command, CommandResult } from '../api/protocol.js';
 import { districtViews } from './derive.js';
+import { composeRundown, type Rundown, type RundownKind } from '../api/rundown.js';
+import { defaultKind, rundownView } from './rundown-view.js';
 import { createMediaViewer } from './media.js';
 import type { DeepReadonly } from '../api/own.js';
 import type { MediaRef, ReadonlyTrackSnapshot } from '../api/track.js';
@@ -53,8 +56,8 @@ export interface PanelsOptions {
   /** Turn transitions off (the system setting already does; this is for ?motion=reduced). */
   reducedMotion?: boolean;
   /**
-   * Sends a unit-card or chat command (Talk, Send home) and resolves with the contract's result.
-   * Without it, the panels have no command channel and those buttons say so.
+   * Sends a unit-card command (Send home) and resolves with the contract's result. Without it, the
+   * panels have no command channel and Send home says so.
    */
   onCommand?(command: Command): Promise<CommandResult>;
   /**
@@ -63,6 +66,38 @@ export interface PanelsOptions {
    * Without it, the unit card says screenshots and recordings are "not in the feed yet".
    */
   media?(): readonly DeepReadonly<MediaRef>[];
+  /**
+   * Where the chat bar's Send goes. By default: in a browser, the office's command route
+   * (POST /api/icathos/command, talk-client.ts); inside the desktop shell, which doesn't forward
+   * that route yet, unavailable with that reason. The preview and the tests pass their own.
+   */
+  talk?: TalkChannel;
+  /**
+   * Where the unit card's Pause and Resume go. By default, like `talk`: in a browser, the office's
+   * command route; inside the desktop shell, unavailable with that reason.
+   */
+  control?: ControlChannel;
+}
+
+/** This page's way to the office's command route, or why there is none (the desktop shell, no fetch). */
+function officeFetch(inShell: string): FetchLike | { unavailable: string } {
+  const g = globalThis as unknown as { fetch?: FetchLike; window?: unknown };
+  if (inDesktopShell(g.window)) return { unavailable: inShell };
+  const f = g.fetch;
+  if (typeof f !== 'function') return { unavailable: NO_OFFICE };
+  return (url, init) => f.call(globalThis, url, init);
+}
+
+/** The default talk channel for this page (see `PanelsOptions.talk`). */
+export function defaultTalk(): TalkChannel {
+  const f = officeFetch(TALK_NOT_IN_SHELL);
+  return typeof f === 'function' ? { send: (c) => sendTalk(c, f) } : f;
+}
+
+/** The default Pause and Resume channel for this page (see `PanelsOptions.control`). */
+export function defaultControl(): ControlChannel {
+  const f = officeFetch(PAUSE_NOT_IN_SHELL);
+  return typeof f === 'function' ? { send: (c) => sendControl(c, f) } : f;
 }
 
 export interface Panels {
@@ -114,10 +149,16 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
   });
 
   const send = opts.onCommand ? (c: Command) => opts.onCommand!(c) : undefined;
-  const left = createLeftColumn();
-  const chat = createChatBar();
+  // The briefing on show: the morning rundown or the evening wrap-up by the owner's clock, until the
+  // owner picks one with the panel's switch.
+  let kind: RundownKind | null = null;
+  const left = createLeftColumn((k) => {
+    kind = k;
+    render();
+  });
+  const chat = createChatBar(opts.talk ?? defaultTalk());
   const viewer = createMediaViewer();
-  const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit'), onMedia: (items, i, opener) => viewer.open(items, i, opener) });
+  const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit'), onMedia: (items, i, opener) => viewer.open(items, i, opener), control: opts.control ?? defaultControl() });
 
   const origin = h('div', { class: 'icp-origin', role: 'note', hidden: true });
   const root = h('div', { class: 'icp-overlay', 'data-icathos-panels': '' }, topbar.el, origin, left.el, card.el, chat.el, viewer.el);
@@ -177,8 +218,21 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       selectedDistrict: district,
       usage: state ? usageViews(state.usage, t, tz) : null,
     });
-    // The rundown and the Approvals count are "not in the feed yet" (feed-labels.ts).
-    left.update(state !== null, state ? districtRows(state) : []);
+    // The team channel and the Approvals count are "not in the feed yet" (feed-labels.ts).
+    const shownKind = kind ?? defaultKind(t, tz);
+    // The contract's composed briefing, from the v1 snapshot and the track stream. What shipped comes
+    // only from the track stream: without it (or its `shipped` feed) the count is "—", never 0, and the
+    // briefing's own unknowns say why.
+    let composed: Rundown | null = null;
+    if (state) {
+      try {
+        composed = composeRundown({ kind: shownKind, snapshot: state, track, nowMs: t, timeZone: tz });
+      } catch {
+        composed = null; // a time zone the runtime doesn't know: no briefing rather than a wrong one
+      }
+    }
+    const shippedKnown = track !== null && track.feeds.shipped === true;
+    left.update(state !== null, state ? districtRows(state) : [], composed ? rundownView(composed, shippedKnown) : null, shownKind);
     const unit = state ? unitView(state, selected, t, tz) : null;
     // The unit's screenshots and recordings: on its current task or made by it.
     const w = unit && state ? state.workers.find((x) => x.id === unit.id) : undefined;
@@ -196,9 +250,13 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       trackLive: trackShown === 'live',
       timeZone: tz,
     });
-    // Fixture data must say so on screen (api/README.md), from either stream.
-    // (The track's messages show only once there is a v1 snapshot, so its label does too.)
-    const labels = [state?.origin.kind === 'fixture' ? state.origin.label : null, state && track?.origin.kind === 'fixture' ? track.origin.label : null];
+    // Fixture data must say so on screen (api/README.md), from the snapshot, the track stream or the
+    // rundown. (The track's messages show only once there is a v1 snapshot, so its label does too.)
+    const labels = [
+      state?.origin.kind === 'fixture' ? state.origin.label : null,
+      state && track?.origin.kind === 'fixture' ? track.origin.label : null,
+      composed?.origin.kind === 'fixture' ? composed.origin.label : null,
+    ];
     const said = [...new Set(labels.filter((l): l is string => l !== null))];
     origin.hidden = said.length === 0;
     setText(origin, said.join(' · '));
