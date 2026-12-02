@@ -35,6 +35,12 @@ export interface SceneHandle {
   readonly feed: FeedSource;
   /** Reduced motion, as the scene follows it (the system setting, or ?motion=). */
   readonly motion: MotionPreference;
+  /**
+   * The Stage 3 track stream the map draws (talk beams, bubbles, the pause look, stand-ups), or null for none. The
+   * one app page hands the same stream to the panels (connect.ts), so the chat and the team channel show what the
+   * map draws.
+   */
+  readonly track: TrackSource | null;
   /** Draw one frame now (the manual clock's tests). */
   frame(): void;
   /** Called after every frame is drawn (live, or each step of the manual clock); returns an unsubscribe. */
@@ -101,6 +107,8 @@ declare global {
       daylight(): { hour: number; phase: DayPhase; light: number; energy: number };
       /** What the panels were last told is selected (the one app page only). */
       panelsSelected?(): string | null;
+      /** The screen open over the map; with an argument, open that one first (null closes it). The one app page only. */
+      panelsScreen?(screen?: 'board' | 'approvals' | 'ledger' | 'sites' | null): string | null;
     };
   }
 }
@@ -387,6 +395,7 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
     selection,
     feed,
     motion,
+    track,
     frame,
     onFrame(fn) {
       afterFrame.add(fn);

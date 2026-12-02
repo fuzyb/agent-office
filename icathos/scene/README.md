@@ -70,6 +70,20 @@ MediaRecorder encodes: it can only ever contain the page. Both go through `tests
   `panels.select(id)`, the unit card's input. A unit picked in a panel comes back as an `icathos:select-request`.
 - **Time.** The panels age readings by the feed's clock (the fixture's), refreshed once per feed second.
 - **Reduced motion.** The panels follow the scene's setting.
+- **One track stream.** The panels get the same Stage 3 stream the map draws (`SceneHandle.track`), through
+  `panels.updateTrack(state, status)`, at mount and on every track event or feed status change, with the feed's
+  status. So the team channel shows the messages the map draws as beams. With no stream (a live office without one
+  yet, or `?track=none`) the panels get null and say "not in the feed yet", as the map shows nothing of it.
+
+`app.ts` gives the panels' Stage 4 screens their sources, all already merged, none of them new data:
+- **The Approvals tray:** the feed's approvals stream (`FeedSource.approvals`): the contract's fixture with the
+  fixture feed; live, the office's own, from the same observer frames, through the Backend desk's
+  `LiveApprovalsAdapter` (a gap it sees reconnects for a fresh snapshot, like the v1 adapter's). Its buttons go to the
+  office's command route (in the desktop app the shell forwards it).
+- **The Ledger:** the Backend desk's `handleLedgerMessage` over the fixture ledger; live, over the feed's own v1 usage
+  with no per-turn records, so it shows the plan figures and says the records are "not in the feed yet".
+- **Sites:** the fixture readings; live, none ("not read yet": sites are read on the office's machine, and no route
+  gives them to the app yet). Read only: Deploy stays off.
 
 The panels show the feed's `origin.label` under their top bar, so the scene's own fixture badge is off on this page
 (`mountScene(container, { fixtureTag: false })`).
@@ -141,7 +155,7 @@ Every cue here comes from an event the feed sent. Nothing appears by itself.
 
 **Pause (`overlay.ts` `pauseChip`):** shown only while a track stream is present (the contract that carries Pause).
 - A pause asked for mid-turn shows "Pausing after this turn".
-- A worker the v1 feed reports `paused` shows "⏸ Paused", and its label turns amber.
+- A worker the v1 feed reports `paused` shows "⏸ Paused" in the mockup's paused grey (`#7f86a3`, the unit card's too), and its label turns that grey's light tint.
 - **With no track stream** (the Stage 2 feed, today's live observer, or `?track=none`), Stage 2's no-paused rule stands.
 - The Art kit has no paused ring or station yet, so the station stays idle.
 
