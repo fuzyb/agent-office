@@ -7,6 +7,7 @@ import { authRoutes } from './auth.js';
 import { codeStackRoutes } from './codestack.js';
 import { fileRoutes } from './files.js';
 import { githubRoutes } from './github.js';
+import { icathosRoutes } from './icathos.js';
 import { pageRoutes } from './pages.js';
 import { observerRoutes } from './observer.js';
 import { searchRoutes } from './search.js';
@@ -37,6 +38,7 @@ export const routes: readonly Route[] = [
   fileRoutes.docs,
   searchRoutes.search,
   observerRoutes.feed,
+  icathosRoutes.command,
   serviceRoutes.forwards,
   codeStackRoutes.state,
   githubRoutes.github,
