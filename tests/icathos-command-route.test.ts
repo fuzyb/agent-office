@@ -63,6 +63,7 @@ function office(opts: { pausable?: boolean } = {}) {
   const ctx: IcathosCtx = {
     cfg: { trustProxy: false } as IcathosCtx['cfg'],
     accounts: { ownerAccountId: undefined }, // no owner named: pause and resume stay open to any session (S4-M4)
+    desktopProof: { matches: () => false }, // no desktop app here (S4-M4)
     workerFloor: (id) => [...floors.values()].find((f) => f.workers.get(id)),
     floors,
   };

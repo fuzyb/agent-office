@@ -3,9 +3,9 @@
 // A stand-in office: no real worker, terminal, GitHub, deploy or network. Nothing here may run anything:
 // every command that passes every check answers `not-available`.
 
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import type http from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -15,14 +15,22 @@ import { handleIcathosCommand, ICATHOS_COMMAND_PATH, type CommandFloor, type Ica
 import {
   confirmRefusal, DESKTOP_ONLY, NOT_WIRED, OWNER_COMMANDS, OWNER_ONLY_CONFIRM, ownerGate, parseOwnerCommand,
 } from '../src/server/http/routes/icathos-owner.js';
+import { createDesktopProof, DESKTOP_PROOF_FILE, DESKTOP_PROOF_HEADER } from '../src/server/desktop-proof.js';
 import type { WorkerInfo } from '../src/shared/protocol.js';
+
+// A throwaway office data folder with its own desktop proof. The key is generated here at run time and
+// read back from that file; no key is written in this source.
+const PROOF_DIR = mkdtempSync(path.join(tmpdir(), 'ao-proof-'));
+const PROOF = createDesktopProof(PROOF_DIR);
+const KEY = readFileSync(PROOF.file, 'utf8');
+after(() => rmSync(PROOF_DIR, { recursive: true, force: true }));
 
 const ORIGIN = 'http://office.test:4800';
 const HOST = 'office.test:4800';
 const OWNER = 'owner-acct';
 const SHA = 'f1c2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4';
 
-function office(ownerAccountId: string | undefined) {
+function office(ownerAccountId: string | undefined, opts: { trustProxy?: boolean; proof?: IcathosCtx['desktopProof'] } = {}) {
   const prompts: string[] = [];
   const pauses: string[] = [];
   const w = { id: 'u1', kind: 'agent', name: 'U1', status: 'idle' } as WorkerInfo;
@@ -37,8 +45,9 @@ function office(ownerAccountId: string | undefined) {
     },
   };
   const ctx: IcathosCtx = {
-    cfg: { trustProxy: false } as IcathosCtx['cfg'],
+    cfg: { trustProxy: opts.trustProxy ?? false } as IcathosCtx['cfg'],
     accounts: { ownerAccountId },
+    desktopProof: opts.proof ?? PROOF,
     workerFloor: (id) => (floor.workers.get(id) ? floor : undefined),
     floors: new Map([[floor.id, floor]]),
   };
@@ -50,7 +59,7 @@ interface Over { account?: string | null; desktop?: boolean; remote?: string; he
 async function call(ctx: IcathosCtx, body: unknown, over: Over = {}) {
   const headers: Record<string, string | undefined> = {
     origin: ORIGIN, host: HOST, 'content-type': 'application/json', 'x-icathos': '1',
-    ...(over.desktop ? { 'x-icathos-desktop': '1' } : {}), ...over.headers,
+    ...(over.desktop ? { [DESKTOP_PROOF_HEADER]: KEY } : {}), ...over.headers,
   };
   for (const k of Object.keys(headers)) if (headers[k] === undefined) delete headers[k];
   const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {
@@ -148,16 +157,27 @@ test('once an owner is named, only the owner pauses and resumes', async () => {
 
 // ── From where ───────────────────────────────────────────────────────────────────
 
-test('merge, deploy, roll back and update need the desktop app: its header AND loopback', async () => {
+test('merge, deploy, roll back and update need the desktop app: the desktop proof, loopback, and no proxy', async () => {
   const o = office(OWNER);
   assert.deepEqual([...DESKTOP_ONLY].sort(), ['app.update', 'approval.merge', 'site.deploy', 'site.rollback']);
   for (const type of DESKTOP_ONLY) {
     const body = VALID[type];
     for (const [why, over] of [
-      ['a browser (no header)', {}],
-      ['a phone over the network, with the header', { desktop: true, remote: '192.168.1.20' }],
-      ['a tunnel peer address', { desktop: true, remote: '100.64.0.7' }],
-      ['a wrong header value', { headers: { 'x-icathos-desktop': 'true' } }],
+      ['a browser (no proof)', {}],
+      ['the old header alone', { headers: { 'x-icathos-desktop': '1' } }],
+      // An SSH tunnel's sshd connects from loopback: without the key it is just another browser.
+      ['a tunnel: loopback, no proof', { remote: '127.0.0.1' }],
+      ['a wrong proof', { headers: { [DESKTOP_PROOF_HEADER]: 'not-the-key' } }],
+      ['an empty proof', { headers: { [DESKTOP_PROOF_HEADER]: '' } }],
+      ['the proof with one character changed', { headers: { [DESKTOP_PROOF_HEADER]: KEY.slice(0, -1) + (KEY.endsWith('A') ? 'B' : 'A') } }],
+      ['the proof with a suffix', { headers: { [DESKTOP_PROOF_HEADER]: `${KEY}x` } }],
+      ['a phone over the network, with the proof', { desktop: true, remote: '192.168.1.20' }],
+      ['a tailnet peer, with the proof', { desktop: true, remote: '100.64.0.7' }],
+      ['proxied: Forwarded', { desktop: true, headers: { forwarded: 'for=203.0.113.9' } }],
+      ['proxied: X-Forwarded-For', { desktop: true, headers: { 'x-forwarded-for': '203.0.113.9' } }],
+      ['proxied: X-Real-IP', { desktop: true, headers: { 'x-real-ip': '203.0.113.9' } }],
+      ['proxied: CF-Connecting-IP', { desktop: true, headers: { 'cf-connecting-ip': '203.0.113.9' } }],
+      ['proxied: an empty X-Forwarded-For', { desktop: true, headers: { 'x-forwarded-for': '' } }],
     ] as const) {
       const r = await call(o.ctx, body, { account: OWNER, ...over });
       assert.deepEqual([r.status, r.json.code], [403, 'desktop-only'], `${type}: ${why}`);
@@ -171,6 +191,74 @@ test('merge, deploy, roll back and update need the desktop app: its header AND l
   for (const type of ['approval.hold', 'approval.release', 'approval.ask-changes']) {
     const r = await call(o.ctx, VALID[type], { account: OWNER, remote: '192.168.1.20' });
     assert.deepEqual([r.status, r.json.code], [200, 'not-available'], type);
+  }
+});
+
+test('an office behind a proxy (--trust-proxy) never counts a request as the desktop app, even with the proof', async () => {
+  const o = office(OWNER, { trustProxy: true });
+  for (const type of DESKTOP_ONLY) {
+    const r = await call(o.ctx, VALID[type], { account: OWNER, desktop: true });
+    assert.deepEqual([r.status, r.json.code], [403, 'desktop-only'], type);
+  }
+  // Hold is not desktop-only, so it still reaches the not-built answer.
+  assert.equal((await call(o.ctx, VALID['approval.hold'], { account: OWNER })).json.code, 'not-available');
+});
+
+test("a restart writes a new key; the last run's key no longer counts", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ao-proof-restart-'));
+  try {
+    const first = createDesktopProof(dir);
+    const oldKey = readFileSync(first.file, 'utf8');
+    const second = createDesktopProof(dir);
+    const newKey = readFileSync(second.file, 'utf8');
+    assert.notEqual(oldKey, newKey);
+    assert.equal(second.matches(oldKey), false);
+    assert.equal(second.matches(newKey), true);
+    const o = office(OWNER, { proof: second });
+    const stale = await call(o.ctx, VALID['approval.merge'], { account: OWNER, headers: { [DESKTOP_PROOF_HEADER]: oldKey } });
+    assert.deepEqual([stale.status, stale.json.code], [403, 'desktop-only']);
+    const fresh = await call(o.ctx, VALID['approval.merge'], { account: OWNER, headers: { [DESKTOP_PROOF_HEADER]: newKey } });
+    assert.deepEqual([fresh.status, fresh.json.code], [200, 'not-available']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the desktop proof file: random, only in the data folder, 0600 where the OS honours it; unwritable means nothing matches', () => {
+  assert.equal(path.dirname(PROOF.file), PROOF_DIR);
+  assert.equal(path.basename(PROOF.file), DESKTOP_PROOF_FILE);
+  assert.match(KEY, /^[A-Za-z0-9_-]{43}$/, '32 random bytes, base64url');
+  if (process.platform !== 'win32') assert.equal(statSync(PROOF.file).mode & 0o777, 0o600);
+  for (const bad of [undefined, null, 1, [KEY], { k: KEY }, '', ' ' + KEY, KEY.toUpperCase() === KEY ? `${KEY}x` : KEY.toUpperCase()]) {
+    assert.equal(PROOF.matches(bad), false, String(bad).slice(0, 10));
+  }
+  assert.equal(PROOF.matches(KEY), true);
+  // No temporary files are left beside it.
+  assert.deepEqual(readdirSync(PROOF_DIR).filter((f) => f.endsWith('.tmp')), []);
+  // A data folder that can't be written: the error is logged without the key, and nothing ever matches.
+  const errors: string[] = [];
+  const err = console.error;
+  console.error = (...m: unknown[]) => { errors.push(m.join(' ')); };
+  try {
+    const broken = createDesktopProof(path.join(PROOF_DIR, 'no', 'such', 'folder'));
+    assert.equal(broken.matches(''), false);
+    assert.equal(broken.matches(KEY), false);
+  } finally {
+    console.error = err;
+  }
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /desktop-only Icathos commands will be refused/);
+});
+
+test('the route and the proof module never log, return or expose the key', () => {
+  const read = (p: string) => readFileSync(path.join(import.meta.dirname, '..', ...p.split('/')), 'utf8');
+  const proofSrc = read('src/server/desktop-proof.ts');
+  assert.doesNotMatch(proofSrc, /console\.(log|error|warn)\([^)]*\bkey\b/);
+  const ownerSrc = read('src/server/http/routes/icathos-owner.ts');
+  const routeSrc = read('src/server/http/routes/icathos.ts');
+  for (const src of [ownerSrc, routeSrc]) {
+    assert.doesNotMatch(src, /readFileSync|desktop-proof\.key/, 'the route never reads the key file itself');
+    assert.doesNotMatch(src, /console\.[a-z]+\([^)]*proof/i, 'nothing logs the proof');
   }
 });
 

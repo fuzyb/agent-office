@@ -66,6 +66,8 @@ export interface IcathosCtx {
   cfg: Ctx['cfg'];
   /** The owner account's id, when one is named and still exists (accounts.json). */
   accounts: { readonly ownerAccountId: string | undefined };
+  /** This office run's desktop proof (desktop-proof.ts). */
+  desktopProof: { matches(presented: unknown): boolean };
   workerFloor(id: string): CommandFloor | undefined;
   floors: { get(id: string): CommandFloor | undefined };
 }
@@ -208,7 +210,7 @@ export async function handleIcathosCommand(ctx: IcathosCtx, { req, res, session 
   if (isObj(body) && isOwnerCommandType(body.type)) {
     const owned = parseOwnerCommand(body);
     if (!owned) return send(res, 400, { error: `Not an allowed command (${[...ALLOWED, ...OWNER_COMMANDS].join(', ')})` });
-    const no = ownerGate(owned.type, ownerId, accountId, fromDesktop(req)) ?? confirmRefusal(owned);
+    const no = ownerGate(owned.type, ownerId, accountId, fromDesktop(req, ctx.cfg.trustProxy, ctx.desktopProof)) ?? confirmRefusal(owned);
     console.log(`  icathos: ${by} asked ${owned.type}: ${no ? no.code : 'not-available (not built yet)'}`);
     if (no) return send(res, no.status, { ok: false, code: no.code, message: no.message } satisfies CommandAnswer);
     return send(res, 200, { ok: false, code: 'not-available', message: NOT_WIRED[owned.type] } satisfies CommandAnswer);

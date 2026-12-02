@@ -8,11 +8,17 @@
 // - OWNER: the one account named as the owner (`ownerAccountId` in accounts.json, set only from the
 //   office's own machine with `agent-office accounts owner <name>`). A shared-password guest counts as
 //   an admin elsewhere and is refused here. With no owner set, these commands are refused for everyone.
-// - DESKTOP ONLY for merge, deploy, roll back and update (Decision 3): the request must say it comes
-//   from the Icathos desktop shell (`x-icathos-desktop: 1`) AND arrive over loopback. Hold, release and
-//   ask-for-changes are allowed from the owner's phone or browser too.
-//   Known limit (plan §1.7): this keeps out web pages, other sites and other devices, not a program on
-//   this PC that can borrow the owner's session.
+// - DESKTOP ONLY for merge, deploy, roll back and update (Decision 3), all of:
+//   - the office is not behind a proxy (`--trust-proxy` off), and the request carries no Forwarded,
+//     X-Forwarded-For, X-Real-IP or CF-Connecting-IP header;
+//   - it arrives over loopback;
+//   - it carries this office run's desktop proof (`x-icathos-desktop-proof`, desktop-proof.ts): a
+//     random key in a file only the office machine's user can read, which the Icathos shell sends
+//     from its main process. An SSH tunnel also arrives over loopback; it is the key that tells the
+//     two apart.
+//   Hold, release and ask-for-changes are allowed from the owner's phone or browser too.
+//   Known limit (plan §1.7): a program running as the owner's user on the office machine can read the
+//   key, as it can borrow the owner's session.
 // - TYPED CONFIRMATION for merge, deploy, roll back and update (`confirmRefusal`).
 // Workers can't reach any of it: worker hooks use /hooks/* with per-worker tokens and have no session.
 
@@ -101,9 +107,18 @@ export function parseOwnerCommand(v: unknown): OwnerCommand | null {
 
 const LOOPBACK = /^(127\.\d{1,3}\.\d{1,3}\.\d{1,3}|::1|::ffff:127\.\d{1,3}\.\d{1,3}\.\d{1,3})$/;
 
-/** Whether the request says it is the desktop shell's and came over loopback. */
-export function fromDesktop(req: http.IncomingMessage): boolean {
-  return req.headers['x-icathos-desktop'] === '1' && LOOPBACK.test(req.socket?.remoteAddress ?? '');
+/** Headers a proxy adds; any of them means the request may come from another machine. */
+export const PROXY_HEADERS = ['forwarded', 'x-forwarded-for', 'x-real-ip', 'cf-connecting-ip'] as const;
+
+/**
+ * Whether the request is the Icathos desktop shell's on the office's own machine: no proxy in front of
+ * the office and none on the request, a loopback peer, and this run's desktop proof.
+ */
+export function fromDesktop(req: http.IncomingMessage, trustProxy: boolean, proof: { matches(presented: unknown): boolean }): boolean {
+  if (trustProxy) return false;
+  if (PROXY_HEADERS.some((h) => req.headers[h] !== undefined)) return false;
+  if (!LOOPBACK.test(req.socket?.remoteAddress ?? '')) return false;
+  return proof.matches(req.headers['x-icathos-desktop-proof']);
 }
 
 export type Refusal = { status: number; code: OwnerRefusalCode; message: string };
@@ -120,7 +135,7 @@ export function ownerGate(type: OwnerCommandType | 'worker.pause' | 'worker.resu
   }
   if (ownerId === undefined) return { status: 403, code: 'not-owner', message: 'No owner account is set. On the office\'s own machine run: agent-office accounts owner <name>.' };
   if (accountId !== ownerId) return { status: 403, code: 'not-owner', message: accountId ? 'Only the owner can do this.' : 'Only the owner can do this; the shared office password is not the owner. Sign in with the owner\'s own account.' };
-  if (DESKTOP_ONLY.includes(type) && !desktop) return { status: 403, code: 'desktop-only', message: 'This is done from the Icathos desktop app only, not a browser or phone.' };
+  if (DESKTOP_ONLY.includes(type) && !desktop) return { status: 403, code: 'desktop-only', message: "This is done from the Icathos desktop app on the office's own machine only: not a browser, a phone, a proxy or a tunnel." };
   return null;
 }
 
