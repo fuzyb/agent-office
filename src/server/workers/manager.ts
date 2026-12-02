@@ -318,6 +318,9 @@ export class WorkerManager {
     const w = this.workers.get(id);
     if (!w) return 'No such worker';
     if (w.pty || w.dsh) return 'Worker is already running';
+    // Paused: it may start (nothing runs without a prompt), but never with a new message.
+    const hold = prompt ? this.held(w) : undefined;
+    if (hold) return hold;
     if (this.worktrees.checkLost(w, true)) return lostMessage(w.info);
     clockWork(w.info, 'starting');
     w.info.status = 'starting';
@@ -330,8 +333,9 @@ export class WorkerManager {
       this.tasks.notePrompt(w, prompt);
     }
     // Cut off mid-turn by a restart: it gets on with it, as whoever was watching would have told it to.
-    const carryOn = !prompt && w.interrupted && w.info.kind === 'agent' && !!w.info.sessionId;
-    w.interrupted = false;
+    // Not while paused: that would be a new turn. It carries on when started after it is unpaused.
+    const carryOn = !prompt && w.interrupted && w.info.kind === 'agent' && !!w.info.sessionId && !this.held(w);
+    if (!this.held(w)) w.interrupted = false;
     this.launch(w, carryOn ? CARRY_ON_PROMPT : first, w.info.sessionId);
     return undefined;
   }
@@ -504,10 +508,45 @@ export class WorkerManager {
     return true;
   }
 
+  /**
+   * Pause (Icathos, owner decision B, fuzyb/ai-operations-hq#26 7331868919): a hold on NEW turns.
+   * It never interrupts a turn already running, and never types, kills, sends home or changes the
+   * queue: it only makes every later delivery (prompt, or a start with a prompt) refuse with a reason.
+   */
+  pause(id: string, by: string): string | undefined {
+    const w = this.workers.get(id);
+    if (!w) return 'No such worker';
+    if (w.info.kind !== 'agent') return `${w.info.name} is a shell, not an agent`;
+    if (w.info.paused) return `${w.info.name} is already paused`;
+    w.info.paused = { by: by.slice(0, 64), at: Date.now() };
+    this.emitUpdate(w);
+    this.persist();
+    return undefined;
+  }
+
+  /** Lifts a pause. It sends nothing: the worker stays as it is until someone talks to it. */
+  unpause(id: string): string | undefined {
+    const w = this.workers.get(id);
+    if (!w) return 'No such worker';
+    if (!w.info.paused) return `${w.info.name} is not paused`;
+    w.info.paused = undefined;
+    this.emitUpdate(w);
+    this.persist();
+    return undefined;
+  }
+
+  /** The one check every delivery makes: why this worker takes no new turn now, if it doesn't. */
+  private held(w: Worker): string | undefined {
+    return w.info.paused ? `${w.info.name} is paused` : undefined;
+  }
+
   /** Types a prompt into the agent's input box and submits it; `by` is the person who sent it, if any. */
   prompt(id: string, text: string, by?: string): string | undefined {
     const w = this.workers.get(id);
     if (!w) return 'No such worker';
+    // Every delivery comes through here (or resume with a prompt): a paused worker takes no new turn.
+    const hold = this.held(w);
+    if (hold) return hold;
     if (w.dsh) {
       const clean = text.replace(/\r\n?/g, '\n').trim();
       if (!clean) return 'Empty prompt';
@@ -982,7 +1021,12 @@ export class WorkerManager {
       notePr: (command, output) => this.prs.noteOwn(w, command, output),
       clearTask: () => this.tasks.clear(w),
       scheduleScan: () => this.scheduleScan(w),
-      prompt: (text) => this.prompt(w.info.id, text),
+      prompt: (text) => {
+        const err = this.prompt(w.info.id, text);
+        // Paused before its session could take it (a Muse resume): kept for later, never dropped.
+        if (err && w.info.paused) w.pendingPrompt = text;
+        return err;
+      },
     });
   }
 

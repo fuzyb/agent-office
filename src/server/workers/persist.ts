@@ -41,6 +41,7 @@ export function saveWorkers(file: string, workers: Iterable<Worker>, stopping: b
     pr: info.pr,
     pastPrs: info.pastPrs,
     meeting: info.meeting,
+    paused: info.paused,
     workedMs: workedMs(info),
     tracker: info.kind === 'agent' ? tracker : undefined,
     usage: providerAdapter(info.provider)?.usage?.persisted ? info.usage : undefined,
@@ -105,6 +106,8 @@ export function restoreWorkers(file: string, workers: Map<string, Worker>, defau
         viewerIds: [],
         meeting: typeof s.meeting === 'string' && DESK_BY_ID.get(s.deskId)?.room ? s.meeting : undefined,
         workedMs: typeof s.workedMs === 'number' && Number.isFinite(s.workedMs) && s.workedMs > 0 ? s.workedMs : undefined,
+        // A pause outlives a restart: the worker still takes no new turn until someone lifts it.
+        paused: s.kind === 'shell' ? undefined : validPause(s.paused),
       };
       const w = newWorker(info, tracker, typeof s.hookToken === 'string' && s.hookToken ? s.hookToken : undefined);
       if (typeof s.owner === 'string' && s.owner) w.owner = s.owner;
@@ -123,6 +126,13 @@ export function restoreWorkers(file: string, workers: Map<string, Worker>, defau
   } catch {
     // corrupt state file: start fresh
   }
+}
+
+function validPause(p: unknown): WorkerInfo['paused'] {
+  const v = p as { by?: unknown; at?: unknown } | null | undefined;
+  return v && typeof v === 'object' && typeof v.by === 'string' && typeof v.at === 'number' && Number.isFinite(v.at)
+    ? { by: v.by.slice(0, 64), at: v.at }
+    : undefined;
 }
 
 function validTask(t: unknown): WorkerTask | undefined {
