@@ -27,9 +27,9 @@
 // `runner-node.ts` holds the real effects.
 
 import { join } from 'node:path';
-import { GIT_SAFE } from './read.js';
+import { BODY_MAX_PAGE, GIT_SAFE } from './read.js';
 import type { Command, Exe, RecipeStep, SitePart, SiteRecipe } from './recipes/recipe.js';
-import { recipeProblems } from './recipes/recipe.js';
+import { ENTRY_BUNDLE, recipeProblems } from './recipes/recipe.js';
 import { judgeCheck, parseDeployState, redact, whereOf, type DeployState, type HealthState } from './status.js';
 
 // ── The password (Decision 17 (a)) ───────────────────────────────────────────
@@ -156,8 +156,15 @@ export interface RunnerDeps {
   lock(path: string): Promise<(() => Promise<void>) | null>;
   /** Processes (Expo preview servers) holding files in `dir`; `null` when it can't tell. Never stops anything. */
   holders(dir: string): Promise<{ pid: number; name: string }[] | null>;
-  /** One GET (the recipe's live checks). */
-  get(url: string, timeoutMs: number): Promise<{ status: number; body: string | null }>;
+  /** One GET (the recipe's live checks). At most `maxBytes` of the body (4 KB by default). */
+  get(url: string, timeoutMs: number, maxBytes?: number): Promise<{ status: number; body: string | null }>;
+  /**
+   * Check 1: whether any `*.js` file under `dir` contains `needle`. Read only, bounded (files and bytes), symlinks not
+   * followed, nothing outside `dir`; file contents never leave it. `null` when it can't tell (missing, over a bound).
+   */
+  scanBuilt(dir: string, needle: string): Promise<{ found: boolean; files: number } | null>;
+  /** Check 2: the file names in `dir` (names only, no symlinks); `null` when it can't be read. */
+  fileNames(dir: string): Promise<string[] | null>;
   /** The office's environment, to pick the allowed variables from. */
   baseEnv(): Readonly<Record<string, string | undefined>>;
   now(): number;
@@ -243,7 +250,7 @@ const TIMEOUTS: Partial<Record<RecipeStep['kind'], number>> = {
 };
 const DEFAULT_TIMEOUT = 2 * 60_000;
 /** How long a live check may take to come up after a deploy, and how often it's asked. */
-export const CHECK_WAIT_MS = { 'json-ok': 120_000, 'json-db-up': 120_000, 'http-200': 300_000 } as const;
+export const CHECK_WAIT_MS = { 'json-ok': 120_000, 'json-db-up': 120_000, 'http-200': 300_000, 'html-references-bundle': 300_000 } as const;
 export const CHECK_EVERY_MS = 5_000;
 const CHECK_TIMEOUT = 10_000;
 const STATE_MAX = 64 * 1024;
@@ -536,6 +543,8 @@ async function run(
 
     // 8. The recipe's changing steps, in its order: migrate, deploy, verify, build.
     const deploying = new Set(parts.map((p) => p.id));
+    /** Per part, the page path of the entry bundle this run built (check 2). */
+    const bundleRefs = new Map<string, string>();
     for (const s of recipe.steps) {
       if (!['migrate', 'deploy', 'build', 'verify'].includes(s.kind)) continue;
       if (s.part !== null && !deploying.has(s.part)) {
@@ -578,6 +587,30 @@ async function run(
         for (const c of s.commands) {
           if ((await exec(s, c)).code !== 0) throw new Stop('failed', `${s.title} failed.${result.deployed.length ? '' : ' Nothing was deployed.'}`);
         }
+        const built = s.kind === 'build' ? recipe.parts.find((x) => x.id === s.part)?.build : null;
+        if (built) {
+          const p = recipe.parts.find((x) => x.id === s.part)!;
+          const nothingOf = `Nothing of ${p.label} was deployed.`;
+          // Check 1 (the script's lines 251-253): the built JavaScript points at the production API.
+          const api = recipe.checks.find((c) => c.id === built.mustReferenceOriginOf)!;
+          const origin = new URL(api.url).origin;
+          const out = join(local.repoPath, ...built.outDir.split('/'));
+          const scan = await deps.scanBuilt(out, origin).catch(() => null);
+          if (!scan?.found) {
+            await recordAfter('build-checked', { part: p.id, pointsAtApi: false, files: scan?.files ?? null });
+            throw new Stop('failed', `The built ${p.label} doesn't point at the production API (${new URL(api.url).host})${scan ? '' : ", or its build folder couldn't be read"}. ${nothingOf}`);
+          }
+          // Check 2's name: the build's one entry bundle.
+          const names = await deps.fileNames(join(out, ...built.entryDir.split('/'))).catch(() => null);
+          const entries = (names ?? []).filter((n) => ENTRY_BUNDLE.test(n));
+          if (entries.length !== 1) {
+            await recordAfter('build-checked', { part: p.id, pointsAtApi: true, entryBundles: entries.length });
+            throw new Stop('failed', `The built ${p.label} has ${entries.length ? `${entries.length} entry bundles` : 'no entry bundle'}, not one, so its page can't be checked. ${nothingOf}`);
+          }
+          bundleRefs.set(p.id, `${built.entryUrl}${entries[0]}`);
+          await recordAfter('build-checked', { part: p.id, pointsAtApi: true, files: scan.files, entryBundle: entries[0] });
+          onEvent({ t: 'line', step: s.id, text: `OK: the build points at the production API, and its entry bundle is ${entries[0]}.` });
+        }
         if (s.kind === 'deploy') {
           const p = recipe.parts.find((x) => x.id === s.part)!;
           const after = await exec({ id: s.id, kind: 'rollback-point' }, p.versionStatus, { quiet: true });
@@ -595,7 +628,7 @@ async function run(
       // verify: the recipe's live checks for this part, asked until they're up or their wait runs out.
       step(s, 'running');
       const checks = recipe.checks.filter((c) => c.part === s.part);
-      const results = await Promise.all(checks.map((c) => waitUp(c, deps)));
+      const results = await Promise.all(checks.map((c) => waitUp(c, deps, s.part === null ? null : bundleRefs.get(s.part) ?? null)));
       for (const c of results) {
         result.checks.push(c);
         onEvent({ t: 'check', ...c });
@@ -618,23 +651,30 @@ async function run(
   }
 }
 
-/** One live check, asked every few seconds until it's up or its wait runs out. */
-async function waitUp(c: SiteRecipe['checks'][number], deps: RunnerDeps): Promise<CheckResult> {
+/**
+ * One live check, asked every few seconds until it's up or its wait runs out. A bundle check (`bundleRef`, check 2)
+ * reads up to 64 KB of the page and must find this run's bundle; a page still served from a cache is asked again.
+ * A bundle check with no bundle from this run is never up: the run didn't build what the page should load.
+ */
+async function waitUp(c: SiteRecipe['checks'][number], deps: RunnerDeps, bundleRef: string | null): Promise<CheckResult> {
   const base = { id: c.id, label: c.label, where: whereOf(c.url) };
+  if (c.expect === 'html-references-bundle' && bundleRef === null) return { ...base, state: 'unknown', detail: "This run built no bundle for the page to load, so it wasn't checked." };
   const until = deps.now() + CHECK_WAIT_MS[c.expect];
   let last: CheckResult = { ...base, state: 'unknown', detail: 'Not checked.' };
   for (;;) {
     try {
-      const r = await deps.get(c.url, CHECK_TIMEOUT);
+      const page = c.expect === 'html-references-bundle';
+      const r = await deps.get(c.url, CHECK_TIMEOUT, page ? BODY_MAX_PAGE : undefined);
       let body: unknown = null;
-      if (c.expect !== 'http-200' && r.body !== null) {
+      if (page) body = r.body;
+      else if (c.expect !== 'http-200' && r.body !== null) {
         try {
           body = JSON.parse(r.body);
         } catch {
           body = null;
         }
       }
-      const j = judgeCheck(c, r.status, body);
+      const j = judgeCheck(c, r.status, body, page ? bundleRef : null);
       last = { ...base, state: j.state, detail: j.detail };
     } catch {
       last = { ...base, state: 'unknown', detail: 'It could not be reached.' };

@@ -26,6 +26,11 @@ const V = { apiBefore: '0a0a0a0a-1111-4111-8111-111111111111', apiAfter: '0b0b0b
 // A made-up password, used only by these tests, with characters that need URL encoding.
 const DUMMY_PASSWORD = 'stub-Pa55:w/rd@%"x';
 
+/** The entry bundle the stub build writes, and a page that loads it (Expo's index.html shape). */
+const ENTRY = 'entry-0123456789abcdef0123456789abcdef.js';
+const OLD_ENTRY = 'entry-fedcba9876543210fedcba9876543210.js';
+const page = (entry: string) => `<!DOCTYPE html><html><head><title>Galexii</title></head><body><div id="root"></div><script src="/_expo/static/js/web/${entry}" defer></script></body></html>`;
+
 const status = (id: string) => `Created:  2026-12-01T12:00:00.000Z\nAuthor:   someone@example.com\nSource:   Upload\nVersion(s):  (100%) ${id}\n                 Created:  2026-12-01T12:00:00.000Z\n`;
 
 interface Call { exe: Exe; args: string[]; cwd: string; env: Record<string, string> }
@@ -42,6 +47,9 @@ function world(over: Partial<{
   /** Live answers, for a test that changes the folder while a given program runs (through `fail`). */
   headNow: () => string;
   statusNow: () => string;
+  /** Check 1's answer (default: found), and check 2's file names in the entry folder (default: one entry bundle). */
+  scan: { found: boolean; files: number } | null;
+  entries: string[] | null;
 }> = {}) {
   let headReads = 0;
   let statusReads = 0;
@@ -50,6 +58,9 @@ function world(over: Partial<{
   const records: string[] = [];
   const writes: { path: string; text: string }[] = [];
   const gets: string[] = [];
+  const getCaps: (number | null)[] = [];
+  const scans: { dir: string; needle: string }[] = [];
+  const listed: string[] = [];
   const sleeps: number[] = [];
   let clock = Date.parse('2026-12-02T15:00:00.000Z');
   let stateText = JSON.stringify({ lastApiCommit: LAST_API, lastWebCommit: LAST_WEB, lastMigration: over.lastMigration ?? '0041', lockHash: 'keep-me', updatedAt: '2026-12-01T10:00:00Z' });
@@ -119,9 +130,18 @@ function world(over: Partial<{
     async holders() {
       return over.holders === undefined ? [] : over.holders;
     },
-    async get(url) {
+    async get(url, _timeout, maxBytes) {
       gets.push(url);
-      return over.get ? over.get(url) : url.endsWith('/health') ? { status: 200, body: '{"ok":true}' } : url.endsWith('/db') ? { status: 200, body: '{"db":"up"}' } : { status: 200, body: '<html></html>' };
+      getCaps.push(maxBytes ?? null);
+      return over.get ? over.get(url) : url.endsWith('/health') ? { status: 200, body: '{"ok":true}' } : url.endsWith('/db') ? { status: 200, body: '{"db":"up"}' } : { status: 200, body: page(ENTRY) };
+    },
+    async scanBuilt(dir, needle) {
+      scans.push({ dir, needle });
+      return over.scan === undefined ? { found: true, files: 12 } : over.scan;
+    },
+    async fileNames(dir) {
+      listed.push(dir);
+      return over.entries === undefined ? [ENTRY, 'index-0123.js.map', 'other.js'] : over.entries;
     },
     baseEnv: () => over.baseEnv ?? { PATH: '/bin', USERPROFILE: '/home/owner', APPDATA: '/home/owner/AppData' },
     now: () => clock,
@@ -130,7 +150,7 @@ function world(over: Partial<{
       clock += ms;
     },
   };
-  return { deps, calls, records, writes, gets, sleeps, state: () => stateText };
+  return { deps, calls, records, writes, gets, getCaps, scans, listed, sleeps, state: () => stateText };
 }
 
 const LOCAL: RunnerLocal = {
@@ -584,4 +604,89 @@ test('programFor: no shell and no .cmd; npm is Node\'s own npm-cli.js, wrangler 
   assert.equal(wr?.file, node);
   assert.equal(programFor('wrangler', '/sites/galexii', 'win32', node, () => false), null, 'not installed is said, never looked up on PATH');
   assert.equal(programFor('npm', '/r', 'win32', node, () => false), null);
+});
+
+// ── The two deploy checks (decision K: before the first real deploy) ─────────
+
+const API_ORIGIN = 'https://ao-hq-001-api.ao-hq-api.workers.dev';
+const pagesServe = (entry: (url: string) => string) => (url: string) =>
+  url.endsWith('/health') ? { status: 200, body: '{"ok":true}' } : url.endsWith('/db') ? { status: 200, body: '{"db":"up"}' } : { status: 200, body: page(entry(url)) };
+
+test('check 1: the built JavaScript must point at the production API, before the web deploy', async () => {
+  const w = world();
+  const r = await deploy(GALEXII, LOCAL, req(), w.deps);
+  assert.equal(r.code, 'deployed', r.message);
+  assert.deepEqual(w.scans, [{ dir: join('/sites/galexii', 'apps', 'web-host', 'public', '_expo'), needle: API_ORIGIN }]);
+  assert.deepEqual(w.listed, [join('/sites/galexii', 'apps', 'web-host', 'public', '_expo', 'static', 'js', 'web')]);
+  const checked = w.records.map((l) => JSON.parse(l)).find((x) => x.kind === 'build-checked');
+  assert.deepEqual([checked.pointsAtApi, checked.entryBundle], [true, ENTRY]);
+  // In the order: the build, the check, then the web deploy.
+  const order = ran(w).filter((c) => /build:production|^wrangler deploy$/.test(c));
+  assert.deepEqual(order, ['npm run build:production -w @ao-hq/web-host', 'wrangler deploy']);
+});
+
+test("check 1 fails (not found, or can't tell): the web app is not deployed; Roll back only for an API deployed earlier", async () => {
+  for (const scan of [{ found: false, files: 40 }, null]) {
+    const w = world({ scan });
+    const r = await deploy(GALEXII, LOCAL, req(), w.deps);
+    assert.equal(r.code, 'failed', JSON.stringify(scan));
+    assert.match(r.message, /doesn't point at the production API \(ao-hq-001-api\.ao-hq-api\.workers\.dev\)/);
+    assert.match(r.message, /Nothing of Web app was deployed/);
+    if (scan === null) assert.match(r.message, /couldn't be read/);
+    assert.equal(ran(w).includes('wrangler deploy'), false, 'no web deploy');
+    assert.deepEqual(r.deployed.map((d) => d.part), ['api'], 'the API went live earlier in the run');
+    assert.equal(r.rollbackOffered, true);
+    assert.equal(ran(w).some((c) => c.includes('rollback')), false, 'nothing rolled back by itself');
+  }
+  // Web only: nothing at all went live, so nothing is offered.
+  const w = world({ scan: { found: false, files: 3 } });
+  const r = await deploy(GALEXII, LOCAL, req({ scope: 'web' }), w.deps);
+  assert.equal(r.code, 'failed');
+  assert.deepEqual(r.deployed, []);
+  assert.equal(r.rollbackOffered, false);
+});
+
+test('check 2 needs one entry bundle: none, or two, stops before the web deploy', async () => {
+  for (const entries of [[], ['index.js'], [ENTRY, OLD_ENTRY], null, ['entry-xyz.js', 'entry-0123.js'], ['entry-xyz.js'], ['entry-0123456789ABCDEF.js'], [`${ENTRY}.map`]]) {
+    const w = world({ entries });
+    const r = await deploy(GALEXII, LOCAL, req({ scope: 'web' }), w.deps);
+    assert.equal(r.code, 'failed', JSON.stringify(entries));
+    assert.match(r.message, /entry bundle/);
+    assert.equal(ran(w).includes('wrangler deploy'), false);
+  }
+});
+
+test("check 2: the live pages must load this run's bundle, read up to 64 KB, asked again while a cache serves the old one", async () => {
+  // app.galexii.com serves the old bundle for its first 3 asks (a cache), then the new one.
+  let asks = 0;
+  const w = world({ get: pagesServe((url) => (url.includes('app.galexii') && ++asks <= 3 ? OLD_ENTRY : ENTRY)) });
+  const r = await deploy(GALEXII, LOCAL, req({ scope: 'web' }), w.deps);
+  assert.equal(r.code, 'deployed', r.message);
+  assert.deepEqual(r.checks.map((c) => [c.id, c.state]), [['app', 'up'], ['workers-dev', 'up']]);
+  assert.equal(asks, 4, 'asked again until the new bundle showed');
+  const pages = w.gets.map((u, i) => [u, w.getCaps[i]] as const).filter(([u]) => !u.endsWith('/health') && !u.endsWith('/db'));
+  assert.ok(pages.length >= 2 && pages.every(([, cap]) => cap === 64 * 1024), 'a page is read up to 64 KB');
+});
+
+test('a bundle check with no bundle from this run is never up (a recipe whose build step is missing)', async () => {
+  const noBuild = { ...GALEXII, steps: GALEXII.steps.filter((s) => s.id !== 'web-build').map((s, i) => ({ ...s, n: i + 1 })) };
+  const w = world();
+  const r = await deploy(noBuild, LOCAL, req({ scope: 'web' }), w.deps);
+  assert.equal(r.code, 'check-failed', r.message);
+  assert.deepEqual(r.checks.map((c) => [c.state, c.detail]), [
+    ['unknown', "This run built no bundle for the page to load, so it wasn't checked."],
+    ['unknown', "This run built no bundle for the page to load, so it wasn't checked."],
+  ]);
+});
+
+test('check 2 never matches: check-failed after the full wait, Roll back offered, nothing rolled back', async () => {
+  const w = world({ get: pagesServe(() => OLD_ENTRY) });
+  const r = await deploy(GALEXII, LOCAL, req({ scope: 'web' }), w.deps);
+  assert.equal(r.code, 'check-failed', r.message);
+  assert.deepEqual(r.checks.map((c) => c.state), ['down', 'down']);
+  assert.match(r.checks[0].detail ?? '', /doesn't load this deploy's bundle \(entry-0123456789abcdef0123456789abcdef\.js\) yet/);
+  assert.equal(r.rollbackOffered, true);
+  assert.equal(ran(w).some((c) => c.includes('rollback')), false);
+  // The whole wait: 300 s, asked every 5 s.
+  assert.ok(w.sleeps.reduce((a, b) => a + b, 0) >= 300_000 - 5_000);
 });

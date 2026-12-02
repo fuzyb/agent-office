@@ -49,21 +49,49 @@ export interface SitePart {
   versionStatus: Command;
   /** Rolls back to `{versionId}`. Not run by D1. */
   rollback: Command;
+  /**
+   * What the part's build must say before it deploys, and how its page names the bundle (the deploy runner's checks
+   * 1 and 2). Absent or `null` for a part with no build.
+   */
+  build?: PartBuild | null;
+}
+
+/** A part's build output, as the deploy runner checks it. */
+export interface PartBuild {
+  /** The build's output folder, relative to the site's folder. */
+  outDir: string;
+  /** Check 1: the live check whose origin (the production API) the built JavaScript must contain. */
+  mustReferenceOriginOf: string;
+  /** Check 2: the folder of the entry bundle (`entry-<hash>.js`), relative to `outDir`. */
+  entryDir: string;
+  /** Check 2: the path the page loads that folder from, e.g. "/_expo/static/js/web/". */
+  entryUrl: string;
 }
 
 /**
  * A live check. GET only, no credentials, no redirects followed, at most 4 KB of the body read.
  * - `json-ok`: the body is JSON with `ok: true`;
  * - `json-db-up`: the body is JSON with `db: "up"`;
- * - `http-200`: the answer is 200.
+ * - `http-200`: the answer is 200;
+ * - `html-references-bundle`: the answer is 200, and (during a deploy) its HTML loads the bundle this run built
+ *   (the part's `build.entryUrl` + `entry-<hash>.js`; up to 64 KB of the page is read). The read-only status panel
+ *   has no run, so it judges this as `http-200` and says the bundle is checked only during a deploy.
  */
 export interface LiveCheck {
   id: string;
   label: string;
   part: string;
   url: string;
-  expect: 'json-ok' | 'json-db-up' | 'http-200';
+  expect: CheckKind;
 }
+
+export type CheckKind = 'json-ok' | 'json-db-up' | 'http-200' | 'html-references-bundle';
+export const CHECK_KINDS: readonly CheckKind[] = ['json-ok', 'json-db-up', 'http-200', 'html-references-bundle'];
+
+/** The name of a built entry bundle: what check 2 looks for on the page. */
+export const ENTRY_BUNDLE = /^entry-[0-9a-f]{16,64}\.js$/;
+/** A page path a bundle folder is served from: starts and ends with "/", plain segments only. */
+const ENTRY_URL = /^\/([A-Za-z0-9_][A-Za-z0-9._-]*\/)+$/;
 
 export type StepKind =
   | 'precheck' | 'git' | 'migrations-check' | 'install' | 'account' | 'confirm'
@@ -192,6 +220,19 @@ export function recipeProblems(r: SiteRecipe): string[] {
     checks.add(c.id);
     if (!parts.has(c.part)) out.push(`check ${c.id}: no part ${c.part}`);
     if (!isLiveUrl(c.url)) out.push(`check ${c.id}: the URL must be https with no credentials, query or fragment`);
+    if (!CHECK_KINDS.includes(c.expect)) out.push(`check ${c.id}: unknown kind`);
+    // The bundle check needs the part's build: it's a page check of a part that builds one.
+    if (c.expect === 'html-references-bundle' && !r.parts.find((p) => p.id === c.part)?.build) out.push(`check ${c.id}: a bundle check needs its part's build`);
+  }
+  for (const p of r.parts) {
+    const b = p.build;
+    if (!b) continue;
+    const rel = (v: string) => REL.test(v) && v !== '.' && !v.split('/').includes('..');
+    if (!rel(b.outDir)) out.push(`part ${p.id}: the build folder is not inside the site's folder`);
+    if (!rel(b.entryDir)) out.push(`part ${p.id}: the entry bundle folder is not inside the build folder`);
+    if (!ENTRY_URL.test(b.entryUrl) || b.entryUrl.split('/').includes('..')) out.push(`part ${p.id}: the entry bundle's page path is not a plain path`);
+    const api = r.checks.find((c) => c.id === b.mustReferenceOriginOf);
+    if (!api) out.push(`part ${p.id}: the build must point at check ${b.mustReferenceOriginOf}, which doesn't exist`);
   }
   r.steps.forEach((s, i) => {
     if (s.n !== i + 1) out.push(`step ${s.id}: numbered ${s.n}, expected ${i + 1}`);

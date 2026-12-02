@@ -166,8 +166,12 @@ Run them when Phase A starts, again after any update to either app, and once mor
   - **Asks you to type IDLE** (step 1).
   - **Backs up both shortcuts** with today's date, never overwriting (a second backup that day gets `-2`), and checks each copy byte for byte and by its target.
   - **Then makes the changes:** creates "Mission Control (backup)", creates "Icathos" on the desktop, and removes the old desktop shortcut.
-  - **Undoes everything if any change fails:** removes what it created, restores both shortcuts from the backups, checks them, and stops.
+  - **Undoes everything if any change fails,** newest change first: restores both shortcuts from the backups and checks them, removes what it created, and stops.
+    - **Each undo step runs even if one before it failed.**
+    - Anything it couldn't restore and check is printed as "COULD NOT VERIFY the restore: copy `<backup>` back to `<shortcut>` by hand". Anything it couldn't remove is printed as "COULD NOT REMOVE … delete it by hand".
+    - The last line then says "NOT FULLY UNDONE". The backups are always kept and named.
 - **One difference from step 5:** the taskbar's "AI Operations HQ" shortcut is repointed at Icathos **in place, keeping its file name**, because renaming a pinned shortcut's file can break the pin. Unpin it and pin "Icathos" again by hand if the old name or icon shows.
+  - **Open "Mission Control (backup)" right after the run,** while Mission Control isn't running, and see it start. The script checks that shortcut's target, arguments and folder but can't open it, so step 4's check now comes after step 5. If it doesn't start, use the backups (section 8).
 - **It never starts, stops or touches a running program,** and never reads or writes anything of Mission Control's except the two shortcut files.
 
 ---
