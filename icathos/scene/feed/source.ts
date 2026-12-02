@@ -25,19 +25,39 @@ import { FIXTURE_NOW, createFixtureBackend } from '../../server/fixtures.js';
 /** How a state change reached the map: a snapshot places units where they are; events make them walk. */
 export type ChangeKind = 'snapshot' | 'events' | 'status';
 
+/** What the map and the panels read: one ClientStore, with the status to show, whichever backend feeds it. */
 export interface FeedSource {
+  /** 'fixture': sample data (dev and preview), labelled so on screen; 'live': the office's read-only observer. */
+  readonly mode: 'fixture' | 'live';
   readonly store: ClientStore;
-  readonly backend: FakeBackend;
-  /** Every message the transport sent to the backend, as sent (for tests). */
-  readonly sent: readonly ClientMessage[];
-  /** Move the fixture on to `ms` after start: run the timeline and deliver replies that are due. */
+  /**
+   * The status to show: the store's, except that a live feed is never 'live' while its link to the office is
+   * down (connecting before the first answer, resyncing while it reconnects).
+   */
+  readonly status: SyncStatus;
+  /**
+   * The state to show: the store's, except that a live feed has none until the office first answers (so the map
+   * and the panels both say "connecting", with no figures).
+   */
+  readonly state: ReadonlySnapshot | null;
+  /** Called every frame with the ms since start: the fixture runs its timeline; a live feed does its own timing. */
   tick(ms: number): void;
-  /** The fixture's clock (epoch ms): the time the fake backend stamps its readings and events with. */
+  /** The feed's clock (epoch ms), which the panels age readings by. */
   now(): number;
-  /** Hear every change of the store; returns a function that stops hearing them. */
+  /** Hear every change (state or status); returns a function that stops hearing them. */
   subscribe(fn: (state: ReadonlySnapshot | null, status: SyncStatus, kind: ChangeKind) => void): () => void;
   /** Test hook: a push from `ahead` positions on (2 = one event missed), as a dropped message would cause. */
   injectGap(ahead?: number): void;
+  /** Teardown: close any connection and stop any timer. Safe to call more than once. */
+  dispose(): void;
+}
+
+/** The fixture feed, with what its tests look at. */
+export interface FixtureFeedSource extends FeedSource {
+  readonly mode: 'fixture';
+  readonly backend: FakeBackend;
+  /** Every message the transport sent to the backend, as sent (for tests). */
+  readonly sent: readonly ClientMessage[];
 }
 
 /** Replies to the store's hellos arrive this long after they are asked for (the first connect is immediate). */
@@ -74,7 +94,7 @@ export const TIMELINE: readonly { at: number; run: (b: FakeBackend) => void }[] 
   { at: 26_000, run: (b) => void b.report('fx-builder', 'done') },
 ];
 
-export function createFeedSource(): FeedSource {
+export function createFeedSource(): FixtureFeedSource {
   let now = 0;
   const backend = createFixtureBackend(() => FIXTURE_NOW + now);
   const listeners: ((s: ReadonlySnapshot | null, st: SyncStatus, k: ChangeKind) => void)[] = [];
@@ -111,7 +131,15 @@ export function createFeedSource(): FeedSource {
   };
 
   return {
+    mode: 'fixture',
     store,
+    get status() {
+      return store.status;
+    },
+    get state() {
+      return store.state;
+    },
+    dispose() {},
     backend,
     sent,
     tick(ms) {
