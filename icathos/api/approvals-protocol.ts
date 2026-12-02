@@ -49,10 +49,23 @@ export type ApprovalErrorCode =
   | 'not-held'
   | 'already-held'
   /** Valid, but nothing executes it yet (S4-M4). */
-  | 'not-available';
+  | 'not-available'
+  // The owner's merge (S4-M3, icathos/docs/stage4-m3-design.md): additive, still API v2.
+  /** The emergency stop is on: nothing merges until an admin resumes it. */
+  | 'stopped'
+  /** Another merge on this floor is running: try again when it finishes. */
+  | 'busy'
+  /** The branch is behind main: ask for changes ("merge main"), then look again. */
+  | 'behind'
+  /** Any other reason the office refused, said in `message` (the exact reason is in the office's record). */
+  | 'refused';
 
 export type ApprovalCommandResult =
-  | { ok: true; seq: number }
+  /**
+   * Done. For a merge, also the merge commit and the tree check: `mismatch` is merged too (the merged tree isn't the
+   * head that was approved; nothing was reverted), and `unverified` means the trees couldn't be read.
+   */
+  | { ok: true; seq: number; mergeCommit?: string; tree?: 'verified' | 'mismatch' | 'unverified'; message?: string }
   | { ok: false; code: ApprovalErrorCode; message: string };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

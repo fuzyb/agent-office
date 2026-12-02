@@ -70,21 +70,68 @@ export interface MergePr {
   reasons: string[];
 }
 
-export type AuditKind = 'decision' | 'approval' | 'revoked' | 'attempt' | 'merging' | 'merged' | 'blocked' | 'policy' | 'stop' | 'resume' | 'assigned' | 'routed' | 'escalated';
+export type AuditKind =
+  | 'decision' | 'approval' | 'revoked' | 'attempt' | 'merging' | 'merged' | 'blocked' | 'policy' | 'stop' | 'resume' | 'assigned' | 'routed' | 'escalated'
+  // The owner's own merge from the Icathos desktop app (S4-M3, server/merge/owner.ts).
+  | 'owner-approve-click' | 'owner-refused' | 'owner-merging' | 'owner-merged'
+  | 'tree-verified' | 'tree-mismatch' | 'tree-unverified'
+  // Reserved for the follow-up that builds Ask for changes and Hold (no code writes them yet).
+  | 'owner-changes-asked' | 'owner-hold' | 'owner-hold-released';
+
+/** A review counted toward an owner's merge, as the record keeps it: who, on which provider, and when. */
+export interface AuditReview {
+  reviewer: string;
+  provider?: string;
+  kind: 'worker' | 'human';
+  at: number;
+}
 
 /** One line of the permanent record. Nothing in it is a credential. */
 export interface AuditEntry {
   at: number;
   repo: string;
   kind: AuditKind;
-  /** A person's name, or 'office' for what the office decided by itself. */
+  /** A person's name, or 'office' for what the office decided by itself. For the owner's merge, the session's account name. */
   by: string;
   pr?: number;
   sha?: string;
   ok?: boolean;
   reasons?: string[];
   mergeCommit?: string;
+  // The owner's merge (S4-M3). All optional: older lines don't have them.
+  /** The owner's account id, from the session, never a typed name. */
+  byId?: string;
+  /** Why an owner's merge was refused (an `OwnerMergeCode`). */
+  code?: string;
+  method?: MergeMethod;
+  source?: 'icathos-desktop';
+  base?: string;
+  /** The base's tip when the tree was pre-checked. */
+  baseSha?: string;
+  requiredChecks?: string[];
+  reviews?: AuditReview[];
+  headTree?: string;
+  mergeTree?: string;
+  /** Reserved for Ask for changes and Hold. */
+  toWorkerId?: string;
+  textLength?: number;
+  reason?: string;
 }
+
+/**
+ * Why the owner's merge refused (server/merge/owner.ts; icathos/docs/stage4-m3-design.md §2.2). `not-owner` and
+ * `desktop-only` are the owner route's own rule, asked again after every wait and right before the merge.
+ */
+export type OwnerMergeCode =
+  | 'stopped' | 'not-owner' | 'desktop-only' | 'unknown-approval' | 'confirm-mismatch' | 'already-merged' | 'busy' | 'audit-failed'
+  | 'head-moved' | 'not-open' | 'fork' | 'base' | 'diff-unreadable' | 'files-unseen' | 'owner-only-confirm' | 'no-permission'
+  | 'no-required-checks' | 'not-enforced' | 'behind' | 'not-mergeable' | 'refused' | 'not-ready' | 'no-review' | 'strict-reviews'
+  | 'void' | 'github-refused' | 'not-merged-after';
+
+/** What the owner's merge answers. A merge whose tree couldn't be verified or didn't match is still `ok: true`: it merged. */
+export type OwnerMergeResult =
+  | { ok: true; mergeCommit: string; tree: 'verified' | 'mismatch' | 'unverified'; message: string }
+  | { ok: false; code: OwnerMergeCode; message: string };
 
 export interface MergeViewState {
   floorId: string;
