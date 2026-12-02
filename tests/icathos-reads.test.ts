@@ -188,5 +188,5 @@ test("Scene's finding: the real manager's read path never calls the sign-ins, ne
   const field = src('manager.ts').split('\n').find((l) => l.includes('readonly icathos = '))!;
   assert.equal(/runAs|apply|env/.test(field), false, "the reads' field gives them no environment or sign-in store");
   // The launch records the folders once, from the environment it has just built (after any account's sign-ins).
-  assert.match(src('manager.ts'), /this\.runAs\.apply\(w\.owner, env, \[this\.dir, cwd\]\);\n\s*\}\n\s*adapter\?\.usage\?\.locate\?\.\(this\.handleOf\(w\), cwd, env\);\n\s*this\.icathos\.launched\(info\.id, env\);/);
+  assert.match(src('manager.ts').replace(/\r\n/g, '\n'), /this\.runAs\.apply\(w\.owner, env, \[this\.dir, cwd\]\);\n\s*\}\n\s*adapter\?\.usage\?\.locate\?\.\(this\.handleOf\(w\), cwd, env\);\n\s*this\.icathos\.launched\(info\.id, env\);/);
 });
