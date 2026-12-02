@@ -97,7 +97,7 @@ test('real office states reach the Icathos store: starting → working → needs
   assert.equal(JSON.stringify(p.store.state).includes('SECRET'), false, 'no prompt or title reaches Icathos');
 });
 
-test('not running is unknown (never busy); a worker sent home leaves; no paused state can come from the office', () => {
+test('not running is unknown (never busy); a worker sent home leaves; with no pause set, no paused state', () => {
   const p = pipeline();
   p.open(null);
   p.store.connect();
@@ -114,7 +114,7 @@ test('not running is unknown (never busy); a worker sent home leaves; no paused 
   assert.equal(unit(p.store), undefined);
 });
 
-test('every command is not-available (read-only Stage 2; pause is Stage 3), and nothing changes', () => {
+test("every command is not-available (read-only; pause goes to the office's own route), and nothing changes", () => {
   const p = pipeline();
   p.report(info({ status: 'working' }));
   p.open(null);
@@ -126,7 +126,7 @@ test('every command is not-available (read-only Stage 2; pause is Stage 3), and 
     const r = p.live.command(c);
     assert.equal(r.ok, false);
     assert.equal(!r.ok && r.code, 'not-available');
-    if (c.type === 'worker.pause') assert.match(!r.ok ? r.message : '', /Stage 3/);
+    if (c.type === 'worker.pause') assert.match(!r.ok ? r.message : '', /office's own route/);
   }
   assert.equal(p.live.snapshot(), before);
 });
