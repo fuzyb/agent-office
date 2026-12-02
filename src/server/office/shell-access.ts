@@ -5,8 +5,10 @@
 // - only the session whose account is the named owner may open one, attach to one, type into or resize
 //   one, prompt one, wake one, or drop a file into one;
 // - with no owner named (option (i)), or with the named owner's account revoked or gone, nobody may.
-// Agent workers are not affected. Every shell path calls `shellRefusal` (ws/handlers/workers.ts,
-// http/routes/files.ts), and `sweepShellViewers` detaches anyone who no longer may (office/people.ts).
+// Agent workers are not affected. The paths above call `shellRefusal` (ws/handlers/workers.ts,
+// http/routes/files.ts), each again at the effect after any wait, and `sweepShellViewers` detaches anyone
+// who no longer may (office/people.ts). Not covered here: shell screen frames and terminal search, which
+// reach people by other paths; that is decision J, Sky's.
 
 import type { OwnerState } from '../accounts.js';
 

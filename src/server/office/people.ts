@@ -43,8 +43,14 @@ export function people(ctx: Ctx): People {
   };
   /**
    * Detaches everyone who may no longer use the shell workers they are attached to (office/shell-access.ts):
-   * after an owner is named, changed, revoked or cleared at the terminal, or an account changes. Live
-   * terminal output only goes to attached viewers, so this also ends their stream. Returns how many it detached.
+   * after an owner is named, changed, revoked or cleared at the terminal, or an account changes. Returns how
+   * many it detached.
+   *
+   * What this ends, exactly: their attach stream (the live `term.data` the office sends to a worker's attached
+   * viewers) and their resync snapshots (`term.snapshot`; the resync also skips them, office/timers.ts). Their
+   * input and resize were already refused on every message.
+   * What it does NOT end: shell screen frames and terminal search, which reach people by other paths
+   * (Reviewer C, fuzyb/agent-office#63). Closing those is decision J, Sky's; it is not done here.
    */
   const sweepShellViewers = (): number => {
     let n = 0;
