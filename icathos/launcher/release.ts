@@ -4,7 +4,11 @@
 // own build and test steps, never through a shell, with fixed argument arrays and a clean environment.
 //
 // Where things live (`launcherHome`), under %LOCALAPPDATA%\Icathos:
-//   releases\<sha>\   a detached checkout of fuzyb/agent-office at one commit, built in place;
+//   releases\<sha>\   a detached checkout of fuzyb/agent-office at one commit, built in place; its node_modules
+//                     folders hold one junction per package, into the shared store below, and no package of its own;
+//   modules\<key>\    the shared package store (fuzyb/agent-office#42 §3.2): node_modules\ and icathos\node_modules\,
+//                     installed by the owner, one per package set (`packageKey`: the two lockfiles and the Electron
+//                     pins). Outside releases\, so pruning a release can never take packages another release runs on;
 //   cache\agent-office.git   the bare cache clone that `check` fetches into;
 //   current.json      {sha, previous, at}, replaced atomically (write, then rename);
 //   updates.jsonl     one line per step: who, from, to, step, result, and a redacted reason.
@@ -16,7 +20,7 @@
 //   U-5  no secret reaches a record or a result: a clean environment, and redacted first lines only;
 //   U-6  a changed lockfile or Electron pin stops the update with the reason; nothing here ever installs anything
 //        (Decision 15).
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   appendFileSync,
   closeSync,
@@ -48,10 +52,13 @@ export const isSha = (s: unknown): s is string => typeof s === 'string' && SHA.t
 
 export const PACKAGES_MESSAGE = 'This update changes packages; installing them is yours to run.';
 export const ELECTRON_MESSAGE = 'This update changes the Electron version; installing it is yours to run.';
+export const STORE_MESSAGE = "This version's packages aren't in the shared package store; installing them is yours to run.";
 
 export interface LauncherHome {
   home: string;
   releasesDir: string;
+  /** The shared package store: modules\<packageKey>\ (never inside releases\). */
+  modulesDir: string;
   cacheRepo: string;
   currentFile: string;
   recordFile: string;
@@ -63,6 +70,7 @@ export function launcherHome(localAppData: string): LauncherHome {
   return {
     home,
     releasesDir: path.join(home, 'releases'),
+    modulesDir: path.join(home, 'modules'),
     cacheRepo: path.join(home, 'cache', 'agent-office.git'),
     currentFile: path.join(home, 'current.json'),
     recordFile: path.join(home, 'updates.jsonl'),
@@ -193,7 +201,7 @@ export async function checkForUpdate(o: CheckOptions): Promise<CheckResult> {
 // ---------------------------------------------------------------------------------------------------------------
 // 2. Stage
 
-export type StageRefusal = 'bad-sha' | 'not-main-tip' | 'no-current' | 'electron-changed' | 'packages-changed' | 'folder-taken';
+export type StageRefusal = 'bad-sha' | 'not-main-tip' | 'no-current' | 'electron-changed' | 'packages-changed' | 'no-package-store' | 'folder-taken';
 
 export type StageResult =
   | { kind: 'staged'; dir: string; reused: boolean; linked: number }
@@ -203,8 +211,10 @@ export type StageResult =
 export interface StageOptions extends Runner {
   cacheRepo: string;
   releasesDir: string;
+  /** The shared package store (LauncherHome.modulesDir): the release links to modules\<packageKey>\. */
+  modulesDir: string;
   sha: string;
-  /** current.json: whose packages the new release shares. */
+  /** current.json: the release whose lockfiles and Electron pins the new one must match (Decision 15). */
   current: Current | null;
 }
 
@@ -212,8 +222,29 @@ export interface StageOptions extends Runner {
 export const LOCKFILES = ['package-lock.json', 'icathos/package-lock.json'] as const;
 /** The package.json files whose `electron` pin is compared. */
 const PIN_FILES = ['package.json', 'icathos/package.json'] as const;
-/** The node_modules folders a staged release borrows from the current one, entry by entry. */
+/** The node_modules folders a release links to the shared store, entry by entry (the same paths inside the store). */
 export const MODULE_DIRS = ['node_modules', 'icathos/node_modules'] as const;
+
+const PACKAGE_KEY = /^[0-9a-f]{16}$/;
+
+/**
+ * The package set a commit needs, as a short hash of its two lockfiles (git blob ids) and its Electron pins: the name
+ * of its folder in the shared store. Two commits with the same key run on the same installed packages.
+ */
+export async function packageKey(r: Runner, cacheRepo: string, sha: string): Promise<string | Error> {
+  const pins = await electronPins(r, cacheRepo, sha);
+  if (pins instanceof Error) return pins;
+  const locks: (string | null)[] = [];
+  for (const file of LOCKFILES) locks.push(await blobId(r, cacheRepo, sha, file));
+  return createHash('sha256').update(JSON.stringify({ locks, pins })).digest('hex').slice(0, 16);
+}
+
+/** The store folder for a package key, or null if the key isn't one (so no path is ever built from anything else). */
+export function storeDir(modulesDir: string, key: string): string | null {
+  if (!PACKAGE_KEY.test(key)) return null;
+  const dir = path.join(path.resolve(modulesDir), key);
+  return isInside(modulesDir, dir) ? dir : null;
+}
 
 async function blobId(r: Runner, cacheRepo: string, sha: string, file: string): Promise<string | null> {
   return revParse(r, cacheRepo, `${sha}:${file}`);
@@ -239,18 +270,18 @@ async function electronPins(r: Runner, cacheRepo: string, sha: string): Promise<
 }
 
 /**
- * Check a release out into releases\<sha>\ beside the running one, and give it the current release's packages.
- * Refuses, creating nothing, unless `sha` is the cache's main tip and its lockfiles and Electron pin match the current
- * release's. A folder left by an earlier failed stage is reused only if it is a clean checkout of `sha`.
+ * Check a release out into releases\<sha>\ beside the running one, and link it to its packages in the shared store
+ * (modules\<packageKey>\), never to another release's folder. Refuses, creating nothing, unless `sha` is the cache's
+ * main tip, its lockfiles and Electron pin match the current release's (Decision 15), and its package set is already
+ * installed in the store. A folder left by an earlier failed stage is reused only if it is a clean checkout of `sha`.
  */
 export async function stageRelease(o: StageOptions): Promise<StageResult> {
   if (!isSha(o.sha)) return { kind: 'refused', reason: 'bad-sha', message: 'A release is named by a full commit SHA.' };
   const tip = await tipOf(o, o.cacheRepo);
   if (tip !== o.sha) return { kind: 'refused', reason: 'not-main-tip', message: 'Only the latest commit on main is installed.' };
   if (!o.current || !isSha(o.current.sha)) {
-    return { kind: 'refused', reason: 'no-current', message: "There's no installed release to share packages with; the first install is yours to run." };
+    return { kind: 'refused', reason: 'no-current', message: "There's no installed release to compare packages with; the first install is yours to run." };
   }
-  const currentDir = path.join(o.releasesDir, o.current.sha);
 
   const pinsNew = await electronPins(o, o.cacheRepo, o.sha);
   const pinsOld = await electronPins(o, o.cacheRepo, o.current.sha);
@@ -262,6 +293,11 @@ export async function stageRelease(o: StageOptions): Promise<StageResult> {
       return { kind: 'refused', reason: 'packages-changed', message: PACKAGES_MESSAGE };
     }
   }
+  const key = await packageKey(o, o.cacheRepo, o.sha);
+  if (key instanceof Error) return { kind: 'failed', message: key.message };
+  const store = storeDir(o.modulesDir, key);
+  if (!store) return { kind: 'failed', message: 'The package store folder would be outside modules.' };
+  if (!existsSync(path.join(store, MODULE_DIRS[0]))) return { kind: 'refused', reason: 'no-package-store', message: STORE_MESSAGE };
 
   const dir = path.join(path.resolve(o.releasesDir), o.sha);
   if (!isInside(o.releasesDir, dir)) return { kind: 'failed', message: 'The release folder would be outside releases.' };
@@ -280,7 +316,7 @@ export async function stageRelease(o: StageOptions): Promise<StageResult> {
   let linked = 0;
   try {
     for (const sub of MODULE_DIRS) {
-      const from = path.join(currentDir, sub);
+      const from = path.join(store, sub);
       if (existsSync(from)) linked += linkModules(from, path.join(dir, sub));
     }
   } catch (e) {
@@ -301,8 +337,10 @@ async function isCleanCheckout(r: Runner, releasesDir: string, dir: string, sha:
 }
 
 /**
- * Give `to` the packages of `from`: one junction per folder entry (to the entry's real path), a copy of each file
- * entry. Never deletes, never replaces an entry that is already there, never installs.
+ * Give `to` the packages of `from` (a store folder): one junction per folder entry (to the entry's real path), a copy
+ * of each file entry. Never deletes, never replaces an entry that is already there, never installs. Folders a build
+ * creates at the top of node_modules (`.vite`, `.cache`) are therefore the release's own, not the store's; a build
+ * writing inside a package folder still writes into the store, which every release with that package key shares.
  */
 export function linkModules(from: string, to: string): number {
   mkdirSync(to, { recursive: true });
@@ -319,6 +357,54 @@ export function linkModules(from: string, to: string): number {
     }
   }
   return n;
+}
+
+/**
+ * The release folders (names under releases\) that the given releases' packages actually live in: each top-level
+ * entry of their node_modules folders (and the folders themselves) is resolved to its real path, and any that lands
+ * inside another release's folder names that release. With the shared store this is empty; it is the safety net for
+ * a layout where a release holds packages itself (an owner's install into a release, or one linked before the store).
+ * Read-only: it lists and resolves, never follows into packages, never changes anything.
+ */
+export function releasesDependedOn(releasesDir: string, names: readonly string[]): Set<string> {
+  const root = path.resolve(releasesDir);
+  let realRoot: string;
+  try {
+    realRoot = realpathSync(root);
+  } catch {
+    return new Set();
+  }
+  const out = new Set<string>();
+  const owner = (p: string): string | null => {
+    let real: string;
+    try {
+      real = realpathSync(p);
+    } catch {
+      return null;
+    }
+    const rel = path.relative(realRoot, real);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
+    return rel.split(path.sep)[0] ?? null;
+  };
+  for (const name of names) {
+    if (!isSha(name)) continue;
+    for (const sub of MODULE_DIRS) {
+      const dir = path.join(root, name, sub);
+      const self = owner(dir);
+      if (self && self !== name) out.add(self);
+      let entries: string[] = [];
+      try {
+        entries = readdirSync(dir);
+      } catch {
+        continue;
+      }
+      for (const e of entries) {
+        const o = owner(path.join(dir, e));
+        if (o && o !== name && isSha(o)) out.add(o);
+      }
+    }
+  }
+  return out;
 }
 
 function lstatOrNull(p: string) {
@@ -551,7 +637,7 @@ export async function prepareUpdate(
   const to = isSha(o.sha) ? o.sha : null;
   const rec = (e: Omit<UpdateRecord, 'at' | 'who' | 'from' | 'to'>) => appendRecord(o.home.recordFile, { who: o.who, from, to, ...e }, now);
 
-  const staged = await stageRelease({ git: o.git, env: o.env, cacheRepo: o.home.cacheRepo, releasesDir: o.home.releasesDir, sha: o.sha, current });
+  const staged = await stageRelease({ git: o.git, env: o.env, cacheRepo: o.home.cacheRepo, releasesDir: o.home.releasesDir, modulesDir: o.home.modulesDir, sha: o.sha, current });
   if (staged.kind === 'refused') {
     rec({ step: 'stage', result: 'refused', reason: staged.message });
     return staged;

@@ -64,9 +64,17 @@ test('pruning keeps the newest three and never the current, the previous or a fo
     { name: 'notes', stagedAt: 0 },
     { name: `${s('7')}.tmp`, stagedAt: 0 },
   ];
-  assert.deepEqual(pruneCandidates(folders, { sha: s('6'), previous: s('5') }), [s('3'), s('2'), s('1')]);
+  assert.deepEqual(pruneCandidates(folders, { sha: s('6'), previous: s('5') }, []), [s('3'), s('2'), s('1')]);
   // An older current and previous (after newer releases failed to stage) are still kept.
-  assert.deepEqual(pruneCandidates(folders, { sha: s('2'), previous: s('1') }), [s('3')]);
-  assert.deepEqual(pruneCandidates(folders, null, 10), []);
-  assert.deepEqual(pruneCandidates([], null), []);
+  assert.deepEqual(pruneCandidates(folders, { sha: s('2'), previous: s('1') }, []), [s('3')]);
+  assert.deepEqual(pruneCandidates(folders, null, [], 10), []);
+  assert.deepEqual(pruneCandidates([], null, []), []);
+});
+
+test('pruning never offers a release the current or previous one depends on', () => {
+  const s = (c: string) => c.repeat(40);
+  const folders = [1, 2, 3, 4, 5].map((n) => ({ name: s(String(n)), stagedAt: n }));
+  // Release 1 holds packages that releases 4 and 5 run on (a layout from before the shared store): never offered.
+  assert.deepEqual(pruneCandidates(folders, { sha: s('5'), previous: s('4') }, new Set([s('1')])), [s('2')]);
+  assert.deepEqual(pruneCandidates(folders, { sha: s('5'), previous: s('4') }, []), [s('2'), s('1')]);
 });

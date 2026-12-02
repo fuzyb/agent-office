@@ -7,14 +7,18 @@ import { after, before, describe, test } from 'node:test';
 import {
   CurrentFileError,
   ELECTRON_MESSAGE,
+  MODULE_DIRS,
   PACKAGES_MESSAGE,
+  STORE_MESSAGE,
   checkForUpdate,
   ensureCache,
   isInside,
   launcherHome,
+  linkModules,
   prepareUpdate,
   readCurrent,
   readRecords,
+  releasesDependedOn,
   rollbackCurrent,
   rolledBackShas,
   stageRelease,
@@ -23,7 +27,8 @@ import {
   writeCurrent,
   type Step,
 } from '../../launcher/release.js';
-import { BASE_FILES, installFirst, makeWorld, type World } from './world.js';
+import { pruneCandidates } from '../../launcher/decide.js';
+import { BASE_FILES, fillStore, installFirst, installLegacy, makeWorld, storeOf, type World } from './world.js';
 
 const yes = async () => true;
 const none = new Set<string>();
@@ -142,18 +147,20 @@ describe('check (U-1, Decision 14)', () => {
 describe('stage (U-1, U-6)', () => {
   let w: World;
   let c1: string;
-  let currentDir: string;
+  let store: string;
   before(async () => {
     w = await makeWorld();
     c1 = await w.commit(BASE_FILES, 'First release');
     await ensureCache({ env: w.env, cacheRepo: w.home.cacheRepo, url: w.upstream });
     await w.git(w.home.cacheRepo, ['fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main']);
-    currentDir = await installFirst(w, c1);
+    await installFirst(w, c1);
+    store = await storeOf(w, c1);
   });
   after(() => w.dispose());
 
   const fetchMain = () => w.git(w.home.cacheRepo, ['fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main']);
-  const stage = (sha: string) => stageRelease({ env: w.env, cacheRepo: w.home.cacheRepo, releasesDir: w.home.releasesDir, sha, current: readCurrent(w.home.currentFile) });
+  const stage = (sha: string) =>
+    stageRelease({ env: w.env, cacheRepo: w.home.cacheRepo, releasesDir: w.home.releasesDir, modulesDir: w.home.modulesDir, sha, current: readCurrent(w.home.currentFile) });
 
   test('refuses anything but a full SHA', async () => {
     for (const bad of ['main', 'HEAD', 'origin/main', c1.toUpperCase(), c1.slice(0, 7), `../${c1}`, `${c1} --force`, '-n', '']) {
@@ -162,7 +169,7 @@ describe('stage (U-1, U-6)', () => {
     }
   });
 
-  test('stages the main tip beside the current release, sharing its packages by junctions', async () => {
+  test('stages the main tip beside the current release, its packages linked by junctions into the shared store', async () => {
     const c2 = await w.commit({ 'src/app.txt': 'version 2\n' }, 'Second release');
     await fetchMain();
     const res = await stage(c2);
@@ -176,7 +183,8 @@ describe('stage (U-1, U-6)', () => {
     for (const rel of ['node_modules/vite', 'node_modules/@scope', 'icathos/node_modules/electron']) {
       const p = path.join(res.dir, rel);
       assert.ok(lstatSync(p).isSymbolicLink(), `${rel} is a junction`);
-      assert.equal(realpathSync(p).toLowerCase(), realpathSync(path.join(currentDir, rel)).toLowerCase());
+      assert.equal(realpathSync(p).toLowerCase(), realpathSync(path.join(store, rel)).toLowerCase(), `${rel} lives in the store`);
+      assert.ok(!isInside(w.home.releasesDir, realpathSync(p)), `${rel} is in no release folder`);
     }
     assert.ok(lstatSync(path.join(res.dir, 'node_modules/.package-lock.json')).isFile(), 'a file entry is copied');
     // The current release is untouched.
@@ -231,8 +239,133 @@ describe('stage (U-1, U-6)', () => {
   test('the first install is refused: it is the owner’s to run', async () => {
     const tip = await w.commit({ 'src/app.txt': 'version 5\n' }, 'Fifth');
     await fetchMain();
-    const res = await stageRelease({ env: w.env, cacheRepo: w.home.cacheRepo, releasesDir: w.home.releasesDir, sha: tip, current: null });
+    const res = await stageRelease({ env: w.env, cacheRepo: w.home.cacheRepo, releasesDir: w.home.releasesDir, modulesDir: w.home.modulesDir, sha: tip, current: null });
     assert.equal(res.kind === 'refused' && res.reason, 'no-current');
+  });
+
+  test("a package set that isn't in the shared store is refused, creating nothing: installing it is the owner's", async () => {
+    const tip = (await w.git(w.upstream, ['rev-parse', 'main'])).trim();
+    const res = await stageRelease({ env: w.env, cacheRepo: w.home.cacheRepo, releasesDir: w.home.releasesDir, modulesDir: path.join(w.root, 'no-store-here'), sha: tip, current: readCurrent(w.home.currentFile) });
+    assert.deepEqual(res, { kind: 'refused', reason: 'no-package-store', message: STORE_MESSAGE });
+    assert.equal(existsSync(path.join(w.root, 'no-store-here')), false, 'nothing is created');
+  });
+});
+
+describe('pruning never takes what the current or previous release runs on (Reviewer D, fuzyb/agent-office#48)', () => {
+  let w: World;
+  before(async () => {
+    w = await makeWorld();
+  });
+  after(() => w.dispose());
+
+  const fetchMain = () => w.git(w.home.cacheRepo, ['fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main']);
+  const stageAndSwitch = async (sha: string) => {
+    await fetchMain();
+    const res = await stageRelease({ env: w.env, cacheRepo: w.home.cacheRepo, releasesDir: w.home.releasesDir, modulesDir: w.home.modulesDir, sha, current: readCurrent(w.home.currentFile) });
+    assert.equal(res.kind, 'staged', JSON.stringify(res));
+    switchCurrent(w.home.currentFile, sha);
+  };
+  /** Every real path the release's packages (its linked folder entries) resolve to. */
+  const packagePaths = (sha: string) =>
+    MODULE_DIRS.flatMap((sub) => {
+      const dir = path.join(w.home.releasesDir, sha, sub);
+      if (!existsSync(dir)) return [];
+      return readdirSync(dir)
+        .map((e) => path.join(dir, e))
+        .filter((p) => lstatSync(p).isSymbolicLink() || lstatSync(p).isDirectory())
+        .map((p) => realpathSync(p));
+    });
+
+  test("D's chained staging, r1 → r4: every release links into the store, so the oldest can go and nothing current or previous runs on does", async () => {
+    const r1 = await w.commit(BASE_FILES, 'r1');
+    await ensureCache({ env: w.env, cacheRepo: w.home.cacheRepo, url: w.upstream });
+    await fetchMain();
+    await installFirst(w, r1);
+    const r2 = await w.commit({ 'src/app.txt': 'r2\n' }, 'r2');
+    await stageAndSwitch(r2);
+    const r3 = await w.commit({ 'src/app.txt': 'r3\n' }, 'r3');
+    await stageAndSwitch(r3);
+    const r4 = await w.commit({ 'src/app.txt': 'r4\n' }, 'r4');
+    await stageAndSwitch(r4);
+    const cur = readCurrent(w.home.currentFile)!;
+    assert.deepEqual([cur.sha, cur.previous], [r4, r3]);
+
+    // Every release's packages resolve into the shared store, never into another release's folder.
+    const store = realpathSync(await storeOf(w, r4));
+    const releases = realpathSync(w.home.releasesDir);
+    for (const sha of [r1, r2, r3, r4]) {
+      const paths = packagePaths(sha);
+      assert.ok(paths.length >= 3, `${sha.slice(0, 7)} has its packages`);
+      for (const p of paths) {
+        assert.ok(isInside(store, p), `${sha.slice(0, 7)}: ${p} is in the store`);
+        assert.ok(!isInside(releases, p), `${sha.slice(0, 7)}: ${p} is in no release folder`);
+      }
+    }
+
+    const folders = [r1, r2, r3, r4].map((name, i) => ({ name, stagedAt: i + 1 }));
+    const dependedOn = releasesDependedOn(w.home.releasesDir, [cur.sha, cur.previous!]);
+    assert.deepEqual([...dependedOn], [], 'with the store, the current and previous releases depend on no other release');
+    const offered = pruneCandidates(folders, cur, dependedOn, 2);
+    assert.deepEqual(offered, [r2, r1]);
+    // The proof that matters: nothing the current or previous release resolves into is inside an offered folder.
+    for (const name of offered) {
+      for (const p of [...packagePaths(cur.sha), ...packagePaths(cur.previous!)]) {
+        assert.ok(!isInside(path.join(releases, name), p), `${p} would go with ${name.slice(0, 7)}`);
+      }
+    }
+  });
+
+  test('a new release links to the store even when the current one holds packages itself: it never chains into a release', async () => {
+    const w3 = await makeWorld();
+    try {
+      const r1 = await w3.commit(BASE_FILES, 'r1');
+      await ensureCache({ env: w3.env, cacheRepo: w3.home.cacheRepo, url: w3.upstream });
+      await w3.git(w3.home.cacheRepo, ['fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main']);
+      await installLegacy(w3, r1); // r1 holds real packages, as before the store
+      const store = realpathSync(await fillStore(w3, r1));
+      const r2 = await w3.commit({ 'src/app.txt': 'r2\n' }, 'r2');
+      await w3.git(w3.home.cacheRepo, ['fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main']);
+      const res = await stageRelease({ env: w3.env, cacheRepo: w3.home.cacheRepo, releasesDir: w3.home.releasesDir, modulesDir: w3.home.modulesDir, sha: r2, current: readCurrent(w3.home.currentFile) });
+      assert.equal(res.kind, 'staged');
+      for (const rel of ['node_modules/vite', 'node_modules/@scope', 'icathos/node_modules/electron']) {
+        const real = realpathSync(path.join(w3.home.releasesDir, r2, rel));
+        assert.ok(isInside(store, real), `${rel} resolves into the store, not into r1`);
+      }
+      assert.deepEqual([...releasesDependedOn(w3.home.releasesDir, [r2])], [], 'r2 depends on no release');
+    } finally {
+      w3.dispose();
+    }
+  });
+
+  test('the safety net: a release holding packages that later ones run on (the layout before the store) is never offered', async () => {
+    const w2 = await makeWorld();
+    try {
+      const r1 = await w2.commit(BASE_FILES, 'r1');
+      await ensureCache({ env: w2.env, cacheRepo: w2.home.cacheRepo, url: w2.upstream });
+      await w2.git(w2.home.cacheRepo, ['fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main']);
+      const r1dir = await installLegacy(w2, r1);
+      // r2, r3 and r4 linked the old way, entry by entry into r1's own packages (D's chain).
+      const shas = [r1];
+      for (const n of [2, 3, 4]) {
+        const sha = await w2.commit({ 'src/app.txt': `r${n}\n` }, `r${n}`);
+        await w2.git(w2.home.cacheRepo, ['fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main']);
+        const dir = path.join(w2.home.releasesDir, sha);
+        await w2.git(w2.home.cacheRepo, ['worktree', 'add', '--detach', '--quiet', dir, sha]);
+        const from = path.join(w2.home.releasesDir, shas[shas.length - 1]);
+        for (const sub of MODULE_DIRS) linkModules(path.join(from, sub), path.join(dir, sub));
+        shas.push(sha);
+      }
+      const [, r2, r3, r4] = shas;
+      assert.ok(realpathSync(path.join(w2.home.releasesDir, r4, 'node_modules/vite')).toLowerCase().startsWith(realpathSync(r1dir).toLowerCase()), 'D: r4 resolves into r1');
+      const cur = { sha: r4, previous: r3 };
+      const dependedOn = releasesDependedOn(w2.home.releasesDir, [r4, r3]);
+      assert.deepEqual([...dependedOn], [r1]);
+      const folders = shas.map((name, i) => ({ name, stagedAt: i + 1 }));
+      assert.deepEqual(pruneCandidates(folders, cur, dependedOn, 2), [r2], 'r1 holds what r4 and r3 run on: never offered');
+      assert.deepEqual(pruneCandidates(folders, cur, [], 2), [r2, r1], 'without the safety net, r1 would be offered (D)');
+    } finally {
+      w2.dispose();
+    }
   });
 });
 

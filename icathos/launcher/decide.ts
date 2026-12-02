@@ -76,14 +76,18 @@ export interface ReleaseFolder {
 
 /**
  * Which release folders the stub may remove: anything beyond the newest `keep` SHA-named folders, never the current or
- * previous release, and never a folder whose name isn't a SHA (it isn't ours to judge).
+ * previous release, never a release they depend on (`dependedOn`: release.ts `releasesDependedOn` for current and
+ * previous, the folders their packages resolve into), and never a folder whose name isn't a SHA (it isn't ours to
+ * judge). Packages live in the shared store outside releases\, so `dependedOn` is normally empty; it is required all
+ * the same, so a release that holds packages itself can never be offered while the running or rollback release uses it.
  */
 export function pruneCandidates(
   folders: readonly ReleaseFolder[],
   current: { sha: string; previous: string | null } | null,
+  dependedOn: Iterable<string>,
   keep: number = KEEP_RELEASES,
 ): string[] {
-  const protect = new Set([current?.sha, current?.previous].filter((s): s is string => typeof s === 'string'));
+  const protect = new Set([current?.sha, current?.previous, ...dependedOn].filter((s): s is string => typeof s === 'string'));
   const releases = folders.filter((f) => SHA.test(f.name)).sort((a, b) => b.stagedAt - a.stagedAt || a.name.localeCompare(b.name));
   return releases
     .slice(Math.max(0, keep))

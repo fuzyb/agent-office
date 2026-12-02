@@ -37,6 +37,8 @@ export const ENV_ALLOW: readonly string[] = [
 /**
  * The environment for every child: the allowlist only, plus git's no-prompt switches. Git still finds the owner's
  * existing credential helper through their own git config (in their profile); nothing is stored or read here.
+ * Because the profile folders (HOME, USERPROFILE, APPDATA) are passed for that, a release's own build and tests can
+ * read them too: they are main's reviewed code, running as the owner on the owner's machine.
  */
 export function cleanEnv(base: Record<string, string | undefined>): Record<string, string> {
   const allow = new Set(ENV_ALLOW.map((k) => k.toUpperCase()));
@@ -98,7 +100,11 @@ export interface RunOptions {
   timeoutMs?: number;
 }
 
-/** Run one program with a fixed argument array, never through a shell. Output is collected (bounded), not printed. */
+/**
+ * Run one program with a fixed argument array, never through a shell. Output is collected (bounded), not printed.
+ * A timeout stops the program itself, not processes it started (a test runner's workers on Windows): the stub
+ * (S4-U2), which owns process lifetimes, ends a timed-out step's whole tree.
+ */
 export function run(command: string, args: readonly string[], opts: RunOptions): Promise<RunResult> {
   return new Promise((resolve) => {
     let stdout = '';

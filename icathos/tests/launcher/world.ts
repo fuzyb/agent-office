@@ -5,7 +5,7 @@ import { lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, unlinkSync, wri
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { cleanEnv, run } from '../../launcher/process.js';
-import { launcherHome, writeCurrent, type LauncherHome } from '../../launcher/release.js';
+import { MODULE_DIRS, launcherHome, linkModules, packageKey, storeDir, writeCurrent, type LauncherHome } from '../../launcher/release.js';
 
 export interface World {
   root: string;
@@ -96,24 +96,62 @@ function moduleDirs(releasesDir: string): string[] {
   return out;
 }
 
+/** Fake packages, as an install would leave them (relative to a release or a store folder). */
+const PACKAGES: Record<string, string> = {
+  'node_modules/vite/package.json': '{"name":"vite"}',
+  'node_modules/@scope/pkg/index.js': 'export {};',
+  'node_modules/.package-lock.json': '{}',
+  'icathos/node_modules/electron/package.json': '{"name":"electron"}',
+};
+
+function writeFiles(root: string, files: Record<string, string>): void {
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    writeFileSync(path.join(root, rel), text);
+  }
+}
+
+/** The shared store folder for `sha`'s package set (modules\<packageKey>\). */
+export async function storeOf(w: World, sha: string): Promise<string> {
+  const key = await packageKey({ env: w.env }, w.home.cacheRepo, sha);
+  if (key instanceof Error) throw key;
+  const dir = storeDir(w.home.modulesDir, key);
+  if (!dir) throw new Error(`not a package key: ${key}`);
+  return dir;
+}
+
 /**
- * Stand in for the owner's first install of `sha` (which the release manager refuses to do itself): check it out
- * into releases\<sha>\ from the cache, give it a fake node_modules, and make it current.
+ * Stand in for the owner's first install of `sha` (which the release manager refuses to do itself): install fake
+ * packages into the shared store (modules\<packageKey>\), check `sha` out into releases\<sha>\ from the cache, link
+ * it to the store the way every staged release is linked, and make it current.
  */
 export async function installFirst(w: World, sha: string): Promise<string> {
+  const store = await storeOf(w, sha);
+  writeFiles(store, PACKAGES);
   const dir = path.join(w.home.releasesDir, sha);
   mkdirSync(w.home.releasesDir, { recursive: true });
   await w.git(w.home.cacheRepo, ['worktree', 'add', '--detach', '--quiet', dir, sha]);
-  const files: Record<string, string> = {
-    'node_modules/vite/package.json': '{"name":"vite"}',
-    'node_modules/@scope/pkg/index.js': 'export {};',
-    'node_modules/.package-lock.json': '{}',
-    'icathos/node_modules/electron/package.json': '{"name":"electron"}',
-  };
-  for (const [rel, text] of Object.entries(files)) {
-    mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-    writeFileSync(path.join(dir, rel), text);
-  }
+  for (const sub of MODULE_DIRS) linkModules(path.join(store, sub), path.join(dir, sub));
+  writeCurrent(w.home.currentFile, { sha, previous: null, at: '2026-12-01T00:00:00.000Z' });
+  return dir;
+}
+
+/** Install the fake packages for `sha`'s package set into the shared store (as the owner's install would). */
+export async function fillStore(w: World, sha: string): Promise<string> {
+  const store = await storeOf(w, sha);
+  writeFiles(store, PACKAGES);
+  return store;
+}
+
+/**
+ * The layout from before the shared store, for the pruning safety net: the release holds its packages itself (an
+ * owner's install straight into releases\<sha>\), and later releases were linked to it.
+ */
+export async function installLegacy(w: World, sha: string): Promise<string> {
+  const dir = path.join(w.home.releasesDir, sha);
+  mkdirSync(w.home.releasesDir, { recursive: true });
+  await w.git(w.home.cacheRepo, ['worktree', 'add', '--detach', '--quiet', dir, sha]);
+  writeFiles(dir, PACKAGES);
   writeCurrent(w.home.currentFile, { sha, previous: null, at: '2026-12-01T00:00:00.000Z' });
   return dir;
 }
