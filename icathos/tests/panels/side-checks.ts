@@ -40,7 +40,7 @@ const READ_SIDE = `(() => {
       blocker: q('.icp-blocker').hidden ? null : t('.icp-blocker'),
       why: t('.icp-unit .icp-why'),
       monospace,
-      talk: btn('talk'), assign: btn('assign'), pause: btn('pause'), home: btn('home'),
+      talk: btn('talk'), assign: btn('assign'), pause: btn('pause'), resume: btn('resume'), home: btn('home'),
       status: t('.icp-cmd-status'),
     },
     chat: {
@@ -83,7 +83,7 @@ export interface SideRead {
   card: {
     state: string | null; name: string; sub: string; pill: string; pillTitle: string; task: string; steps: string; meter: string | null;
     lastLabel: string; last: string; usageLabel: string; usage: string; blocker: string | null; why: string; monospace: boolean; status: string | null;
-    talk: Btn; assign: Btn; pause: Btn; home: Btn;
+    talk: Btn; assign: Btn; pause: Btn; resume: Btn; home: Btn;
   };
   chat: { targets: string[]; placeholder: string; value: string; input: boolean; send: boolean; why: string; threadHead: string; thread: string };
   channel: string;
@@ -119,8 +119,16 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
         'TEAM CHANNEL 11:50 AM Builder 2 → Designer: Is the unit art final, or should I wait? 11:52 AM Designer → Builder 2: Final for this stage; it is in review now. · 1 attachment 12:10 PM Reviewer H → Builder 2: Two findings on the scene PR: a missing null check, and a test name.',
       `channel: ${s.channel}`,
     );
-    // District bars are "tasks done / total", never milestone progress.
-    check(JSON.stringify(s.districts) === JSON.stringify(['Icathos 0 / 5 tasks done / total', 'Galexii 0 / 1 tasks done / total']), `districts: ${JSON.stringify(s.districts)}`);
+    // District bars are "tasks done / total", never milestone progress; below them, the progress items
+    // summed over the district's tasks that report progress (live: their definition-of-done checklists).
+    // Galexii's one task reports none, so it has no items bar (never an empty 0%).
+    check(
+      JSON.stringify(s.districts) ===
+        JSON.stringify(['Icathos 0 / 5 tasks done / total progress items done / planned 14 / 22 5 of 5 tasks report progress', 'Galexii 0 / 1 tasks done / total']),
+      `districts: ${JSON.stringify(s.districts)}`,
+    );
+    const items = (await page.evaluate("[...document.querySelectorAll('.icp-bar-items')].map((b) => b.getAttribute('aria-valuenow') + ' ' + b.getAttribute('aria-valuetext'))")) as string[];
+    check(JSON.stringify(items) === JSON.stringify(['64 14 / 22 (5 of 5 tasks report progress)']), `district items meter: ${JSON.stringify(items)}`);
     check(!/milestone/i.test(s.overlayText), 'no "milestone" anywhere on screen');
     // The district names are ids: the rows' tooltips say their names and milestones aren't in the feed yet.
     check(
@@ -143,8 +151,11 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     // Commands known to be unavailable are disabled, with their reason shown.
     check(c.talk.disabled === false, 'Talk is available');
     check(c.assign.disabled === true && c.assign.why === "Assign isn't available yet: the office has no assign command.", `Assign disabled with its reason (${c.assign.why})`);
-    check(c.pause.disabled === true && c.pause.why === 'Pause comes later' && c.pause.title === 'Pause comes later', `Pause disabled: "Pause comes later" (${c.pause.why})`);
-    check(c.why === "Assign isn't available yet: the office has no assign command. Pause comes later", `the reasons are shown as text under the buttons: ${c.why}`);
+    // Pause and Resume: approved for Stage 3, disabled with one shared reason until the office's Pause lands.
+    const pauseWhy = "Pause and Resume wait for the office's Pause, which Backend is building.";
+    check(c.pause.disabled === true && c.pause.why === pauseWhy && c.pause.title === pauseWhy, `Pause disabled with its reason (${c.pause.why})`);
+    check(c.resume.disabled === true && c.resume.why === pauseWhy && c.resume.title === pauseWhy && c.resume.text === 'Resume', `Resume disabled with the same reason (${c.resume.why})`);
+    check(c.why === `Assign isn't available yet: the office has no assign command. ${pauseWhy}`, `the reasons are shown as text under the buttons, once each: ${c.why}`);
     check(c.home.disabled === false && c.home.text === 'Send home', 'Send home is available (command channel present)');
     check(JSON.stringify(s.chat.targets) === JSON.stringify(['Chief', 'Builder 2 [on]', 'Icathos']), `chat targets: ${JSON.stringify(s.chat.targets)}`);
     // Live Talk waits for the owner's decision: Send and the box are disabled, with the reason shown.
