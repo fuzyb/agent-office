@@ -18,7 +18,7 @@ Deploy** (or Deploy web only). Merging it needs Sky's OK.
   5. wrangler is signed in to the office's Cloudflare account;
   6. **the rollback point of every part it will deploy, recorded before anything changes** (no point, no deploy);
   7. the recipe's steps in its order: migrations, the API deploy (with `--keep-vars`), its live checks, the web
-     build, the web deploy, its live checks;
+     build and its two build checks (below), the web deploy, its live checks;
   8. the record.
 - **Re-checked at the effect, not just at the click.** A run can last many minutes (an install up to 15, a build up
   to 10), so right before each changing step (the install, the rollback points, the migrations, each build, each
@@ -55,9 +55,26 @@ When it's wired:
 - the request body is never logged or kept. The route's one log line names who asked and the result code, never a
   value.
 
-**Not checked yet:** the recipe's "the built JavaScript points at the production API" (step 12) and "the page
-references the new bundle" (step 15). They need the build's output folder and the production API address in the
-recipe; until then the runner checks the recipe's live URLs only.
+**The build's two checks** (decision K: they land before the first real deploy). They come from a part's `build`
+field in the recipe. Galexii's is the web part's: `apps/web-host/public/_expo`, Expo's web export.
+1. **Before the part deploys: the built JavaScript points at the production API** (step 12, as `Update Galexii.ps1`
+   lines 251-253 check it).
+   - Some `*.js` file under the build folder must contain the origin of the recipe's own API check. The address
+     isn't repeated in the recipe.
+   - `scanBuilt` reads only plain files under that folder. It never follows a link, and stops at 5,000 files or
+     100 MB. File contents never leave it.
+   - Not found, or it can't tell: the run stops `failed`, and nothing of that part is deployed. Roll back is offered
+     only for a part this run already deployed.
+   - The build must also hold **exactly one** entry bundle, `entry-<16 to 64 hex>.js`; none or several stop the run
+     the same way.
+2. **After the part deploys: its pages load this run's bundle** (step 15). This is the `html-references-bundle` check
+   kind.
+   - The page must answer 200, and its HTML must load the exact quoted path, `entryUrl` + the entry file. Up to 64 KB
+     of the page is read.
+   - A page still served from a cache is asked again every 5 s within the check's wait (300 s). Then it's
+     `check-failed`, offering Roll back, and nothing rolls back by itself (Decision 19).
+   - The read-only status panel has no run. It judges these checks as a 200 and says the bundle is checked only during
+     a deploy, so it never claims the bundle matches.
 
 ## What reads the status (S4-D1)
 
