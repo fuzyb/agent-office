@@ -11,7 +11,7 @@ import { OWNER_ONLY_CONFIRM } from '../../api/approvals-protocol.js';
 import { createFixtureApprovals } from '../../server/fixtures.js';
 import { buttons, confirmReady, mergeCommand, WAITING_FOR_ANSWER } from '../../panels/tray/actions.js';
 import { approvalChannel, commandBody, readApprovalAnswer, sendApproval, type FetchLike } from '../../panels/tray/client.js';
-import { DESKTOP_NOT_YET, NOT_IN_FEED, outcomeTitle, READ_ONLY_KIND } from '../../panels/tray/labels.js';
+import { NOT_IN_FEED, outcomeTitle, READ_ONLY_KIND } from '../../panels/tray/labels.js';
 import { trayView } from '../../panels/tray/view.js';
 
 const S = createFixtureApprovals();
@@ -51,7 +51,7 @@ test('the cards come from the Approval records: kinds, titles, held and owner-on
   assert.equal(trayView(S, 'gone').selected, PR101, 'an unknown selection falls back to the first');
 });
 
-test("the buttons follow the contract's rules: held, read-only cards, an answer awaited, the desktop app", () => {
+test("the buttons follow the contract's rules: held, read-only cards, an answer awaited, no channel", () => {
   const ready = buttons(S, card(PR101), null, false);
   assert.deepEqual(ready.map((b) => [b.label, b.command, b.disabled]), [['Approve and merge', 'approval.merge', null], ['Ask for changes', 'approval.ask-changes', null], ['Hold', 'approval.hold', null]]);
   const held = buttons(S, card(PR103), null, false);
@@ -59,7 +59,7 @@ test("the buttons follow the contract's rules: held, read-only cards, an answer 
   assert.ok(buttons(S, card('fx-decision-1'), null, false).every((b) => b.disabled === READ_ONLY_KIND));
   assert.ok(buttons(S, card('fx-spend-1'), null, false).every((b) => b.disabled === READ_ONLY_KIND));
   assert.ok(buttons(S, card(PR101), null, true).every((b) => b.disabled === WAITING_FOR_ANSWER));
-  assert.ok(buttons(S, card(PR101), DESKTOP_NOT_YET, false).every((b) => b.disabled === DESKTOP_NOT_YET), 'the desktop app: off, with why');
+  assert.ok(buttons(S, card(PR101), 'No way to the office.', false).every((b) => b.disabled === 'No way to the office.'), 'no channel: off, with why');
   assert.ok(buttons(null, null, null, false).every((b) => b.disabled));
   // Not approved at its head, or checks not passing: the contract's "not ready".
   const unready = { ...S, approvals: S.approvals.map((a) => (a.id === PR101 ? { ...a, checks: 'pending' as const } : a)) };
@@ -114,13 +114,13 @@ test('the request is exactly what the route takes: same origin, the session, JSO
   assert.equal((await sendApproval({ type: 'approval.release', approvalId: PR103 }, html) as { code: string }).code, 'http-502');
 });
 
-test('the desktop app gets no channel until its shell sends the desktop proof; a browser sends to the route', async () => {
+test('one channel, in a browser and in the desktop app (its shell forwards the route with the desktop proof)', async () => {
   const fake: FetchLike = async () => ({ status: 200, json: async () => ({ ok: false, code: 'not-available', message: 'm' }) });
-  assert.deepEqual(approvalChannel({ icathos: { command() {} } }, fake), { unavailable: DESKTOP_NOT_YET });
-  const browser = approvalChannel({}, fake);
-  assert.ok('send' in browser);
-  assert.equal(((await (browser as { send: (c: never) => Promise<{ kind: string }> }).send({ type: 'approval.release', approvalId: PR103 } as never)).kind), 'refused');
-  assert.match(DESKTOP_NOT_YET, /desktop proof/);
+  const channel = approvalChannel(fake);
+  assert.ok('send' in channel);
+  assert.equal(((await (channel as { send: (c: never) => Promise<{ kind: string }> }).send({ type: 'approval.release', approvalId: PR103 } as never)).kind), 'refused');
+  const src = readFileSync(path.resolve(import.meta.dirname, '../../panels/tray/client.ts'), 'utf8');
+  assert.doesNotMatch(src, /inDesktopShell|DESKTOP_NOT_YET|window\.icathos/, 'no desktop-app gate');
 });
 
 // ── The tray's boundary ──────────────────────────────────────────────────────

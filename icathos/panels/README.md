@@ -52,9 +52,9 @@ panels.select(workerId);
   contract's `CommandResult`. Without it the panels have no command channel, and Send home says so.
   Every result, including a refusal such as `busy` or `not-available`, is said on screen.
 - `talk` is where the chat bar's Send goes (see "Live Talk, Pause and Resume" below). By default it's the office's
-  command route in a browser, and unavailable inside the desktop shell.
+  command route, in a browser and inside the desktop shell (which forwards that one route).
 - `control` is where the unit card's Pause and Resume go, the same way as `talk`: the office's
-  command route in a browser, unavailable inside the desktop shell.
+  command route, in a browser and inside the desktop shell.
 - `setReducedMotion(r)` follows the scene's `?motion=reduced`; the system setting and the scene's
   `ic-reduced-motion` class already turn transitions off.
 - Every class is prefixed `icp-`; the stylesheets (`panels.css`, `side.css`) are imported by `index.ts`.
@@ -115,10 +115,8 @@ panels.select(workerId);
 - **A command known to be unavailable is disabled, with its reason, and can't be clicked.** It gets
   the native `disabled` attribute and its reason in the tooltip and a described-by note, and the side
   panels show that reason as text under the buttons. That covers Approvals (not in the feed yet),
-  Update & restart (no command until Stage 4), Assign (the office has no assign command), Pause and
-  Resume inside the desktop shell ("Pause and Resume aren't available in the desktop app yet."), Send
-  and the message box inside the desktop shell ("Talk isn't available in the desktop app yet.") or
-  before there's a target, and Send home when there's no command channel. The media viewer's zoom buttons are disabled too, with their reason, when there's
+  Update & restart (no command until Stage 4), Assign (the office has no assign command), Send
+  and the message box before there's a target, and Send home when there's no command channel. The media viewer's zoom buttons are disabled too, with their reason, when there's
   no screenshot file to zoom.
   Nothing here merges anything (merging is Stage 4).
 - Data reaches the DOM through `textContent` only (a test bans `innerHTML`).
@@ -211,9 +209,11 @@ The chat bar's Send is live in a browser (`talk-client.ts`, `chatbar.ts`). It se
   - no answer, or one that can't be read: "Not sent: …", never a guess that it went.
 - **A district** may be delivered to some units and refused by others; the status says who got it and
   who didn't, with each refusal's reason.
-- **Inside the desktop shell** (its preload exposes `window.icathos`), the shell doesn't forward this route
-  yet, so Send and the box are disabled with "Talk isn't available in the desktop app yet." and nothing is
-  requested.
+- **Inside the desktop shell** (its preload exposes `window.icathos`), the request is the same: the shell
+  forwards exactly this route to its office, with its own session and the desktop proof
+  (`icathos/shell/office.ts`, Sky fuzyb/ai-operations-hq#26 7340653569). When the shell has no office it
+  answers itself, in the route's refusal shape: "Not sent: This desktop app isn't connected to an office
+  (ICATHOS_OFFICE_URL isn't set), so nothing was sent."
 - The preview has no office behind it, so a send there fails and says so. `tests/panels/talk-checks.ts`
   answers the route in the browser with the route's own answer shapes and checks every request;
   `tests/panels/talk-client.test.ts` covers the request and every answer in Node.
@@ -229,8 +229,9 @@ The chat bar's Send is live in a browser (`talk-client.ts`, `chatbar.ts`). It se
     not paused", a shell, an unknown worker; the rate limit and HTTP errors as for Talk.
   An accepted press is said as accepted, never as a state: the card reads **Paused** only once the feed
   reports the worker `paused` (see the Stage 3 rule above), and stays Paused after Resume's press until the
-  feed reports otherwise. Both buttons stay available and the office says which applies. Inside the
-  desktop shell both are disabled with "Pause and Resume aren't available in the desktop app yet."
+  feed reports otherwise. Both buttons stay available and the office says which applies, inside the
+  desktop shell too. A refusal is said in the office's words at any status: the owner gate's 403
+  (fuzyb/agent-office#63) reads "Not paused: Only the owner can pause or resume workers.", not "HTTP 403".
 
 ## Media references: on the contract
 
@@ -273,7 +274,7 @@ adapted:
 - **Per-worker usage**: the unit card shows "provider usage, shared by all Claude/Codex workers".
 - **A timestamp on the last message**: until there is one, its age is "unknown".
 - **Talk** (to a unit or a district): live in a browser through fuzyb/agent-office#49's route (see
-  "Live Talk, Pause and Resume"); the desktop shell doesn't forward that route yet.
+  "Live Talk, Pause and Resume"), and inside the desktop shell, which forwards that one route.
 - **Media**: references are in the contract (`icathos/api/track.ts`). Serving the files at
   `/api/icathos/media/<id>` is Backend's later work; until then every reference reads "not served yet".
 - **A paused state in the live feed**: in since fuzyb/agent-office#62. The live adapter reports a held

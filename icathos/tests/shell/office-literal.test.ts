@@ -77,6 +77,8 @@ test('7. the actual protocol callback: every refused request makes ZERO office f
       fetched.push({ url, headers });
       return new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json', 'set-cookie': 'placeholder=not-a-session' } });
     },
+    postOffice: async () => assert.fail('posted: the reads never go through the command path'),
+    desktopProof: async () => assert.fail('the proof is never read for a read'),
     readFile: async () => {
       throw new Error('no such file');
     },
@@ -126,6 +128,8 @@ test('7. the actual protocol callback: every refused request makes ZERO office f
     rendererRoot: '/x',
     csp: '',
     fetchOffice: async () => assert.fail('fetched'),
+    postOffice: async () => assert.fail('posted'),
+    desktopProof: async () => assert.fail('proof read'),
     readFile: async () => assert.fail('read'),
   });
   assert.equal((await none(new Request('icathos://app/api/whoami'))).status, 404);
