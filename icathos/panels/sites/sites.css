@@ -475,7 +475,13 @@
   font-weight: 600;
 }
 
-/* Disabled (read-only until S4-D2): visibly unavailable, the reason shown below. */
+/* Roll back: offered, never the first thing to reach for. */
+.ics-btn-warn {
+  border-color: rgba(255, 155, 138, 0.55);
+  color: #ffc9bf;
+}
+
+/* Disabled: visibly unavailable, the reason shown below. */
 .ics-sites .ics-btn:disabled {
   color: #6c7190;
   border: 1px dashed #2c3150;
@@ -492,6 +498,131 @@
   margin: 10px 0 0;
   font-size: 12px;
   color: var(--ics-faint);
+}
+
+/* The office's answer, on the card (S4-D3). */
+.ics-result {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #343a55;
+  background: #0c1020;
+}
+
+.ics-result[data-tone='warn'] { border-color: rgba(242, 193, 78, 0.5); }
+.ics-result[data-tone='bad'] { border-color: rgba(255, 155, 138, 0.5); }
+.ics-result[data-tone='good'] { border-color: rgba(126, 240, 168, 0.5); }
+
+.ics-result-title {
+  font-family: var(--ics-font-head);
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.ics-result-text,
+.ics-result-note {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--ics-soft);
+}
+
+.ics-result-note {
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.ics-result-note:empty {
+  display: none;
+}
+
+/* The confirmation sheet. */
+.ics-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(5, 6, 14, 0.72);
+}
+
+.ics-sheet-box {
+  width: min(600px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  background: var(--ics-panel);
+  border: 1px solid var(--ics-gold);
+  border-radius: 16px;
+  padding: 22px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+
+.ics-sheet-title {
+  margin: 0;
+  font-family: var(--ics-font-head);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--ics-gold-text);
+}
+
+.ics-sheet-lines {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 14px 0 0;
+  font-size: 13px;
+}
+
+.ics-sheet-lines dt {
+  color: var(--ics-dim);
+}
+
+.ics-sheet-lines dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ics-sheet-note {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  color: var(--ics-soft);
+}
+
+.ics-sheet-mig {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px dashed #343a55;
+}
+
+.ics-sheet-warn {
+  margin: 0;
+  font-size: 13px;
+  color: #ffc9bf;
+}
+
+.ics-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+  font-size: 13px;
+}
+
+.ics-input {
+  font: inherit;
+  font-size: 15px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #343a55;
+  background: #0a0c18;
+  color: var(--ics-text);
+}
+
+.ics-sheet-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
 }
 
 /* Tones. */

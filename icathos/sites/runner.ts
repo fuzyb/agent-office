@@ -618,8 +618,8 @@ async function run(
   }
 }
 
-/** One live check, asked every few seconds until it's up or its wait runs out. */
-async function waitUp(c: SiteRecipe['checks'][number], deps: RunnerDeps): Promise<CheckResult> {
+/** One live check, asked every few seconds until it's up or its wait runs out. (Roll back uses it too, rollback.ts.) */
+export async function waitUp(c: SiteRecipe['checks'][number], deps: RunnerDeps): Promise<CheckResult> {
   const base = { id: c.id, label: c.label, where: whereOf(c.url) };
   const until = deps.now() + CHECK_WAIT_MS[c.expect];
   let last: CheckResult = { ...base, state: 'unknown', detail: 'Not checked.' };
@@ -645,7 +645,7 @@ async function waitUp(c: SiteRecipe['checks'][number], deps: RunnerDeps): Promis
 }
 
 /** Set one key of the deploy state file, keeping every other key as it is (the same file "Update Galexii.ps1" keeps). */
-async function writeState(deps: RunnerDeps, file: string, key: string, value: string, now: number): Promise<void> {
+export async function writeState(deps: RunnerDeps, file: string, key: string, value: string, now: number): Promise<void> {
   const o = JSON.parse((await deps.readText(file, STATE_MAX)).replace(/^﻿/, '')) as Record<string, unknown>;
   if (typeof o !== 'object' || o === null || Array.isArray(o)) throw new Error('not an object');
   o[key] = value;

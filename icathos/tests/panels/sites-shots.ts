@@ -44,7 +44,9 @@ const READ = `(() => {
     health: [...document.querySelectorAll('.ics-check')].map(t),
     steps: [...document.querySelectorAll('.ics-steps li')].length,
     deploy: btn('deploy'), web: btn('deploy-web'),
-    rollback: q('[data-action="rollback"]') !== null,
+    rollback: (() => { const b = q('[data-action="rollback"]'); return !!b && !b.hidden && !b.closest('[hidden]'); })(),
+    result: t(q('.ics-result')),
+    sheet: t(q('.ics-sheet-box')),
     why: t(q('.ics-card .ics-why')),
     empty: t(q('.ics-empty')),
     back: { disabled: q('.ics-back').disabled, title: q('.ics-back').title },
@@ -57,8 +59,11 @@ const READ = `(() => {
 interface Btn { disabled: boolean; title: string }
 interface Read {
   h1: string; read: string; items: string[]; chips: string[]; live: string[]; main: string | null; waiting: string[]; flags: string[]; health: string[];
-  steps: number; deploy: Btn; web: Btn; rollback: boolean; why: string | null; empty: string | null; back: Btn; foot: string; text: string; html: string;
+  steps: number; deploy: Btn; web: Btn; rollback: boolean; result: string | null; sheet: string | null; why: string | null; empty: string | null; back: Btn; foot: string; text: string; html: string;
 }
+
+/** A made-up password typed into the sheet in these shots only; it must be on no page after sending. */
+const STUB_PASSWORD = 'stub-only-Pw-7f3';
 
 const read = (page: Page) => page.evaluate(READ) as Promise<Read>;
 
@@ -130,8 +135,10 @@ export async function run(out: string, port: number): Promise<{ failures: string
       for (const re of SECRETS) check(!re.test(r.text) && !re.test(r.html), `${s.name}: secret-shaped text on the panel (${String(re)})`);
       const shownHidden = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.ics-sites [hidden]')].filter((el) => el.getBoundingClientRect().height > 0).map((el) => el.className));
       check(shownHidden.length === 0, `${s.name}: hidden elements still on screen: ${JSON.stringify(shownHidden)}`);
-      check(r.rollback === false, `${s.name}: Roll back is shown without a recorded rollback point`);
-      if (s.query) for (const b of [r.deploy, r.web]) check(b.disabled && /only reads/.test(b.title) && /S4-D2/.test(b.title), `${s.name}: a deploy button is not disabled with its reason`);
+      check(r.rollback === /fixture=down/.test(s.query), `${s.name}: Roll back shows only with a recorded rollback point (${r.rollback})`);
+      // With a channel, Deploy may be clicked when main is known; with none, or main unknown, it's off with the reason.
+      if (/fixture=(waiting|down)/.test(s.query)) for (const b of [r.deploy, r.web]) check(!b.disabled, `${s.name}: a deploy button is off`);
+      if (/fixture=unread/.test(s.query)) for (const b of [r.deploy, r.web]) check(b.disabled && /main is unknown/.test(b.title), `${s.name}: a deploy button is not off with its reason`);
       // Nothing overflows the viewport sideways.
       const sideways = await page.evaluate(() => document.querySelector('.ics-sites')!.scrollWidth > window.innerWidth);
       check(!sideways, `${s.name}: the panel scrolls sideways`);
@@ -154,9 +161,10 @@ export async function run(out: string, port: number): Promise<{ failures: string
     check(/^Migrations 1 migration waiting 0045_sample_payout_months\. Applying one changes the production database/.test(w.flags[0] ?? '') && w.flags[1] === 'Packages no change', `flags ${JSON.stringify(w.flags)}`);
     check(w.health.length === 4 && w.health[0] === 'API Up · 182 ms ao-hq-001-api.ao-hq-api.workers.dev/health', `health ${JSON.stringify(w.health)}`);
     check(w.steps === 16, `steps ${w.steps}`);
-    check(/only reads/.test(w.why ?? ''), `why ${w.why}`);
+    check(/Roll back is only offered, never automatic/.test(w.why ?? ''), `why ${w.why}`);
     check(w.back.disabled && /no map to go back to/i.test(w.back.title), 'Back to map disabled with its reason');
     check(/^FIXTURE: sample site readings/.test(w.foot), `fixture label: ${w.foot}`);
+    check(/the office's answers are simulated in this preview/.test(w.foot), `the simulated answers are labelled: ${w.foot}`);
 
     const d = results['sites-1366x768-down'] as Read;
     check(JSON.stringify(d.chips) === JSON.stringify(['health: 1 check down', 'waiting: Up to date']), `down chips ${JSON.stringify(d.chips)}`);
@@ -169,12 +177,111 @@ export async function run(out: string, port: number): Promise<{ failures: string
 
     const e = results['sites-1366x768-empty'] as Read;
     check(e.h1 === 'Sites · not read yet' && e.items.length === 0 && /^No site has been read yet/.test(e.empty ?? ''), `empty: ${e.h1} / ${e.empty}`);
-    check(e.foot.indexOf('FIXTURE') === -1, 'no fixture label without fixture data');
+    check(!/FIXTURE: sample site readings/.test(e.foot), 'no fixture readings label without fixture data');
+
+    // ── The buttons (S4-D3): the sheets, the answers, and the password ────────────────────────────────────────
+    const shoot = async (name: string, query: string, act: (page: Page) => Promise<void>) => {
+      const page = await browser.newPage({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: 1 });
+      const errors: string[] = [];
+      page.on('pageerror', (er) => errors.push(String(er)));
+      await open(page, port, query);
+      await act(page);
+      await guardedScreenshot(page, target, { path: resolve(out, `${name}.png`) });
+      const r = await read(page);
+      results[name] = { ...r, text: undefined, html: undefined, errors };
+      check(errors.length === 0, `${name}: console errors ${errors.join('; ')}`);
+      for (const re of SECRETS) check(!re.test(r.text) && !re.test(r.html), `${name}: secret-shaped text on the panel (${String(re)})`);
+      check(!r.text.includes(STUB_PASSWORD) && !r.html.includes(STUB_PASSWORD), `${name}: the typed password is still on the page`);
+      await page.close();
+      return r;
+    };
+    const answered = (page: Page) => page.waitForFunction(() => !document.querySelector('.ics-result')?.hasAttribute('hidden'), null, { timeout: 10_000 });
+
+    // The Deploy sheet with migrations waiting: the second line and the masked password, the button off until all three.
+    const sheet = await shoot('sites-1366x768-sheet-deploy', 'fixture=waiting', async (page) => {
+      await page.click('[data-action="deploy"]');
+      await page.fill('[data-field="confirm"]', 'galexii f1c2a3b');
+      await page.fill('[data-field="migrate-confirm"]', 'migrate galexii database');
+      check(await page.isDisabled('[data-sheet="confirm"]'), 'the deploy button waits for the password');
+      const pw = await page.evaluate(() => { const i = document.querySelector('[data-field="password"]') as HTMLInputElement; return { type: i.type, auto: i.getAttribute('autocomplete'), max: i.maxLength }; });
+      check(pw.type === 'password' && pw.auto === 'off' && pw.max === 200, `the password field is masked, not autofilled, at most 200: ${JSON.stringify(pw)}`);
+      await page.fill('[data-field="password"]', STUB_PASSWORD);
+      check(!(await page.isDisabled('[data-sheet="confirm"]')), 'with all three the deploy button may be pressed');
+      const ring = await page.evaluate(() => getComputedStyle(document.activeElement as Element).outlineStyle);
+      check(ring !== 'none', `a focus ring in the sheet (${ring})`);
+    });
+    check(/^Deploy Galexii Site Galexii \(fuzyb\/ao-hq-001-lead-capture\) What Every part with changes.*Going live main at f1c2a3b.*Migrations 1 migration: 0045_sample_payout_months/.test(sheet.sheet ?? ''), `deploy sheet: ${sheet.sheet}`);
+    check(/no button rolls them back/.test(sheet.sheet ?? '') && /used for this one step, kept nowhere/.test(sheet.sheet ?? ''), 'the sheet says what the migrations and the password mean');
+
+    // Sent from a browser: the office refuses it as desktop only, in its words; the password field is gone with the sheet.
+    const browserAnswer = await shoot('sites-1366x768-desktop-only', 'fixture=waiting', async (page) => {
+      await page.click('[data-action="deploy"]');
+      await page.fill('[data-field="confirm"]', 'galexii f1c2a3b');
+      await page.fill('[data-field="migrate-confirm"]', 'migrate galexii database');
+      await page.fill('[data-field="password"]', STUB_PASSWORD);
+      await page.keyboard.press('Enter');
+      check(await page.evaluate(() => document.querySelector('[data-field="password"]') === null), 'the password field is gone as soon as it sends');
+      await answered(page);
+      check(await page.evaluate(() => window.__icathosSites!.sent()) === 1, 'one command reached the (simulated) office');
+    });
+    check(/^Deploy: Desktop app only This is done from the Icathos desktop app/.test(browserAnswer.result ?? '') && /Nothing was deployed\./.test(browserAnswer.result ?? ''), `desktop-only answer: ${browserAnswer.result}`);
+
+    // The office as on main: a deploy body with migrations is not taken yet (HTTP 400), said as such.
+    const onMain = await shoot('sites-1366x768-main', 'fixture=waiting&office=main', async (page) => {
+      await page.click('[data-action="deploy"]');
+      await page.fill('[data-field="confirm"]', 'galexii f1c2a3b');
+      await page.fill('[data-field="migrate-confirm"]', 'migrate galexii database');
+      await page.fill('[data-field="password"]', STUB_PASSWORD);
+      await page.click('[data-sheet="confirm"]');
+      await answered(page);
+    });
+    check(/^Deploy: The office doesn't take this yet The office refused the request \(HTTP 400/.test(onMain.result ?? ''), `main answer: ${onMain.result}`);
+
+    // Deploy web only, once Deploy is wired: done, in the office's words.
+    const wired = await shoot('sites-1366x768-wired', 'fixture=waiting&office=wired', async (page) => {
+      await page.click('[data-action="deploy-web"]');
+      check(await page.evaluate(() => document.querySelector('[data-field="password"]') === null), 'web only asks no password');
+      await page.fill('[data-field="confirm"]', 'GALEXII  F1C2A3B');
+      await page.click('[data-sheet="confirm"]');
+      await answered(page);
+    });
+    check(/^Deploy: Deployed Deployed api and web at f1c2a3b/.test(wired.result ?? ''), `wired answer: ${wired.result}`);
+
+    // The Roll back sheet: what the record would restore, the migration that stays, only offered; then the answer.
+    const rb = await shoot('sites-1366x768-sheet-rollback', 'fixture=down&office=wired', async (page) => {
+      await page.click('[data-action="rollback"]');
+    });
+    check(/^Roll back Galexii Undoes the deploy of Dec 1, 12:24 PM API back to version 5a6b7c8d \(commit f1c2a3b back to 9e8d7c6\)/.test(rb.sheet ?? ''), `rollback sheet: ${rb.sheet}`);
+    check(/database stays at migration 0045/.test(rb.sheet ?? '') && /only offered: nothing rolls back by itself/.test(rb.sheet ?? ''), 'the rollback sheet says what stays and that it is only offered');
+    const rbAnswer = await shoot('sites-1366x768-rollback-answer', 'fixture=down&office=wired', async (page) => {
+      await page.click('[data-action="rollback"]');
+      check(await page.isDisabled('[data-sheet="confirm"]'), 'Roll back waits for the typed site');
+      await page.fill('[data-field="confirm"]', 'galexii');
+      await page.click('[data-sheet="confirm"]');
+      await answered(page);
+    });
+    check(/^Roll back: Not built yet .*Nothing was rolled back\./.test(rbAnswer.result ?? ''), `rollback answer: ${rbAnswer.result}`);
+
+    // No channel: every button off, with why.
+    const none = await shoot('sites-1366x768-no-channel', 'fixture=down&channel=none', async () => {});
+    check(none.deploy.disabled && none.web.disabled && /no channel to the office/.test(none.deploy.title) && /no channel to the office/.test(none.why ?? ''), `no channel: ${JSON.stringify(none.deploy)} ${none.why}`);
+
+    // Escape closes a sheet and returns focus to the button that opened it; nothing is sent.
+    {
+      const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+      await open(page, port, 'fixture=waiting');
+      await page.click('[data-action="deploy-web"]');
+      await page.fill('[data-field="confirm"]', 'galexii f1c2a3b');
+      await page.keyboard.press('Escape');
+      const after = await page.evaluate(() => ({ sheet: document.querySelector('.ics-sheet-box') === null, focus: (document.activeElement as HTMLElement | null)?.dataset.action, sent: window.__icathosSites!.sent() }));
+      check(after.sheet && after.focus === 'deploy-web' && after.sent === 0, `Escape: ${JSON.stringify(after)}`);
+      await page.close();
+    }
 
     // Keyboard: the item and the steps toggle are reachable, with a focus ring; the disabled buttons do nothing.
     {
       const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
-      await open(page, port, 'fixture=waiting');
+      await open(page, port, 'fixture=waiting&channel=none');
       await page.focus('.ics-item[data-item="galexii"]');
       await page.keyboard.press('Enter');
       const ring = await page.evaluate(() => getComputedStyle(document.activeElement as Element).outlineStyle);
@@ -185,7 +292,8 @@ export async function run(out: string, port: number): Promise<{ failures: string
       const errors: string[] = [];
       page.on('pageerror', (er) => errors.push(String(er)));
       for (const a of ['deploy', 'deploy-web']) await page.click(`[data-action="${a}"]`, { force: true });
-      check(errors.length === 0 && (await read(page)).h1 === 'Sites · 1 site', 'forced clicks on the disabled buttons change nothing');
+      const forced = await read(page);
+      check(errors.length === 0 && forced.h1 === 'Sites · 1 site' && forced.sheet === null && (await page.evaluate(() => window.__icathosSites!.sent())) === 0, 'forced clicks on the disabled buttons open nothing and send nothing');
       await page.close();
     }
 
