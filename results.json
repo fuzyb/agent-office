@@ -1,0 +1,717 @@
+{
+  "failures": [],
+  "guardSelfTest": {
+    "blank-page": "refused",
+    "other-origin-with-marker": "refused",
+    "preview-without-the-app": "refused",
+    "not-a-headless-browser": "refused"
+  },
+  "sites-1920x1080": {
+    "h1": "Sites · 1 site",
+    "read": "Read Dec 1, 12:29 PM",
+    "items": [
+      "Galexii fuzyb/ao-hq-001-lead-capture · main All checks up 3 commits waiting · 1 migration [on]"
+    ],
+    "chips": [
+      "health: All checks up",
+      "waiting: 3 commits waiting · 1 migration"
+    ],
+    "live": [
+      "API commit 9e8d7c6 Worker ao-hq-001-api · version unknown",
+      "Web app commit 9e8d7c6 Worker galexii-web · version unknown",
+      "Database migrations through 0044",
+      "Last recorded 2026-11-30T21:04:12 from the deploy state file"
+    ],
+    "main": "main is at f1c2a3b on this PC, last fetched Dec 1, 12:16 PM. Commits pushed since then don't show.",
+    "waiting": [
+      "API 1 commit f1c2a3b Sample: creator payouts list pages by month",
+      "Web app 3 commits f1c2a3b Sample: creator payouts list pages by month a7b8c9d Sample: glass cards on the studio home (option B) 4d5e6f7 Sample: fix the sign-in button focus ring"
+    ],
+    "flags": [
+      "Migrations 1 migration waiting 0045_sample_payout_months. Applying one changes the production database, and no button rolls it back.",
+      "Packages no change"
+    ],
+    "health": [
+      "API Up · 182 ms ao-hq-001-api.ao-hq-api.workers.dev/health",
+      "Database Up · 240 ms ao-hq-001-api.ao-hq-api.workers.dev/v1/health/db",
+      "app.galexii.com Up · 95 ms app.galexii.com",
+      "Web app on workers.dev Up · 110 ms galexii-web.ao-hq-api.workers.dev"
+    ],
+    "steps": 16,
+    "deploy": {
+      "disabled": false,
+      "title": ""
+    },
+    "web": {
+      "disabled": false,
+      "title": ""
+    },
+    "rollback": false,
+    "result": null,
+    "sheet": null,
+    "why": "Deploy and Roll back go to the office, which checks it's the owner, from the desktop app, with the typed confirmation. A rollback point is recorded before anything changes; Roll back is only offered, never automatic.",
+    "empty": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample site readings, not read from this PC or the live sites FIXTURE: the office's answers are simulated in this preview; nothing reaches an office, deploys or rolls back. Read from the deploy state file, read-only git on this PC and public GETs. Deploy and Roll back go to the office, which decides; only its answer counts.",
+    "errors": []
+  },
+  "sites-1366x768": {
+    "h1": "Sites · 1 site",
+    "read": "Read Dec 1, 12:29 PM",
+    "items": [
+      "Galexii fuzyb/ao-hq-001-lead-capture · main All checks up 3 commits waiting · 1 migration [on]"
+    ],
+    "chips": [
+      "health: All checks up",
+      "waiting: 3 commits waiting · 1 migration"
+    ],
+    "live": [
+      "API commit 9e8d7c6 Worker ao-hq-001-api · version unknown",
+      "Web app commit 9e8d7c6 Worker galexii-web · version unknown",
+      "Database migrations through 0044",
+      "Last recorded 2026-11-30T21:04:12 from the deploy state file"
+    ],
+    "main": "main is at f1c2a3b on this PC, last fetched Dec 1, 12:16 PM. Commits pushed since then don't show.",
+    "waiting": [
+      "API 1 commit f1c2a3b Sample: creator payouts list pages by month",
+      "Web app 3 commits f1c2a3b Sample: creator payouts list pages by month a7b8c9d Sample: glass cards on the studio home (option B) 4d5e6f7 Sample: fix the sign-in button focus ring"
+    ],
+    "flags": [
+      "Migrations 1 migration waiting 0045_sample_payout_months. Applying one changes the production database, and no button rolls it back.",
+      "Packages no change"
+    ],
+    "health": [
+      "API Up · 182 ms ao-hq-001-api.ao-hq-api.workers.dev/health",
+      "Database Up · 240 ms ao-hq-001-api.ao-hq-api.workers.dev/v1/health/db",
+      "app.galexii.com Up · 95 ms app.galexii.com",
+      "Web app on workers.dev Up · 110 ms galexii-web.ao-hq-api.workers.dev"
+    ],
+    "steps": 16,
+    "deploy": {
+      "disabled": false,
+      "title": ""
+    },
+    "web": {
+      "disabled": false,
+      "title": ""
+    },
+    "rollback": false,
+    "result": null,
+    "sheet": null,
+    "why": "Deploy and Roll back go to the office, which checks it's the owner, from the desktop app, with the typed confirmation. A rollback point is recorded before anything changes; Roll back is only offered, never automatic.",
+    "empty": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample site readings, not read from this PC or the live sites FIXTURE: the office's answers are simulated in this preview; nothing reaches an office, deploys or rolls back. Read from the deploy state file, read-only git on this PC and public GETs. Deploy and Roll back go to the office, which decides; only its answer counts.",
+    "errors": []
+  },
+  "sites-1440x900": {
+    "h1": "Sites · 1 site",
+    "read": "Read Dec 1, 12:29 PM",
+    "items": [
+      "Galexii fuzyb/ao-hq-001-lead-capture · main All checks up 3 commits waiting · 1 migration [on]"
+    ],
+    "chips": [
+      "health: All checks up",
+      "waiting: 3 commits waiting · 1 migration"
+    ],
+    "live": [
+      "API commit 9e8d7c6 Worker ao-hq-001-api · version unknown",
+      "Web app commit 9e8d7c6 Worker galexii-web · version unknown",
+      "Database migrations through 0044",
+      "Last recorded 2026-11-30T21:04:12 from the deploy state file"
+    ],
+    "main": "main is at f1c2a3b on this PC, last fetched Dec 1, 12:16 PM. Commits pushed since then don't show.",
+    "waiting": [
+      "API 1 commit f1c2a3b Sample: creator payouts list pages by month",
+      "Web app 3 commits f1c2a3b Sample: creator payouts list pages by month a7b8c9d Sample: glass cards on the studio home (option B) 4d5e6f7 Sample: fix the sign-in button focus ring"
+    ],
+    "flags": [
+      "Migrations 1 migration waiting 0045_sample_payout_months. Applying one changes the production database, and no button rolls it back.",
+      "Packages no change"
+    ],
+    "health": [
+      "API Up · 182 ms ao-hq-001-api.ao-hq-api.workers.dev/health",
+      "Database Up · 240 ms ao-hq-001-api.ao-hq-api.workers.dev/v1/health/db",
+      "app.galexii.com Up · 95 ms app.galexii.com",
+      "Web app on workers.dev Up · 110 ms galexii-web.ao-hq-api.workers.dev"
+    ],
+    "steps": 16,
+    "deploy": {
+      "disabled": false,
+      "title": ""
+    },
+    "web": {
+      "disabled": false,
+      "title": ""
+    },
+    "rollback": false,
+    "result": null,
+    "sheet": null,
+    "why": "Deploy and Roll back go to the office, which checks it's the owner, from the desktop app, with the typed confirmation. A rollback point is recorded before anything changes; Roll back is only offered, never automatic.",
+    "empty": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample site readings, not read from this PC or the live sites FIXTURE: the office's answers are simulated in this preview; nothing reaches an office, deploys or rolls back. Read from the deploy state file, read-only git on this PC and public GETs. Deploy and Roll back go to the office, which decides; only its answer counts.",
+    "errors": []
+  },
+  "sites-1440x900-steps": {
+    "h1": "Sites · 1 site",
+    "read": "Read Dec 1, 12:29 PM",
+    "items": [
+      "Galexii fuzyb/ao-hq-001-lead-capture · main All checks up 3 commits waiting · 1 migration [on]"
+    ],
+    "chips": [
+      "health: All checks up",
+      "waiting: 3 commits waiting · 1 migration"
+    ],
+    "live": [
+      "API commit 9e8d7c6 Worker ao-hq-001-api · version unknown",
+      "Web app commit 9e8d7c6 Worker galexii-web · version unknown",
+      "Database migrations through 0044",
+      "Last recorded 2026-11-30T21:04:12 from the deploy state file"
+    ],
+    "main": "main is at f1c2a3b on this PC, last fetched Dec 1, 12:16 PM. Commits pushed since then don't show.",
+    "waiting": [
+      "API 1 commit f1c2a3b Sample: creator payouts list pages by month",
+      "Web app 3 commits f1c2a3b Sample: creator payouts list pages by month a7b8c9d Sample: glass cards on the studio home (option B) 4d5e6f7 Sample: fix the sign-in button focus ring"
+    ],
+    "flags": [
+      "Migrations 1 migration waiting 0045_sample_payout_months. Applying one changes the production database, and no button rolls it back.",
+      "Packages no change"
+    ],
+    "health": [
+      "API Up · 182 ms ao-hq-001-api.ao-hq-api.workers.dev/health",
+      "Database Up · 240 ms ao-hq-001-api.ao-hq-api.workers.dev/v1/health/db",
+      "app.galexii.com Up · 95 ms app.galexii.com",
+      "Web app on workers.dev Up · 110 ms galexii-web.ao-hq-api.workers.dev"
+    ],
+    "steps": 16,
+    "deploy": {
+      "disabled": false,
+      "title": ""
+    },
+    "web": {
+      "disabled": false,
+      "title": ""
+    },
+    "rollback": false,
+    "result": null,
+    "sheet": null,
+    "why": "Deploy and Roll back go to the office, which checks it's the owner, from the desktop app, with the typed confirmation. A rollback point is recorded before anything changes; Roll back is only offered, never automatic.",
+    "empty": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample site readings, not read from this PC or the live sites FIXTURE: the office's answers are simulated in this preview; nothing reaches an office, deploys or rolls back. Read from the deploy state file, read-only git on this PC and public GETs. Deploy and Roll back go to the office, which decides; only its answer counts.",
+    "errors": []
+  },
+  "sites-1366x768-down": {
+    "h1": "Sites · 1 site",
+    "read": "Read Dec 1, 12:29 PM",
+    "items": [
+      "Galexii fuzyb/ao-hq-001-lead-capture · main 1 check down Up to date [on]"
+    ],
+    "chips": [
+      "health: 1 check down",
+      "waiting: Up to date"
+    ],
+    "live": [
+      "API commit f1c2a3b Worker ao-hq-001-api · version unknown",
+      "Web app commit f1c2a3b Worker galexii-web · version unknown",
+      "Database migrations through 0045",
+      "Last recorded 2026-11-30T21:04:12 from the deploy state file"
+    ],
+    "main": "main is at f1c2a3b on this PC, last fetched Dec 1, 12:16 PM. Commits pushed since then don't show.",
+    "waiting": [
+      "API Nothing waiting",
+      "Web app Nothing waiting"
+    ],
+    "flags": [
+      "Migrations none waiting",
+      "Packages no change"
+    ],
+    "health": [
+      "API Up · 175 ms ao-hq-001-api.ao-hq-api.workers.dev/health",
+      "Database Down · The database answered \"down\". ao-hq-001-api.ao-hq-api.workers.dev/v1/health/db",
+      "app.galexii.com Up · 88 ms app.galexii.com",
+      "Web app on workers.dev Unknown · No answer in 10 s. galexii-web.ao-hq-api.workers.dev"
+    ],
+    "steps": 16,
+    "deploy": {
+      "disabled": false,
+      "title": ""
+    },
+    "web": {
+      "disabled": false,
+      "title": ""
+    },
+    "rollback": true,
+    "result": null,
+    "sheet": null,
+    "why": "Deploy and Roll back go to the office, which checks it's the owner, from the desktop app, with the typed confirmation. A rollback point is recorded before anything changes; Roll back is only offered, never automatic.",
+    "empty": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample site readings, not read from this PC or the live sites FIXTURE: the office's answers are simulated in this preview; nothing reaches an office, deploys or rolls back. Read from the deploy state file, read-only git on this PC and public GETs. Deploy and Roll back go to the office, which decides; only its answer counts.",
+    "errors": []
+  },
+  "sites-1366x768-unread": {
+    "h1": "Sites · 1 site",
+    "read": "Read Dec 1, 12:29 PM",
+    "items": [
+      "Galexii fuzyb/ao-hq-001-lead-capture · main Health unknown Waiting: unknown [on]"
+    ],
+    "chips": [
+      "health: Health unknown",
+      "waiting: Waiting: unknown"
+    ],
+    "live": [
+      "API unknown The site folder is not set on this PC.",
+      "Web app unknown The site folder is not set on this PC.",
+      "Database unknown The site folder is not set on this PC.",
+      "Last recorded unknown The site folder is not set on this PC."
+    ],
+    "main": "main is unknown: The site folder is not set on this PC.",
+    "waiting": [
+      "API Unknown The site folder is not set on this PC.",
+      "Web app Unknown The site folder is not set on this PC."
+    ],
+    "flags": [
+      "Migrations unknown The site folder is not set on this PC.",
+      "Packages unknown The site folder is not set on this PC."
+    ],
+    "health": [
+      "API Unknown · Not checked. ao-hq-001-api.ao-hq-api.workers.dev/health",
+      "Database Unknown · Not checked. ao-hq-001-api.ao-hq-api.workers.dev/v1/health/db",
+      "app.galexii.com Unknown · Not checked. app.galexii.com",
+      "Web app on workers.dev Unknown · Not checked. galexii-web.ao-hq-api.workers.dev"
+    ],
+    "steps": 16,
+    "deploy": {
+      "disabled": true,
+      "title": "main is unknown on this PC, so the commit going live can't be named. Fetch main, then read the site again."
+    },
+    "web": {
+      "disabled": true,
+      "title": "main is unknown on this PC, so the commit going live can't be named. Fetch main, then read the site again."
+    },
+    "rollback": false,
+    "result": null,
+    "sheet": null,
+    "why": "main is unknown on this PC, so the commit going live can't be named. Fetch main, then read the site again.",
+    "empty": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample site readings, not read from this PC or the live sites FIXTURE: the office's answers are simulated in this preview; nothing reaches an office, deploys or rolls back. Read from the deploy state file, read-only git on this PC and public GETs. Deploy and Roll back go to the office, which decides; only its answer counts.",
+    "errors": []
+  },
+  "sites-1366x768-empty": {
+    "h1": "Sites · not read yet",
+    "read": "",
+    "items": [],
+    "chips": [],
+    "live": [],
+    "main": null,
+    "waiting": [],
+    "flags": [],
+    "health": [],
+    "steps": 0,
+    "deploy": {
+      "disabled": false,
+      "title": ""
+    },
+    "web": {
+      "disabled": false,
+      "title": ""
+    },
+    "rollback": false,
+    "result": null,
+    "sheet": null,
+    "why": null,
+    "empty": "No site has been read yet When the office reads a site, its card shows here: the live version, what's waiting on main, and its live checks. Nothing can be deployed or rolled back from here until a site is read.",
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: the office's answers are simulated in this preview; nothing reaches an office, deploys or rolls back. Read from the deploy state file, read-only git on this PC and public GETs. Deploy and Roll back go to the office, which decides; only its answer counts.",
+    "errors": []
+  },
+  "sites-1366x768-sheet-deploy": {
+    "h1": "Sites · 1 site",
+    "read": "Read Dec 1, 12:29 PM",
+    "items": [
+      "Galexii fuzyb/ao-hq-001-lead-capture · main All checks up 3 commits waiting · 1 migration [on]"
+    ],
+    "chips": [
+      "health: All checks up",
+      "waiting: 3 commits waiting · 1 migration"
+    ],
+    "live": [
+      "API commit 9e8d7c6 Worker ao-hq-001-api · version unknown",
+      "Web app commit 9e8d7c6 Worker galexii-web · version unknown",
+      "Database migrations through 0044",
+      "Last recorded 2026-11-30T21:04:12 from the deploy state file"
+    ],
+    "main": "main is at f1c2a3b on this PC, last fetched Dec 1, 12:16 PM. Commits pushed since then don't show.",
+    "waiting": [
+      "API 1 commit f1c2a3b Sample: creator payouts list pages by month",
+      "Web app 3 commits f1c2a3b Sample: creator payouts list pages by month a7b8c9d Sample: glass cards on the studio home (option B) 4d5e6f7 Sample: fix the sign-in button focus ring"
+    ],
+    "flags": [
+      "Migrations 1 migration waiting 0045_sample_payout_months. Applying one changes the production database, and no button rolls it back.",
+      "Packages no change"
+    ],
+    "health": [
+      "API Up · 182 ms ao-hq-001-api.ao-hq-api.workers.dev/health",
+      "Database Up · 240 ms ao-hq-001-api.ao-hq-api.workers.dev/v1/health/db",
+      "app.galexii.com Up · 95 ms app.galexii.com",
+      "Web app on workers.dev Up · 110 ms galexii-web.ao-hq-api.workers.dev"
+    ],
+    "steps": 16,
+    "deploy": {
+      "disabled": false,
+      "title": ""
+    },
+    "web": {
+      "disabled": false,
+      "title": ""
+    },
+    "rollback": false,
+    "result": null,
+    "sheet": "Deploy Galexii Site Galexii (fuzyb/ao-hq-001-lead-capture) What Every part with changes, and migrations if they wait Going live main at f1c2a3b Waiting API: 1 commit · Web app: 3 commits Migrations 1 migration: 0045_sample_payout_months A rollback point is recorded for each part before anything changes. If a live check fails afterwards, Roll back is offered; nothing rolls back by itself. The migrations change the production database, and no button rolls them back. The password is used for that one step and kept nowhere: not here, not in the office, not in any record. Type \"galexii f1c2a3b\" to confirm A migration waits: they change the production database, and no button rolls them back. Type \"migrate galexii database\" to apply them Database password (used for this one step, kept nowhere) Deploy Cancel",
+    "why": "Deploy and Roll back go to the office, which checks it's the owner, from the desktop app, with the typed confirmation. A rollback point is recorded before anything changes; Roll back is only offered, never automatic.",
+    "empty": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample site readings, not read from this PC or the live sites FIXTURE: the office's answers are simulated in this preview; nothing reaches an office, deploys or rolls back. Read from the deploy state file, read-only git on this PC and public GETs. Deploy and Roll back go to the office, which decides; only its answer counts.",
+    "errors": []
+  },
+  "sites-1366x768-desktop-only": {
+    "h1": "Sites · 1 site",
+    "read": "Read Dec 1, 12:29 PM",
+    "items": [
+      "Galexii fuzyb/ao-hq-001-lead-capture · main All checks up 3 commits waiting · 1 migration [on]"
+    ],
+    "chips": [
+      "health: All checks up",
+      "waiting: 3 commits waiting · 1 migration"
+    ],
+    "live": [
+      "API commit 9e8d7c6 Worker ao-hq-001-api · version unknown",
+      "Web app commit 9e8d7c6 Worker galexii-web · version unknown",
+      "Database migrations through 0044",
+      "Last recorded 2026-11-30T21:04:12 from the deploy state file"
+    ],
+    "main": "main is at f1c2a3b on this PC, last fetched Dec 1, 12:16 PM. Commits pushed since then don't show.",
+    "waiting": [
+      "API 1 commit f1c2a3b Sample: creator payouts list pages by month",
+      "Web app 3 commits f1c2a3b Sample: creator payouts list pages by month a7b8c9d Sample: glass cards on the studio home (option B) 4d5e6f7 Sample: fix the sign-in button focus ring"
+    ],
+    "flags": [
+      "Migrations 1 migration waiting 0045_sample_payout_months. Applying one changes the production database, and no button rolls it back.",
+      "Packages no change"
+    ],
+    "health": [
+      "API Up · 182 ms ao-hq-001-api.ao-hq-api.workers.dev/health",
+      "Database Up · 240 ms ao-hq-001-api.ao-hq-api.workers.dev/v1/health/db",
+      "app.galexii.com Up · 95 ms app.galexii.com",
+      "Web app on workers.dev Up · 110 ms galexii-web.ao-hq-api.workers.dev"
+    ],
+    "steps": 16,
+    "deploy": {
+      "disabled": false,
+      "title": ""
+    },
+    "web": {
+      "disabled": false,
+      "title": ""
+    },
+    "rollback": false,
+    "result": "Deploy: Desktop app only This is done from the Icathos desktop app on the office's own machine only: not a browser, a phone, a proxy or a tunnel. Nothing was deployed.",
+    "sheet": null,
+    "why": "Deploy and Roll back go to the office, which checks it's the owner, from the desktop app, with the typed confirmation. A rollback point is recorded before anything changes; Roll back is only offered, never automatic.",
+    "empty": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample site readings, not read from this PC or the live sites FIXTURE: the office's answers are simulated in this preview; nothing reaches an office, deploys or rolls back. Read from the deploy state file, read-only git on this PC and public GETs. Deploy and Roll back go to the office, which decides; only its answer counts.",
+    "errors": []
+  },
+  "sites-1366x768-main": {
+    "h1": "Sites · 1 site",
+    "read": "Read Dec 1, 12:29 PM",
+    "items": [
+      "Galexii fuzyb/ao-hq-001-lead-capture · main All checks up 3 commits waiting · 1 migration [on]"
+    ],
+    "chips": [
+      "health: All checks up",
+      "waiting: 3 commits waiting · 1 migration"
+    ],
+    "live": [
+      "API commit 9e8d7c6 Worker ao-hq-001-api · version unknown",
+      "Web app commit 9e8d7c6 Worker galexii-web · version unknown",
+      "Database migrations through 0044",
+      "Last recorded 2026-11-30T21:04:12 from the deploy state file"
+    ],
+    "main": "main is at f1c2a3b on this PC, last fetched Dec 1, 12:16 PM. Commits pushed since then don't show.",
+    "waiting": [
+      "API 1 commit f1c2a3b Sample: creator payouts list pages by month",
+      "Web app 3 commits f1c2a3b Sample: creator payouts list pages by month a7b8c9d Sample: glass cards on the studio home (option B) 4d5e6f7 Sample: fix the sign-in button focus ring"
+    ],
+    "flags": [
+      "Migrations 1 migration waiting 0045_sample_payout_months. Applying one changes the production database, and no button rolls it back.",
+      "Packages no change"
+    ],
+    "health": [
+      "API Up · 182 ms ao-hq-001-api.ao-hq-api.workers.dev/health",
+      "Database Up · 240 ms ao-hq-001-api.ao-hq-api.workers.dev/v1/health/db",
+      "app.galexii.com Up · 95 ms app.galexii.com",
+      "Web app on workers.dev Up · 110 ms galexii-web.ao-hq-api.workers.dev"
+    ],
+    "steps": 16,
+    "deploy": {
+      "disabled": false,
+      "title": ""
+    },
+    "web": {
+      "disabled": false,
+      "title": ""
+    },
+    "rollback": false,
+    "result": "Deploy: The office doesn't take this yet The office refused the request (HTTP 400: Not an allowed command (worker.talk, talk.send, worker.pause, worker.resume, approval.merge, site.deploy, site.rollback, app.update)). Nothing was deployed.",
+    "sheet": null,
+    "why": "Deploy and Roll back go to the office, which checks it's the owner, from the desktop app, with the typed confirmation. A rollback point is recorded before anything changes; Roll back is only offered, never automatic.",
+    "empty": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample site readings, not read from this PC or the live sites FIXTURE: the office's answers are simulated in this preview; nothing reaches an office, deploys or rolls back. Read from the deploy state file, read-only git on this PC and public GETs. Deploy and Roll back go to the office, which decides; only its answer counts.",
+    "errors": []
+  },
+  "sites-1366x768-wired": {
+    "h1": "Sites · 1 site",
+    "read": "Read Dec 1, 12:29 PM",
+    "items": [
+      "Galexii fuzyb/ao-hq-001-lead-capture · main All checks up 3 commits waiting · 1 migration [on]"
+    ],
+    "chips": [
+      "health: All checks up",
+      "waiting: 3 commits waiting · 1 migration"
+    ],
+    "live": [
+      "API commit 9e8d7c6 Worker ao-hq-001-api · version unknown",
+      "Web app commit 9e8d7c6 Worker galexii-web · version unknown",
+      "Database migrations through 0044",
+      "Last recorded 2026-11-30T21:04:12 from the deploy state file"
+    ],
+    "main": "main is at f1c2a3b on this PC, last fetched Dec 1, 12:16 PM. Commits pushed since then don't show.",
+    "waiting": [
+      "API 1 commit f1c2a3b Sample: creator payouts list pages by month",
+      "Web app 3 commits f1c2a3b Sample: creator payouts list pages by month a7b8c9d Sample: glass cards on the studio home (option B) 4d5e6f7 Sample: fix the sign-in button focus ring"
+    ],
+    "flags": [
+      "Migrations 1 migration waiting 0045_sample_payout_months. Applying one changes the production database, and no button rolls it back.",
+      "Packages no change"
+    ],
+    "health": [
+      "API Up · 182 ms ao-hq-001-api.ao-hq-api.workers.dev/health",
+      "Database Up · 240 ms ao-hq-001-api.ao-hq-api.workers.dev/v1/health/db",
+      "app.galexii.com Up · 95 ms app.galexii.com",
+      "Web app on workers.dev Up · 110 ms galexii-web.ao-hq-api.workers.dev"
+    ],
+    "steps": 16,
+    "deploy": {
+      "disabled": false,
+      "title": ""
+    },
+    "web": {
+      "disabled": false,
+      "title": ""
+    },
+    "rollback": false,
+    "result": "Deploy: Deployed Deployed api and web at f1c2a3b, and the live checks passed.",
+    "sheet": null,
+    "why": "Deploy and Roll back go to the office, which checks it's the owner, from the desktop app, with the typed confirmation. A rollback point is recorded before anything changes; Roll back is only offered, never automatic.",
+    "empty": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample site readings, not read from this PC or the live sites FIXTURE: the office's answers are simulated in this preview; nothing reaches an office, deploys or rolls back. Read from the deploy state file, read-only git on this PC and public GETs. Deploy and Roll back go to the office, which decides; only its answer counts.",
+    "errors": []
+  },
+  "sites-1366x768-sheet-rollback": {
+    "h1": "Sites · 1 site",
+    "read": "Read Dec 1, 12:29 PM",
+    "items": [
+      "Galexii fuzyb/ao-hq-001-lead-capture · main 1 check down Up to date [on]"
+    ],
+    "chips": [
+      "health: 1 check down",
+      "waiting: Up to date"
+    ],
+    "live": [
+      "API commit f1c2a3b Worker ao-hq-001-api · version unknown",
+      "Web app commit f1c2a3b Worker galexii-web · version unknown",
+      "Database migrations through 0045",
+      "Last recorded 2026-11-30T21:04:12 from the deploy state file"
+    ],
+    "main": "main is at f1c2a3b on this PC, last fetched Dec 1, 12:16 PM. Commits pushed since then don't show.",
+    "waiting": [
+      "API Nothing waiting",
+      "Web app Nothing waiting"
+    ],
+    "flags": [
+      "Migrations none waiting",
+      "Packages no change"
+    ],
+    "health": [
+      "API Up · 175 ms ao-hq-001-api.ao-hq-api.workers.dev/health",
+      "Database Down · The database answered \"down\". ao-hq-001-api.ao-hq-api.workers.dev/v1/health/db",
+      "app.galexii.com Up · 88 ms app.galexii.com",
+      "Web app on workers.dev Unknown · No answer in 10 s. galexii-web.ao-hq-api.workers.dev"
+    ],
+    "steps": 16,
+    "deploy": {
+      "disabled": false,
+      "title": ""
+    },
+    "web": {
+      "disabled": false,
+      "title": ""
+    },
+    "rollback": true,
+    "result": null,
+    "sheet": "Roll back Galexii Undoes the deploy of Dec 1, 12:24 PM API back to version 5a6b7c8d (commit f1c2a3b back to 9e8d7c6) Web app back to version 9d8c7b6a (commit f1c2a3b back to 9e8d7c6) Each part goes back to the Worker version recorded just before that deploy, then its live checks are asked. Migrations aren't rolled back: the database stays at migration 0045. Roll back is only offered: nothing rolls back by itself. Type \"galexii\" to confirm the rollback Roll back Cancel",
+    "why": "Deploy and Roll back go to the office, which checks it's the owner, from the desktop app, with the typed confirmation. A rollback point is recorded before anything changes; Roll back is only offered, never automatic.",
+    "empty": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample site readings, not read from this PC or the live sites FIXTURE: the office's answers are simulated in this preview; nothing reaches an office, deploys or rolls back. Read from the deploy state file, read-only git on this PC and public GETs. Deploy and Roll back go to the office, which decides; only its answer counts.",
+    "errors": []
+  },
+  "sites-1366x768-rollback-answer": {
+    "h1": "Sites · 1 site",
+    "read": "Read Dec 1, 12:29 PM",
+    "items": [
+      "Galexii fuzyb/ao-hq-001-lead-capture · main 1 check down Up to date [on]"
+    ],
+    "chips": [
+      "health: 1 check down",
+      "waiting: Up to date"
+    ],
+    "live": [
+      "API commit f1c2a3b Worker ao-hq-001-api · version unknown",
+      "Web app commit f1c2a3b Worker galexii-web · version unknown",
+      "Database migrations through 0045",
+      "Last recorded 2026-11-30T21:04:12 from the deploy state file"
+    ],
+    "main": "main is at f1c2a3b on this PC, last fetched Dec 1, 12:16 PM. Commits pushed since then don't show.",
+    "waiting": [
+      "API Nothing waiting",
+      "Web app Nothing waiting"
+    ],
+    "flags": [
+      "Migrations none waiting",
+      "Packages no change"
+    ],
+    "health": [
+      "API Up · 175 ms ao-hq-001-api.ao-hq-api.workers.dev/health",
+      "Database Down · The database answered \"down\". ao-hq-001-api.ao-hq-api.workers.dev/v1/health/db",
+      "app.galexii.com Up · 88 ms app.galexii.com",
+      "Web app on workers.dev Unknown · No answer in 10 s. galexii-web.ao-hq-api.workers.dev"
+    ],
+    "steps": 16,
+    "deploy": {
+      "disabled": false,
+      "title": ""
+    },
+    "web": {
+      "disabled": false,
+      "title": ""
+    },
+    "rollback": true,
+    "result": "Roll back: Not built yet Checked and confirmed, but the deploy runner isn't built yet (S4-D2). Nothing was rolled back.",
+    "sheet": null,
+    "why": "Deploy and Roll back go to the office, which checks it's the owner, from the desktop app, with the typed confirmation. A rollback point is recorded before anything changes; Roll back is only offered, never automatic.",
+    "empty": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample site readings, not read from this PC or the live sites FIXTURE: the office's answers are simulated in this preview; nothing reaches an office, deploys or rolls back. Read from the deploy state file, read-only git on this PC and public GETs. Deploy and Roll back go to the office, which decides; only its answer counts.",
+    "errors": []
+  },
+  "sites-1366x768-no-channel": {
+    "h1": "Sites · 1 site",
+    "read": "Read Dec 1, 12:29 PM",
+    "items": [
+      "Galexii fuzyb/ao-hq-001-lead-capture · main 1 check down Up to date [on]"
+    ],
+    "chips": [
+      "health: 1 check down",
+      "waiting: Up to date"
+    ],
+    "live": [
+      "API commit f1c2a3b Worker ao-hq-001-api · version unknown",
+      "Web app commit f1c2a3b Worker galexii-web · version unknown",
+      "Database migrations through 0045",
+      "Last recorded 2026-11-30T21:04:12 from the deploy state file"
+    ],
+    "main": "main is at f1c2a3b on this PC, last fetched Dec 1, 12:16 PM. Commits pushed since then don't show.",
+    "waiting": [
+      "API Nothing waiting",
+      "Web app Nothing waiting"
+    ],
+    "flags": [
+      "Migrations none waiting",
+      "Packages no change"
+    ],
+    "health": [
+      "API Up · 175 ms ao-hq-001-api.ao-hq-api.workers.dev/health",
+      "Database Down · The database answered \"down\". ao-hq-001-api.ao-hq-api.workers.dev/v1/health/db",
+      "app.galexii.com Up · 88 ms app.galexii.com",
+      "Web app on workers.dev Unknown · No answer in 10 s. galexii-web.ao-hq-api.workers.dev"
+    ],
+    "steps": 16,
+    "deploy": {
+      "disabled": true,
+      "title": "This view has no channel to the office, so Deploy and Roll back are off. Nothing is sent from here."
+    },
+    "web": {
+      "disabled": true,
+      "title": "This view has no channel to the office, so Deploy and Roll back are off. Nothing is sent from here."
+    },
+    "rollback": true,
+    "result": null,
+    "sheet": null,
+    "why": "This view has no channel to the office, so Deploy and Roll back are off. Nothing is sent from here.",
+    "empty": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample site readings, not read from this PC or the live sites FIXTURE: the office's answers are simulated in this preview; nothing reaches an office, deploys or rolls back. Read from the deploy state file, read-only git on this PC and public GETs. Deploy and Roll back go to the office, which decides; only its answer counts.",
+    "errors": []
+  },
+  "recordingFrames": 74
+}
