@@ -1,0 +1,565 @@
+{
+  "failures": [],
+  "guardSelfTest": {
+    "blank-page": "refused",
+    "other-origin-with-marker": "refused",
+    "preview-without-the-app": "refused",
+    "not-a-headless-browser": "refused"
+  },
+  "ledger-1920x1080-today": {
+    "h1": "Ledger · Today",
+    "asOf": "As of 10:00 AM",
+    "tabs": [
+      "Today [on]",
+      "Session",
+      "Weekly"
+    ],
+    "message": null,
+    "cards": [
+      {
+        "provider": "claude",
+        "name": "Claude",
+        "window": "Since midnight · Wed, Dec 2",
+        "plan": [
+          "Today's share of the weekly limit",
+          "6%",
+          "Last reading 2 min ago"
+        ],
+        "tiles": [
+          "Turns: 5",
+          "Tokens in: ≥ 69,300",
+          "Tokens out: ≥ 2,050",
+          "Est. cost: ≥ $0.90 est."
+        ],
+        "notes": [
+          "1 turn had no token count: \"≥\" marks totals that leave it out."
+        ],
+        "rows": [
+          "task | Plan Icathos stage 2 desks | Claude Chief | 1 | 9,500 | 400 | $0.12 est.",
+          "task | World scene: citadel tiles and ruins | Builder 2 | 2 | 55,500 | 1,500 | $0.73 est.",
+          "without | Turns without a task | The office knows these served no task. | 1 | 4,300 | 150 | $0.05 est.",
+          "unknown | Task unknown | The office couldn't tell which task. | 1 | — | — | —"
+        ],
+        "rowsUnknown": null,
+        "empty": null
+      },
+      {
+        "provider": "codex",
+        "name": "Codex",
+        "window": "Since midnight · Wed, Dec 2",
+        "plan": [
+          "Today's share of the weekly limit",
+          "—",
+          "Only one weekly reading since midnight; need a second to measure today."
+        ],
+        "tiles": [
+          "Turns: 1",
+          "Tokens in: 14,500",
+          "Tokens out: 700",
+          "Cost: not reported"
+        ],
+        "notes": [],
+        "rows": [
+          "task | Review the scene skeleton PR | Reviewer H | 1 | 14,500 | 700 | not reported"
+        ],
+        "rowsUnknown": null,
+        "empty": null
+      }
+    ],
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers Read-only: the office’s per-turn records and plan readings. Nothing here sends a command. Claude costs are API-equivalent estimates; Codex reports none.",
+    "errors": []
+  },
+  "ledger-1366x768-today": {
+    "h1": "Ledger · Today",
+    "asOf": "As of 10:00 AM",
+    "tabs": [
+      "Today [on]",
+      "Session",
+      "Weekly"
+    ],
+    "message": null,
+    "cards": [
+      {
+        "provider": "claude",
+        "name": "Claude",
+        "window": "Since midnight · Wed, Dec 2",
+        "plan": [
+          "Today's share of the weekly limit",
+          "6%",
+          "Last reading 2 min ago"
+        ],
+        "tiles": [
+          "Turns: 5",
+          "Tokens in: ≥ 69,300",
+          "Tokens out: ≥ 2,050",
+          "Est. cost: ≥ $0.90 est."
+        ],
+        "notes": [
+          "1 turn had no token count: \"≥\" marks totals that leave it out."
+        ],
+        "rows": [
+          "task | Plan Icathos stage 2 desks | Claude Chief | 1 | 9,500 | 400 | $0.12 est.",
+          "task | World scene: citadel tiles and ruins | Builder 2 | 2 | 55,500 | 1,500 | $0.73 est.",
+          "without | Turns without a task | The office knows these served no task. | 1 | 4,300 | 150 | $0.05 est.",
+          "unknown | Task unknown | The office couldn't tell which task. | 1 | — | — | —"
+        ],
+        "rowsUnknown": null,
+        "empty": null
+      },
+      {
+        "provider": "codex",
+        "name": "Codex",
+        "window": "Since midnight · Wed, Dec 2",
+        "plan": [
+          "Today's share of the weekly limit",
+          "—",
+          "Only one weekly reading since midnight; need a second to measure today."
+        ],
+        "tiles": [
+          "Turns: 1",
+          "Tokens in: 14,500",
+          "Tokens out: 700",
+          "Cost: not reported"
+        ],
+        "notes": [],
+        "rows": [
+          "task | Review the scene skeleton PR | Reviewer H | 1 | 14,500 | 700 | not reported"
+        ],
+        "rowsUnknown": null,
+        "empty": null
+      }
+    ],
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers Read-only: the office’s per-turn records and plan readings. Nothing here sends a command. Claude costs are API-equivalent estimates; Codex reports none.",
+    "errors": []
+  },
+  "ledger-1440x900-session": {
+    "h1": "Ledger · Session",
+    "asOf": "As of 10:00 AM",
+    "tabs": [
+      "Today",
+      "Session [on]",
+      "Weekly"
+    ],
+    "message": null,
+    "cards": [
+      {
+        "provider": "claude",
+        "name": "Claude",
+        "window": "From 7:00 AM · resets 12:00 PM",
+        "plan": [
+          "5-hour window used",
+          "34%",
+          "Last reading 2 min ago · resets 12:00 PM"
+        ],
+        "tiles": [
+          "Turns: 4",
+          "Tokens in: ≥ 47,000",
+          "Tokens out: ≥ 1,450",
+          "Est. cost: ≥ $0.59 est."
+        ],
+        "notes": [
+          "1 turn had no token count: \"≥\" marks totals that leave it out."
+        ],
+        "rows": [
+          "task | Plan Icathos stage 2 desks | Claude Chief | 1 | 9,500 | 400 | $0.12 est.",
+          "task | World scene: citadel tiles and ruins | Builder 2 | 1 | 33,200 | 900 | $0.42 est.",
+          "without | Turns without a task | The office knows these served no task. | 1 | 4,300 | 150 | $0.05 est.",
+          "unknown | Task unknown | The office couldn't tell which task. | 1 | — | — | —"
+        ],
+        "rowsUnknown": null,
+        "empty": null
+      },
+      {
+        "provider": "codex",
+        "name": "Codex",
+        "window": "Unknown window",
+        "plan": [
+          "5-hour window used",
+          "12%",
+          "Last reading 5 min ago"
+        ],
+        "tiles": [],
+        "notes": [],
+        "rows": [],
+        "rowsUnknown": "— No reset time has been reported for the 5-hour window.",
+        "empty": null
+      }
+    ],
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers Read-only: the office’s per-turn records and plan readings. Nothing here sends a command. Claude costs are API-equivalent estimates; Codex reports none.",
+    "errors": []
+  },
+  "ledger-1366x768-weekly": {
+    "h1": "Ledger · Weekly",
+    "asOf": "As of 10:00 AM",
+    "tabs": [
+      "Today",
+      "Session",
+      "Weekly [on]"
+    ],
+    "message": null,
+    "cards": [
+      {
+        "provider": "claude",
+        "name": "Claude",
+        "window": "From Sun, Nov 29, 12:00 AM · resets Sun, Dec 6, 12:00 AM",
+        "plan": [
+          "Weekly limit used",
+          "22%",
+          "Last reading 2 min ago · resets Sun, Dec 6, 12:00 AM"
+        ],
+        "tiles": [
+          "Turns: 6",
+          "Tokens in: ≥ 86,100",
+          "Tokens out: ≥ 2,750",
+          "Est. cost: ≥ $1.40 est."
+        ],
+        "notes": [
+          "1 turn had no token count: \"≥\" marks totals that leave it out."
+        ],
+        "rows": [
+          "district | Icathos |  | 6 | ≥ 86,100 | ≥ 2,750 | ≥ $1.40 est.",
+          "task> | Plan Icathos stage 2 desks | Claude Chief | 1 | 9,500 | 400 | $0.12 est.",
+          "task> | World scene: citadel tiles and ruins | Builder 2 | 3 | 72,300 | 2,200 | $1.23 est.",
+          "without> | Turns without a task | The office knows these served no task. | 1 | 4,300 | 150 | $0.05 est.",
+          "unknown> | Task unknown | The office couldn't tell which task. | 1 | — | — | —"
+        ],
+        "rowsUnknown": null,
+        "empty": null
+      },
+      {
+        "provider": "codex",
+        "name": "Codex",
+        "window": "From Thu, Nov 26, 7:00 PM · resets Thu, Dec 3, 7:00 PM",
+        "plan": [
+          "Weekly limit used",
+          "40%",
+          "Last reading 5 min ago · resets Thu, Dec 3, 7:00 PM"
+        ],
+        "tiles": [
+          "Turns: 2",
+          "Tokens in: 22,300",
+          "Tokens out: 1,200",
+          "Cost: not reported"
+        ],
+        "notes": [],
+        "rows": [
+          "district | Galexii |  | 1 | 7,800 | 500 | not reported",
+          "task> | Galexii glass cards, option B | Reviewer H | 1 | 7,800 | 500 | not reported",
+          "district | Icathos |  | 1 | 14,500 | 700 | not reported",
+          "task> | Review the scene skeleton PR | Reviewer H | 1 | 14,500 | 700 | not reported"
+        ],
+        "rowsUnknown": null,
+        "empty": null
+      }
+    ],
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers Read-only: the office’s per-turn records and plan readings. Nothing here sends a command. Claude costs are API-equivalent estimates; Codex reports none.",
+    "errors": []
+  },
+  "ledger-1920x1080-weekly": {
+    "h1": "Ledger · Weekly",
+    "asOf": "As of 10:00 AM",
+    "tabs": [
+      "Today",
+      "Session",
+      "Weekly [on]"
+    ],
+    "message": null,
+    "cards": [
+      {
+        "provider": "claude",
+        "name": "Claude",
+        "window": "From Sun, Nov 29, 12:00 AM · resets Sun, Dec 6, 12:00 AM",
+        "plan": [
+          "Weekly limit used",
+          "22%",
+          "Last reading 2 min ago · resets Sun, Dec 6, 12:00 AM"
+        ],
+        "tiles": [
+          "Turns: 6",
+          "Tokens in: ≥ 86,100",
+          "Tokens out: ≥ 2,750",
+          "Est. cost: ≥ $1.40 est."
+        ],
+        "notes": [
+          "1 turn had no token count: \"≥\" marks totals that leave it out."
+        ],
+        "rows": [
+          "district | Icathos |  | 6 | ≥ 86,100 | ≥ 2,750 | ≥ $1.40 est.",
+          "task> | Plan Icathos stage 2 desks | Claude Chief | 1 | 9,500 | 400 | $0.12 est.",
+          "task> | World scene: citadel tiles and ruins | Builder 2 | 3 | 72,300 | 2,200 | $1.23 est.",
+          "without> | Turns without a task | The office knows these served no task. | 1 | 4,300 | 150 | $0.05 est.",
+          "unknown> | Task unknown | The office couldn't tell which task. | 1 | — | — | —"
+        ],
+        "rowsUnknown": null,
+        "empty": null
+      },
+      {
+        "provider": "codex",
+        "name": "Codex",
+        "window": "From Thu, Nov 26, 7:00 PM · resets Thu, Dec 3, 7:00 PM",
+        "plan": [
+          "Weekly limit used",
+          "40%",
+          "Last reading 5 min ago · resets Thu, Dec 3, 7:00 PM"
+        ],
+        "tiles": [
+          "Turns: 2",
+          "Tokens in: 22,300",
+          "Tokens out: 1,200",
+          "Cost: not reported"
+        ],
+        "notes": [],
+        "rows": [
+          "district | Galexii |  | 1 | 7,800 | 500 | not reported",
+          "task> | Galexii glass cards, option B | Reviewer H | 1 | 7,800 | 500 | not reported",
+          "district | Icathos |  | 1 | 14,500 | 700 | not reported",
+          "task> | Review the scene skeleton PR | Reviewer H | 1 | 14,500 | 700 | not reported"
+        ],
+        "rowsUnknown": null,
+        "empty": null
+      }
+    ],
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers Read-only: the office’s per-turn records and plan readings. Nothing here sends a command. Claude costs are API-equivalent estimates; Codex reports none.",
+    "errors": []
+  },
+  "ledger-1366x768-late": {
+    "h1": "Ledger · Today",
+    "asOf": "As of 10:00 AM",
+    "tabs": [
+      "Today [on]",
+      "Session",
+      "Weekly"
+    ],
+    "message": null,
+    "cards": [
+      {
+        "provider": "claude",
+        "name": "Claude",
+        "window": "Since midnight · Wed, Dec 2",
+        "plan": [
+          "Today's share of the weekly limit",
+          "6%",
+          "Last reading 2 min ago"
+        ],
+        "tiles": [
+          "Turns: 3",
+          "Tokens in: ≥ 42,700",
+          "Tokens out: ≥ 1,300",
+          "Est. cost: ≥ $0.54 est."
+        ],
+        "notes": [
+          "The records start after this window began: every total here is a lower bound.",
+          "1 turn had no token count: \"≥\" marks totals that leave it out."
+        ],
+        "rows": [
+          "task | Plan Icathos stage 2 desks | Claude Chief | 1 | 9,500 | 400 | $0.12 est.",
+          "task | World scene: citadel tiles and ruins | Builder 2 | 1 | 33,200 | 900 | $0.42 est.",
+          "unknown | Task unknown | The office couldn't tell which task. | 1 | — | — | —"
+        ],
+        "rowsUnknown": null,
+        "empty": null
+      },
+      {
+        "provider": "codex",
+        "name": "Codex",
+        "window": "Since midnight · Wed, Dec 2",
+        "plan": [
+          "Today's share of the weekly limit",
+          "—",
+          "Only one weekly reading since midnight; need a second to measure today."
+        ],
+        "tiles": [
+          "Turns: 1",
+          "Tokens in: 14,500",
+          "Tokens out: 700",
+          "Cost: not reported"
+        ],
+        "notes": [
+          "The records start after this window began: every total here is a lower bound."
+        ],
+        "rows": [
+          "task | Review the scene skeleton PR | Reviewer H | 1 | 14,500 | 700 | not reported"
+        ],
+        "rowsUnknown": null,
+        "empty": null
+      }
+    ],
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers Read-only: the office’s per-turn records and plan readings. Nothing here sends a command. Claude costs are API-equivalent estimates; Codex reports none.",
+    "errors": []
+  },
+  "ledger-1366x768-feed-off": {
+    "h1": "Ledger · Today",
+    "asOf": "As of 10:00 AM",
+    "tabs": [
+      "Today [on]",
+      "Session",
+      "Weekly"
+    ],
+    "message": null,
+    "cards": [
+      {
+        "provider": "claude",
+        "name": "Claude",
+        "window": "Since midnight · Wed, Dec 2",
+        "plan": [
+          "Today's share of the weekly limit",
+          "6%",
+          "Last reading 2 min ago"
+        ],
+        "tiles": [],
+        "notes": [],
+        "rows": [],
+        "rowsUnknown": "— Per-turn records are not in the feed yet.",
+        "empty": null
+      },
+      {
+        "provider": "codex",
+        "name": "Codex",
+        "window": "Since midnight · Wed, Dec 2",
+        "plan": [
+          "Today's share of the weekly limit",
+          "—",
+          "Only one weekly reading since midnight; need a second to measure today."
+        ],
+        "tiles": [],
+        "notes": [],
+        "rows": [],
+        "rowsUnknown": "— Per-turn records are not in the feed yet.",
+        "empty": null
+      }
+    ],
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers Read-only: the office’s per-turn records and plan readings. Nothing here sends a command. Claude costs are API-equivalent estimates; Codex reports none.",
+    "errors": []
+  },
+  "ledger-1366x768-unavailable": {
+    "h1": "Ledger · Today",
+    "asOf": "",
+    "tabs": [
+      "Today [on]",
+      "Session",
+      "Weekly"
+    ],
+    "message": "The ledger is not available The office did not answer the ledger request. Nothing is shown rather than a guess; try again from the usage bar.",
+    "cards": [],
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "Read-only: the office’s per-turn records and plan readings. Nothing here sends a command. Claude costs are API-equivalent estimates; Codex reports none.",
+    "errors": []
+  },
+  "ledger-1366x768-loading": {
+    "h1": "Ledger · Today",
+    "asOf": "",
+    "tabs": [
+      "Today [on]",
+      "Session",
+      "Weekly"
+    ],
+    "message": "Asking the office… The today ledger hasn't arrived yet.",
+    "cards": [],
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "Read-only: the office’s per-turn records and plan readings. Nothing here sends a command. Claude costs are API-equivalent estimates; Codex reports none.",
+    "errors": []
+  },
+  "ledger-1024x768-today": {
+    "h1": "Ledger · Today",
+    "asOf": "As of 10:00 AM",
+    "tabs": [
+      "Today [on]",
+      "Session",
+      "Weekly"
+    ],
+    "message": null,
+    "cards": [
+      {
+        "provider": "claude",
+        "name": "Claude",
+        "window": "Since midnight · Wed, Dec 2",
+        "plan": [
+          "Today's share of the weekly limit",
+          "6%",
+          "Last reading 2 min ago"
+        ],
+        "tiles": [
+          "Turns: 5",
+          "Tokens in: ≥ 69,300",
+          "Tokens out: ≥ 2,050",
+          "Est. cost: ≥ $0.90 est."
+        ],
+        "notes": [
+          "1 turn had no token count: \"≥\" marks totals that leave it out."
+        ],
+        "rows": [
+          "task | Plan Icathos stage 2 desks | Claude Chief | 1 | 9,500 | 400 | $0.12 est.",
+          "task | World scene: citadel tiles and ruins | Builder 2 | 2 | 55,500 | 1,500 | $0.73 est.",
+          "without | Turns without a task | The office knows these served no task. | 1 | 4,300 | 150 | $0.05 est.",
+          "unknown | Task unknown | The office couldn't tell which task. | 1 | — | — | —"
+        ],
+        "rowsUnknown": null,
+        "empty": null
+      },
+      {
+        "provider": "codex",
+        "name": "Codex",
+        "window": "Since midnight · Wed, Dec 2",
+        "plan": [
+          "Today's share of the weekly limit",
+          "—",
+          "Only one weekly reading since midnight; need a second to measure today."
+        ],
+        "tiles": [
+          "Turns: 1",
+          "Tokens in: 14,500",
+          "Tokens out: 700",
+          "Cost: not reported"
+        ],
+        "notes": [],
+        "rows": [
+          "task | Review the scene skeleton PR | Reviewer H | 1 | 14,500 | 700 | not reported"
+        ],
+        "rowsUnknown": null,
+        "empty": null
+      }
+    ],
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers Read-only: the office’s per-turn records and plan readings. Nothing here sends a command. Claude costs are API-equivalent estimates; Codex reports none.",
+    "errors": []
+  },
+  "recordingFrames": 86,
+  "checks": 191
+}
