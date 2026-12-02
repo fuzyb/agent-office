@@ -444,12 +444,12 @@ export class WorkerManager {
     return { data, cols: w.info.cols, rows: w.info.rows };
   }
 
-  /** Lines of every worker's terminal holding `needle` (a searchKey), newest first, at most `perWorker` each. */
-  search(needle: string, perWorker: number): { hits: TerminalHit[]; more: boolean } {
+  /** Lines of every worker's terminal holding `needle` (a searchKey), newest first, at most `perWorker` each; shells' only with `shells` (office/shell-access.ts). */
+  search(needle: string, perWorker: number, shells = false): { hits: TerminalHit[]; more: boolean } {
     const hits: TerminalHit[] = [];
     let more = false;
     for (const w of this.workers.values()) {
-      if (!w.term) continue;
+      if (!w.term || (!shells && w.info.kind === 'shell')) continue;
       const found = searchTerminal(w.term, needle, perWorker);
       more ||= found.more;
       for (const hit of found.hits) hits.push({ workerId: w.info.id, ...hit });
@@ -516,7 +516,7 @@ export class WorkerManager {
   unpause(id: string): string | undefined { return clearPause(this.workers.get(id), (w) => (this.emitUpdate(w), this.persist())); }
 
   /** Types a prompt into the agent's input box and submits it; `by` is the person who sent it, if any. Every delivery comes here, so a paused worker takes no new turn (pause.ts). */
-  prompt(id: string, text: string, by?: string): string | undefined {
+  prompt(id: string, text: string, by?: string, stillMay?: () => boolean): string | undefined {
     const w = this.workers.get(id);
     if (!w) return 'No such worker';
     if (held(w.info)) return held(w.info);
@@ -525,9 +525,10 @@ export class WorkerManager {
     if (!clean) return 'Empty prompt';
     if (w.dsh) w.dsh.prompt(clean);
     else if (w.pty) {
-      // Bracketed paste keeps multi-line prompts in one message, then Enter submits.
+      // Bracketed paste keeps multi-line prompts in one message, then Enter submits: unless `stillMay` (asked
+      // again at the Enter) says no, when Ctrl-U clears the pasted line instead of running it (decision J).
       w.pty.write(`\x1b[200~${clean}\x1b[201~`);
-      setTimeout(() => w.pty?.write('\r'), 120);
+      setTimeout(() => w.pty?.write(stillMay && !stillMay() ? '\x15' : '\r'), 120);
     }
     w.info.activity = truncate(clean, 80);
     this.tasks.notePrompt(w, clean);
