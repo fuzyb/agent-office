@@ -27,6 +27,8 @@ obelisk and conduits, and its palette. A fixed orthographic camera reproduces th
 | `office-proxy.ts` | The dev and preview proxy's rules: loopback offices only, exactly GET /api/observer and GET /api/whoami (tested). |
 | `seats.ts` | Which desk each worker stands at: **scene-local placement**, not assigned by the runtime (the contract has no desk for a worker). Pure. |
 | `paths.ts`, `walk.ts` | A* routes round the ruins; where each unit is over time: walking in from the gate, across, or out (pure). |
+| `world/beams.ts` | Talk beams: an arc of light between two units when one messages the other on the team channel. |
+| `track/source.ts` | The Stage 3 track stream the scene reads (team messages, pause requests), in the contract's types (`api/track.ts`), and its TEMPORARY fixture timeline. |
 | `world/units.ts` | The hooded units, drawn by the kit's unit crowd, kept in step with the feed; each station shows its unit's state once the unit is there. |
 | `overlay.ts` | Unit names (buttons, so units can be chosen by keyboard) and the selected unit's speech bubble, which shows a message only for a worker in a Stage 2 state (`bubbleText`). |
 | `mount.ts` | `mountScene(container)`: the scene layer at the bottom of a container, under any DOM overlay. |
@@ -121,6 +123,33 @@ Nothing reaches the old panels afterwards, and the container can be mounted agai
   - **Nothing is added:** the browser's own request is passed on as it is.
 - **In the Electron shell:** the shell's own office sign-in is a separate shell PR. Until then, the shell shows the labelled fixture.
 
+## Stage 3 on the map: speech, talk beams and Pause
+
+Every cue here comes from an event the feed sent. Nothing appears by itself.
+
+**Speech bubbles (`overlay.ts`):**
+- **When:** the moment the feed delivers a new message from a worker (its last message changes through a `worker.message` event), that unit gets a bubble for 6 s, whether or not it's selected.
+- **Never replayed:** a snapshot or a resync holds old messages and shows none.
+- **The same eligibility as the unit card (`bubbleText`):** a worker in a state Stage 2 doesn't show has no message shown, and a paused worker's message stays hidden until the panels' Pause UI shows it.
+
+**Talk beams (`world/beams.ts`):**
+- **When:** a team-channel message on the track stream (`message.posted`, channel `team`, from a worker to a worker) draws an arc of light between the two units for 4.5 s, with a pulse travelling from the sender to the recipient.
+- **Who:** both units must be on the map and not leaving.
+- **Never replayed:** a snapshot of old messages draws none.
+- **Reduced motion:** the arc stays, steady, with no pulse.
+
+**Pause (`overlay.ts` `pauseChip`):** shown only while a track stream is present (the contract that carries Pause).
+- A pause asked for mid-turn shows "Pausing after this turn".
+- A worker the v1 feed reports `paused` shows "⏸ Paused", and its label turns amber.
+- **With no track stream** (the Stage 2 feed, today's live observer, or `?track=none`), Stage 2's no-paused rule stands.
+- The Art kit has no paused ring or station yet, so the station stays idle.
+
+**The track stream (`track/source.ts`)** uses the Backend desk's track contract (`api/track.ts`, from fuzyb/agent-office#40): its snapshot and event types, and `applyTrackEvent` for each event.
+- Its fixture timeline of team messages and a pause is TEMPORARY, until the scene is given the contract's track client over a live track feed.
+- **Fixture mode** has the fixture track. **Live mode** has none yet.
+
+**Stand-ups at the war table:** not here yet. The track contract has no stand-up event, and the scene won't stage one the feed didn't send.
+
 ## Mounting under an overlay, and selection
 
 `mountScene(container)` adds `<div class="ic-scene">` (z-index 0) as the container's first child: the sky, the
@@ -138,7 +167,7 @@ Unit ids are the feed's worker ids.
 
 ## Rules
 
-- **Snapshots, events and fixture data are read-only.** The fixture is frozen, the store hands out deep-frozen snapshots and makes a new one per event; scene code copies before it changes anything (the units-layer tests run against frozen data). The Backend contract (#21) makes the same promise.
+- **Snapshots, events and fixture data are read-only.** The fixture is frozen, the store hands out deep-frozen snapshots and makes a new one per event; scene code copies before it changes anything (the units-layer tests run against frozen data). The Backend contract (fuzyb/agent-office#21) makes the same promise.
 - **Not live is shown as not live.** While the contract's `ClientStore` is connecting or resyncing, the map is greyed and says so. Resyncs, gap coverage and frozen state are the `ClientStore`'s; the transport asks for a fresh snapshot (`resume: null`, keeping the store's own `hello` id).
 - **Stage 2 shows three states: working, needs you and done** (owner 7320139175). Any other reported state (paused: Stage 3) shows no state anywhere on the map: no ring, an idle desk, no state in the label, and no message in the speech bubble, the same rule the unit card keeps.
 - Every visible state comes from the event feed. Animation never stands in for a state: walking is

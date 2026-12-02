@@ -45,6 +45,12 @@ export const SHOTS: Shot[] = [
   { name: 'walking-1366x768', width: 1366, height: 768, at: 2600 },
   // later: Reviewer H needs you, Codex Chief back at work, the Designer gone, Reviewer K walking in
   { name: 'later-1366x768', width: 1366, height: 768, at: 22_500, select: 'fx-reviewer' },
+  // Stage 3 (with the fixture track): a unit that has just spoken, a talk beam, a pause asked for mid-turn, then paused
+  { name: 'spoke-1366x768', width: 1366, height: 768, at: 7_400 },
+  { name: 'talk-beam-1920x1080', width: 1920, height: 1080, at: 9_600 },
+  { name: 'talk-beam-1366x768', width: 1366, height: 768, at: 17_300 },
+  { name: 'pausing-1366x768', width: 1366, height: 768, at: 11_400 },
+  { name: 'paused-1920x1080', width: 1920, height: 1080, at: 18_800 },
   // day and night on the owner's clock (pinned with ?hour= for the shots), and the obelisk once work has landed
   { name: 'night-1920x1080', width: 1920, height: 1080, at: 6000, select: 'fx-builder', query: 'hour=2' },
   { name: 'night-1366x768', width: 1366, height: 768, at: 6000, select: 'fx-builder', query: 'hour=2' },
