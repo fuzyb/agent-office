@@ -221,3 +221,71 @@ tstore.connect();
   - **Versioning:** `feeds.standups` is optional, so feeds written for track v1 still type-check and read as "not
     in the feed". **`TRACK_VERSION` is now 2**, because a track-v1 reducer would throw on the new events. Compare
     against the constant, not a literal.
+
+## Stage 4: approvals (API v2, fixture-backed)
+
+The design is §1.6 of `../docs/stage4-plan.md` (S4-M2), with Sky's approved defaults (fuzyb/ai-operations-hq#26
+7331901325). **API v2 is v1 plus this approvals stream.** v1 (`API_VERSION` 1) and the track stream are unchanged.
+
+- **The files:**
+  - `approvals.ts` has the `Approval` read model, the `approval.upsert` and `approval.remove` events, the reducer
+    `applyApprovalEvent`, `approvalProblem`, and `trayView`;
+  - `approvals-protocol.ts` has the four commands, `parseApprovalCommand`, `checkApprovalCommand`, and the
+    stream's own messages (`approvals-hello` with `apiVersion: 2`, and so on);
+  - the fixtures are in `../server/fixtures.ts`: `createFixtureApprovals()` and `answerFixtureApprovalCommand()`.
+- **Kinds:** `pr` is a pull request whose QA is ready with a review that counts at its exact head. `decision` and
+  `spend` are read only in Stage 4: no merge, ask, hold or release (`read-only`). `inFeed: false` means "not in
+  the feed yet"; never read it as "none".
+- **Records are true or refused.** `approvalProblem` checks every field: the kind and id; a PR's repository,
+  number and full head; the reason lists; a verdict's state and each review (`reviewer`, `provider`, an ISO `at`);
+  the checks state; the merge order; a hold's `by` and ISO `at`; the media ids; the source; and an ISO `updatedAt`.
+- **The commands are contract and validation only. Nothing in `icathos/` executes them;** the office does, in
+  S4-M4. They are:
+  - `approval.merge {repo, pr, headSha, method: 'squash', confirm, ownerOnlyConfirm}`;
+  - `approval.ask-changes {approvalId, text}`;
+  - `approval.hold {approvalId, reason}`;
+  - `approval.release {approvalId}`.
+- **`checkApprovalCommand` applies the office's rules in order:**
+  - the card exists;
+  - only a PR card is acted on (`not-mergeable` for a merge or ask, `read-only` for a hold or release);
+  - the head hasn't moved (`head-moved` means "changed since you looked");
+  - it isn't on hold;
+  - it has an approving verdict and passing checks (`not-ready`, which the office would refuse too);
+  - `confirm` is the PR number as typed;
+  - an owner-only card needs `ownerOnlyConfirm` to be exactly `OWNER_ONLY_CONFIRM`;
+  - a card is held once and released once.
+- **The fixtures** refuse a broken command with its rule, and answer a valid one `not-available`. Show both.
+
+## Stage 4: the usage ledger (ledger v1, fixture-backed)
+
+The design is §2 of `../docs/stage4-plan.md` (S4-L3). **v1 is unchanged.** The ledger is part of API v2, as its own
+versioned message pair (like the approvals stream),
+`ledger-get {id, ledgerVersion: 1, period}` → `ledger-view {id, view}` (or `ledger-error`), which a v1 client never sees.
+
+- **The files:** `usage.ts` has `LedgerTurn`, `computeLedgerView`, `ledgerWindow` and the messages;
+  `../server/ledger.ts` turns the office's per-turn records into `LedgerTurn`s and answers `ledger-get`;
+  `../server/ledger-fixtures.ts` has FIXTURE records and `createFixtureLedgerSource()`.
+- **The periods,** per provider (Claude, then Codex):
+  - `today`: since local midnight in the owner's zone;
+  - `session`: the current 5-hour window, from its reported reset time minus 5 hours;
+  - `weekly`: the current weekly window, from its reset time minus 7 days.
+
+  Without a reset time, or once it has passed, the window is unknown, and `rows` is `null` with the reason.
+- **The rows:** totals, then by task. "Turns without a task" (L-2) is shown apart, and so are turns whose task the
+  office couldn't tell. Each district has its own rows too, for the Weekly tab. A turn counts in the period it ended in.
+- **Unknown stays unknown (L-3):**
+  - unmeasured tokens and missing costs are left out of a sum and counted (`tokensUnknownTurns`,
+    `costUnknownTurns`), so the sum is shown as a lower bound;
+  - turns none of which was measured give `null`, never 0;
+  - Codex cost is `null` ("not reported");
+  - `partial` means the records start after the window does;
+  - no records in the feed gives `rows: null` ("not in the feed yet").
+- **The plan figure** beside the rows is `describeToday` (today) or `describeWindow` (session, weekly) of the v1
+  readings. It's never split per task.
+- **One window per provider:** the windows come from that provider's single v1 reading. A second account on the
+  same provider whose window resets at another time has its turns placed in the first account's window, until
+  readings are per account.
+- **`limit` outcomes:** `TurnOutcome` has `limit` (the plan's), but the office doesn't write it yet. Don't promise
+  "limit" rows until it does.
+- **The office's record shape** is mirrored, types only, in `../server/ledger-records.ts` (TEMPORARY, until
+  fuzyb/agent-office#61 merges).
