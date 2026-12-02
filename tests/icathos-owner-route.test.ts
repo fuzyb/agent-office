@@ -1,0 +1,287 @@
+// S4-M4: the owner's commands on POST /api/icathos/command (approval.*, site.*, app.*), the owner
+// account, desktop-only and typed confirmation; and pause/resume becoming the owner's once one is named.
+// A stand-in office: no real worker, terminal, GitHub, deploy or network. Nothing here may run anything:
+// every command that passes every check answers `not-available`.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import type http from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { Accounts, accountsCommand } from '../src/server/accounts.js';
+import { handleIcathosCommand, ICATHOS_COMMAND_PATH, type CommandFloor, type IcathosCtx } from '../src/server/http/routes/icathos.js';
+import {
+  confirmRefusal, DESKTOP_ONLY, NOT_WIRED, OWNER_COMMANDS, OWNER_ONLY_CONFIRM, ownerGate, parseOwnerCommand,
+} from '../src/server/http/routes/icathos-owner.js';
+import type { WorkerInfo } from '../src/shared/protocol.js';
+
+const ORIGIN = 'http://office.test:4800';
+const HOST = 'office.test:4800';
+const OWNER = 'owner-acct';
+const SHA = 'f1c2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4';
+
+function office(ownerAccountId: string | undefined) {
+  const prompts: string[] = [];
+  const pauses: string[] = [];
+  const w = { id: 'u1', kind: 'agent', name: 'U1', status: 'idle' } as WorkerInfo;
+  const floor: CommandFloor = {
+    id: 'icathos',
+    workers: {
+      get: (id) => (id === 'u1' ? w : undefined),
+      list: () => [w],
+      prompt: (id) => { prompts.push(id); return undefined; },
+      pause: (id) => { pauses.push(`pause:${id}`); return undefined; },
+      unpause: (id) => { pauses.push(`unpause:${id}`); return undefined; },
+    },
+  };
+  const ctx: IcathosCtx = {
+    cfg: { trustProxy: false } as IcathosCtx['cfg'],
+    accounts: { ownerAccountId },
+    workerFloor: (id) => (floor.workers.get(id) ? floor : undefined),
+    floors: new Map([[floor.id, floor]]),
+  };
+  return { ctx, prompts, pauses };
+}
+
+let n = 0;
+interface Over { account?: string | null; desktop?: boolean; remote?: string; headers?: Record<string, string | undefined> }
+async function call(ctx: IcathosCtx, body: unknown, over: Over = {}) {
+  const headers: Record<string, string | undefined> = {
+    origin: ORIGIN, host: HOST, 'content-type': 'application/json', 'x-icathos': '1',
+    ...(over.desktop ? { 'x-icathos-desktop': '1' } : {}), ...over.headers,
+  };
+  for (const k of Object.keys(headers)) if (headers[k] === undefined) delete headers[k];
+  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {
+    method: 'POST', headers, socket: { remoteAddress: over.remote ?? '127.0.0.1' },
+  }) as unknown as http.IncomingMessage;
+  const out = { status: 0, text: '' };
+  const res = { writeHead: (s: number) => { out.status = s; return res; }, end: (b: string) => { out.text = b; } } as unknown as http.ServerResponse;
+  // A fresh rate-limit bucket per call: each account id is new unless it is the owner's or a guest.
+  const id = over.account === null ? undefined : over.account ?? `other-${++n}`;
+  const session = id ? { account: { id, name: id === OWNER ? 'Sky' : 'Someone' } } : {};
+  const log = console.log;
+  console.log = () => {};
+  try {
+    await handleIcathosCommand(ctx, { req, res, url: new URL(`http://x${ICATHOS_COMMAND_PATH}`), path: ICATHOS_COMMAND_PATH, session } as never, () => Date.now() + ++n * 61_000);
+  } finally {
+    console.log = log;
+  }
+  return { status: out.status, json: out.text ? JSON.parse(out.text) : undefined };
+}
+
+const merge = (over: Record<string, unknown> = {}) => ({ type: 'approval.merge', repo: 'fuzyb/agent-office', pr: 42, headSha: SHA, method: 'squash', confirm: '42', ...over });
+const VALID: Record<string, Record<string, unknown>> = {
+  'approval.merge': merge(),
+  'approval.ask-changes': { type: 'approval.ask-changes', approvalId: 'a1', text: 'Rename the test.' },
+  'approval.hold': { type: 'approval.hold', approvalId: 'a1', reason: 'After the art pass' },
+  'approval.release': { type: 'approval.release', approvalId: 'a1' },
+  'site.deploy': { type: 'site.deploy', siteId: 'galexii', scope: 'all', commit: SHA, confirm: 'galexii f1c2a3b' },
+  'site.rollback': { type: 'site.rollback', siteId: 'galexii', confirm: 'galexii' },
+  'app.update': { type: 'app.update', sha: SHA, when: 'idle', confirm: 'f1c2a3b' },
+};
+
+// ── Parsing ──────────────────────────────────────────────────────────────────────
+
+test('the seven owner commands parse exactly; extra or missing fields and bad values are refused', () => {
+  assert.deepEqual([...OWNER_COMMANDS].sort(), Object.keys(VALID).sort());
+  for (const [type, body] of Object.entries(VALID)) assert.ok(parseOwnerCommand(body), type);
+  assert.deepEqual(parseOwnerCommand(merge()), { ...merge(), ownerOnlyConfirm: null });
+  assert.deepEqual(parseOwnerCommand({ type: 'approval.hold', approvalId: 'a1' }), { type: 'approval.hold', approvalId: 'a1', reason: null });
+  for (const bad of [
+    { ...merge(), admin: true }, { ...merge(), auto: true }, merge({ method: 'merge' }), merge({ method: 'rebase' }),
+    merge({ headSha: SHA.slice(0, 7) }), merge({ headSha: SHA.toUpperCase() }), merge({ pr: 0 }), merge({ pr: '42' }), merge({ repo: 'x' }),
+    merge({ confirm: '' }), merge({ confirm: 'x'.repeat(21) }), merge({ ownerOnlyConfirm: 5 }),
+    { ...VALID['approval.ask-changes'], text: '  ' }, { ...VALID['approval.ask-changes'], text: 'x'.repeat(4001) }, { ...VALID['approval.ask-changes'], workerId: 'u1' },
+    { ...VALID['approval.hold'], reason: 'x'.repeat(301) }, { type: 'approval.release' }, { type: 'approval.release', approvalId: 'a b' },
+    { ...VALID['site.deploy'], scope: 'api' }, { ...VALID['site.deploy'], siteId: 'Galexii' }, { ...VALID['site.deploy'], commit: 'HEAD' },
+    { ...VALID['site.deploy'], commit: '--force' }, { ...VALID['site.deploy'], cwd: '..' }, { ...VALID['site.rollback'], versionId: 'x' },
+    { ...VALID['app.update'], when: 'later' }, { ...VALID['app.update'], sha: 'main' },
+    { type: 'approval.approve', approvalId: 'a1' }, { type: 'site.delete', siteId: 'galexii' }, { type: 'app.install' },
+  ]) assert.equal(parseOwnerCommand(bad), null, JSON.stringify(bad).slice(0, 100));
+});
+
+// ── Who ──────────────────────────────────────────────────────────────────────────
+
+test('with no owner named, every owner command is refused for everyone; pause and resume stay as before', async () => {
+  const o = office(undefined);
+  for (const body of Object.values(VALID)) {
+    for (const account of [OWNER, 'someone', null]) {
+      const r = await call(o.ctx, body, { account, desktop: true });
+      assert.equal(r.status, 403, `${body.type} as ${account}`);
+      assert.equal(r.json.code, 'not-owner');
+      assert.match(r.json.message, /No owner account is set/);
+    }
+  }
+  assert.deepEqual((await call(o.ctx, { type: 'worker.pause', workerId: 'u1' }, { account: 'someone' })).json, { ok: true, delivered: [], refused: [] });
+  assert.deepEqual(o.pauses, ['pause:u1']);
+});
+
+test('another account and a shared-password guest are not the owner; nothing happens', async () => {
+  const o = office(OWNER);
+  for (const body of Object.values(VALID)) {
+    const other = await call(o.ctx, body, { account: 'someone', desktop: true });
+    assert.deepEqual([other.status, other.json.code], [403, 'not-owner'], body.type as string);
+    const guest = await call(o.ctx, body, { account: null, desktop: true });
+    assert.deepEqual([guest.status, guest.json.code], [403, 'not-owner'], body.type as string);
+    assert.match(guest.json.message, /shared office password is not the owner/);
+  }
+  assert.deepEqual([o.prompts, o.pauses], [[], []]);
+});
+
+test('once an owner is named, only the owner pauses and resumes', async () => {
+  const o = office(OWNER);
+  for (const type of ['worker.pause', 'worker.resume']) {
+    for (const account of ['someone', null]) {
+      const r = await call(o.ctx, { type, workerId: 'u1' }, { account });
+      assert.deepEqual([r.status, r.json.code], [403, 'not-owner'], `${type} as ${account}`);
+    }
+  }
+  assert.deepEqual(o.pauses, []);
+  assert.deepEqual((await call(o.ctx, { type: 'worker.pause', workerId: 'u1' }, { account: OWNER })).json.ok, true);
+  assert.deepEqual((await call(o.ctx, { type: 'worker.resume', workerId: 'u1' }, { account: OWNER })).json.ok, true);
+  assert.deepEqual(o.pauses, ['pause:u1', 'unpause:u1']);
+  // Talk is unchanged by this task.
+  assert.equal((await call(o.ctx, { type: 'worker.talk', workerId: 'u1', text: 'hi' }, { account: 'someone' })).json.ok, true);
+});
+
+// ── From where ───────────────────────────────────────────────────────────────────
+
+test('merge, deploy, roll back and update need the desktop app: its header AND loopback', async () => {
+  const o = office(OWNER);
+  assert.deepEqual([...DESKTOP_ONLY].sort(), ['app.update', 'approval.merge', 'site.deploy', 'site.rollback']);
+  for (const type of DESKTOP_ONLY) {
+    const body = VALID[type];
+    for (const [why, over] of [
+      ['a browser (no header)', {}],
+      ['a phone over the network, with the header', { desktop: true, remote: '192.168.1.20' }],
+      ['a tunnel peer address', { desktop: true, remote: '100.64.0.7' }],
+      ['a wrong header value', { headers: { 'x-icathos-desktop': 'true' } }],
+    ] as const) {
+      const r = await call(o.ctx, body, { account: OWNER, ...over });
+      assert.deepEqual([r.status, r.json.code], [403, 'desktop-only'], `${type}: ${why}`);
+    }
+    for (const remote of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) {
+      const r = await call(o.ctx, body, { account: OWNER, desktop: true, remote });
+      assert.deepEqual([r.status, r.json.code], [200, 'not-available'], `${type} from ${remote}`);
+    }
+  }
+  // Hold, release and ask for changes are allowed from the owner's phone or browser too.
+  for (const type of ['approval.hold', 'approval.release', 'approval.ask-changes']) {
+    const r = await call(o.ctx, VALID[type], { account: OWNER, remote: '192.168.1.20' });
+    assert.deepEqual([r.status, r.json.code], [200, 'not-available'], type);
+  }
+});
+
+test("the route's own gates come first for owner commands too: same origin, JSON, x-icathos", async () => {
+  const o = office(OWNER);
+  const body = VALID['approval.merge'];
+  assert.equal((await call(o.ctx, body, { account: OWNER, desktop: true, headers: { origin: 'https://evil.example' } })).status, 403);
+  assert.equal((await call(o.ctx, body, { account: OWNER, desktop: true, headers: { origin: undefined } })).status, 403);
+  assert.equal((await call(o.ctx, body, { account: OWNER, desktop: true, headers: { 'content-type': 'text/plain' } })).status, 415);
+  assert.equal((await call(o.ctx, body, { account: OWNER, desktop: true, headers: { 'x-icathos': undefined } })).status, 403);
+  const bad = await call(o.ctx, { ...body, admin: true }, { account: OWNER, desktop: true });
+  assert.equal(bad.status, 400);
+});
+
+// ── Typed confirmation ───────────────────────────────────────────────────────────
+
+test('typed confirmation: the PR number, the owner-only line, the site and commit, the version', async () => {
+  const o = office(OWNER);
+  const code = async (body: unknown) => (await call(o.ctx, body, { account: OWNER, desktop: true })).json.code;
+  assert.equal(await code(merge({ confirm: '#42' })), 'not-available');
+  assert.equal(await code(merge({ confirm: ' 42 ' })), 'not-available');
+  for (const typed of ['43', '042', '4 2', 'yes', '#']) assert.equal(await code(merge({ confirm: typed })), 'confirm-mismatch', typed);
+  assert.equal(await code(merge({ ownerOnlyConfirm: OWNER_ONLY_CONFIRM })), 'not-available');
+  assert.equal(await code(merge({ ownerOnlyConfirm: 'yes' })), 'confirm-mismatch');
+  assert.equal(await code({ ...VALID['site.deploy'], confirm: 'GALEXII  F1C2A3B' }), 'not-available');
+  for (const typed of ['galexii', 'f1c2a3b', 'galexii f1c2a3', 'other f1c2a3b']) assert.equal(await code({ ...VALID['site.deploy'], confirm: typed }), 'confirm-mismatch', typed);
+  assert.equal(await code({ ...VALID['site.rollback'], confirm: 'yes' }), 'confirm-mismatch');
+  assert.equal(await code({ ...VALID['app.update'], confirm: SHA }), 'confirm-mismatch');
+  assert.equal(confirmRefusal(parseOwnerCommand(VALID['site.deploy'])!), null);
+  assert.equal(confirmRefusal(parseOwnerCommand(VALID['approval.hold'])!), null, 'hold needs no typing');
+});
+
+test('nothing runs: every command that passes every check answers not-available, and touches no worker', async () => {
+  const o = office(OWNER);
+  for (const [type, body] of Object.entries(VALID)) {
+    const r = await call(o.ctx, body, { account: OWNER, desktop: true });
+    assert.deepEqual(r, { status: 200, json: { ok: false, code: 'not-available', message: NOT_WIRED[type as keyof typeof NOT_WIRED] } }, type);
+    assert.match(r.json.message, /Nothing was/);
+  }
+  assert.deepEqual([o.prompts, o.pauses], [[], []]);
+  const src = readFileSync(path.join(import.meta.dirname, '..', 'src', 'server', 'http', 'routes', 'icathos-owner.ts'), 'utf8').replace(/^\s*(\/\/|\*).*$/gm, '');
+  for (const banned of ['child_process', 'spawn(', 'exec', 'fetch(', 'writeFile', 'process.env', 'Access-Control', "from '../../github", "from '../../merge", 'wrangler ', 'gh pr']) {
+    assert.equal(src.includes(banned), false, `icathos-owner.ts mentions ${banned}`);
+  }
+});
+
+test('ownerGate on its own: the order is owner, then desktop', () => {
+  assert.equal(ownerGate('approval.merge', OWNER, OWNER, true), null);
+  assert.equal(ownerGate('approval.merge', OWNER, OWNER, false)?.code, 'desktop-only');
+  assert.equal(ownerGate('approval.merge', OWNER, 'x', false)?.code, 'not-owner');
+  assert.equal(ownerGate('approval.hold', OWNER, OWNER, false), null);
+  assert.equal(ownerGate('worker.pause', undefined, undefined, false), null);
+  assert.equal(ownerGate('worker.pause', OWNER, undefined, false)?.code, 'not-owner');
+});
+
+// ── The owner account ────────────────────────────────────────────────────────────
+
+test('accounts.json: the owner is an existing account, saved and re-read, cleared on revoke, never inherited', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ao-owner-'));
+  try {
+    const a = new Accounts(dir);
+    const sky = await a.join(a.invite('the terminal', 'admin', 'Sky').token as string, '', 'long-enough-password');
+    const ada = await a.join(a.invite('the terminal', 'admin', 'Ada').token as string, '', 'long-enough-password');
+    assert.ok(typeof sky !== 'string' && typeof ada !== 'string');
+    assert.equal(a.ownerAccountId, undefined);
+    assert.equal(a.setOwner('no-such-account'), undefined);
+    assert.equal(a.ownerAccountId, undefined);
+    a.setOwner(sky.id);
+    assert.equal(a.ownerAccountId, sky.id);
+    assert.equal(a.state(new Set()).ownerAccountId, sky.id);
+    assert.equal(new Accounts(dir).ownerAccountId, sky.id, 'saved and read back');
+    // An owner id in the file that names no account is no owner.
+    a.revoke(sky.id);
+    assert.equal(a.ownerAccountId, undefined);
+    assert.equal(new Accounts(dir).ownerAccountId, undefined);
+    assert.equal(JSON.parse(readFileSync(path.join(dir, 'accounts.json'), 'utf8')).ownerAccountId, undefined, 'revoking the owner clears it in the file');
+    assert.equal(a.state(new Set()).ownerAccountId, undefined);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('`agent-office accounts owner` names, shows and clears the owner, on this machine only', async () => {
+  const home = mkdtempSync(path.join(tmpdir(), 'ao-owner-cli-'));
+  const dataDir = path.join(home, '.agent-office');
+  const out: string[] = [];
+  const [log, err] = [console.log, console.error];
+  console.log = (...m: unknown[]) => { out.push(m.join(' ')); };
+  console.error = (...m: unknown[]) => { out.push(m.join(' ')); };
+  try {
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync(dataDir);
+    const a = new Accounts(dataDir);
+    const sky = await a.join(a.invite('the terminal', 'admin', 'Sky').token as string, '', 'long-enough-password');
+    assert.ok(typeof sky !== 'string');
+    assert.equal(accountsCommand(['owner', 'Nobody', '-d', home]), 1);
+    assert.equal(accountsCommand(['owner', 'Sky', '-d', home]), 0);
+    assert.equal(new Accounts(dataDir).ownerAccountId, sky.id);
+    assert.equal(accountsCommand(['owner', '-d', home]), 0);
+    assert.ok(out.some((l) => l === 'Owner: Sky'));
+    assert.equal(accountsCommand(['owner', 'none', '-d', home]), 0);
+    assert.equal(new Accounts(dataDir).ownerAccountId, undefined);
+  } finally {
+    [console.log, console.error] = [log, err];
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('nothing over the network sets the owner: no socket message or route mentions it', () => {
+  const read = (p: string) => readFileSync(path.join(import.meta.dirname, '..', ...p.split('/')), 'utf8');
+  assert.doesNotMatch(read('src/server/ws/handlers/accounts.ts'), /setOwner|ownerAccountId/);
+  assert.doesNotMatch(read('src/shared/protocol/accounts.ts').match(/export type AccountsClientMsg[\s\S]*?;\n\n/)?.[0] ?? '', /owner/i);
+  assert.doesNotMatch(read('src/server/http/routes/icathos.ts'), /setOwner/);
+});

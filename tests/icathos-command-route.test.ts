@@ -62,6 +62,7 @@ function office(opts: { pausable?: boolean } = {}) {
   const floors = new Map([[a.id, a], [b.id, b], [empty.id, empty], [busy.id, busy]]);
   const ctx: IcathosCtx = {
     cfg: { trustProxy: false } as IcathosCtx['cfg'],
+    accounts: { ownerAccountId: undefined }, // no owner named: pause and resume stay open to any session (S4-M4)
     workerFloor: (id) => [...floors.values()].find((f) => f.workers.get(id)),
     floors,
   };

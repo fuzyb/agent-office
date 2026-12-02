@@ -1,6 +1,9 @@
 // Icathos commands: POST /api/icathos/command (owner decision C, fuzyb/ai-operations-hq#26 7331868919).
-// The first writes Icathos makes, and the ONLY ones: talk to a worker or a district, pause a worker,
-// resume it. Nothing else is accepted: no assign, send home, hire, merge, review, deploy or setting.
+// The first writes Icathos makes: talk to a worker or a district, pause a worker, resume it. Stage 4
+// (S4-M4) adds the owner's commands, approval.*, site.* and app.* (icathos-owner.ts): owner only, some
+// desktop only, typed confirmation, and none of them runs anything yet. Nothing else is accepted: no
+// assign, send home, hire, review or setting. Once an owner account is named, pause and resume are the
+// owner's too.
 //
 // Who may: a signed-in session (the router's existing check; no new credential). Against other sites:
 //   1. the request's Origin must be this office's own (sameOrigin, as the WebSocket upgrade checks);
@@ -21,6 +24,7 @@ import { talkLog, type TalkLog } from '../../icathos-talk.js';
 import type { Route, RouteRequest } from '../router.js';
 import type { Session } from '../../auth.js';
 import { readBody, sameOrigin, send } from '../util.js';
+import { confirmRefusal, fromDesktop, isOwnerCommandType, NOT_WIRED, OWNER_COMMANDS, ownerGate, parseOwnerCommand, type OwnerRefusalCode } from './icathos-owner.js';
 
 export const ICATHOS_COMMAND_PATH = '/api/icathos/command';
 export const MAX_BODY = 8 * 1024;
@@ -41,7 +45,7 @@ export type RefusalCode = 'invalid' | 'unknown-worker' | 'unknown-district' | 'i
 
 export type CommandAnswer =
   | { ok: true; delivered: string[]; refused: { workerId: string; code: RefusalCode; message: string }[] }
-  | { ok: false; code: RefusalCode; message: string };
+  | { ok: false; code: RefusalCode | OwnerRefusalCode; message: string };
 
 /** What the route uses of a floor's workers. `pause` and `unpause` arrive with the pause change. */
 export interface CommandWorkers {
@@ -60,6 +64,8 @@ export interface CommandFloor {
 /** What the route reads from the office: no more. */
 export interface IcathosCtx {
   cfg: Ctx['cfg'];
+  /** The owner account's id, when one is named and still exists (accounts.json). */
+  accounts: { readonly ownerAccountId: string | undefined };
   workerFloor(id: string): CommandFloor | undefined;
   floors: { get(id: string): CommandFloor | undefined };
 }
@@ -196,9 +202,23 @@ export async function handleIcathosCommand(ctx: IcathosCtx, { req, res, session 
   } catch (err) {
     return (err as Error).message === 'too large' ? send(res, 413, { error: 'Too large' }) : send(res, 400, { error: 'Send JSON' });
   }
-  const command = parseIcathosCommand(body);
-  if (!command) return send(res, 400, { error: `Not an allowed command (${ALLOWED.join(', ')})` });
+  const accountId = session.account?.id;
+  const ownerId = ctx.accounts.ownerAccountId;
   const by = session.account?.name ?? 'Icathos';
+  if (isObj(body) && isOwnerCommandType(body.type)) {
+    const owned = parseOwnerCommand(body);
+    if (!owned) return send(res, 400, { error: `Not an allowed command (${[...ALLOWED, ...OWNER_COMMANDS].join(', ')})` });
+    const no = ownerGate(owned.type, ownerId, accountId, fromDesktop(req)) ?? confirmRefusal(owned);
+    console.log(`  icathos: ${by} asked ${owned.type}: ${no ? no.code : 'not-available (not built yet)'}`);
+    if (no) return send(res, no.status, { ok: false, code: no.code, message: no.message } satisfies CommandAnswer);
+    return send(res, 200, { ok: false, code: 'not-available', message: NOT_WIRED[owned.type] } satisfies CommandAnswer);
+  }
+  const command = parseIcathosCommand(body);
+  if (!command) return send(res, 400, { error: `Not an allowed command (${[...ALLOWED, ...OWNER_COMMANDS].join(', ')})` });
+  if (command.type === 'worker.pause' || command.type === 'worker.resume') {
+    const no = ownerGate(command.type, ownerId, accountId, false);
+    if (no) return send(res, no.status, { ok: false, code: no.code, message: no.message } satisfies CommandAnswer);
+  }
   return send(res, 200, runIcathosCommand(ctx, command, by));
 }
 
