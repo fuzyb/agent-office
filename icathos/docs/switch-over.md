@@ -154,6 +154,22 @@ Run them when Phase A starts, again after any update to either app, and once mor
 
 **If any step fails, stop and restore the backup from step 2.** Nothing else has changed yet.
 
+**The script for steps 2 to 5: `icathos/launcher/owner/switch-shortcut.ps1`** (S4-S2 part 2).
+- **Sky runs it, by hand,** in a PowerShell window of Sky's own. Agents never run it, not even with `-WhatIf` against the real shortcuts.
+- **First with `-WhatIf`,** which prints the plan and changes nothing. Then again without it. The exact command is in the script's help (`Get-Help .\switch-shortcut.ps1 -Full`).
+- **Every path is a required parameter,** so the script never defaults to the real shortcuts:
+  - the desktop and taskbar folders;
+  - the backup folder;
+  - the Icathos launcher and its folder.
+- **What it does:**
+  - **Checks first:** both shortcuts start Mission Control; "Mission Control (backup)" and "Icathos" don't exist yet.
+  - **Asks you to type IDLE** (step 1).
+  - **Backs up both shortcuts** with today's date, never overwriting (a second backup that day gets `-2`), and checks each copy byte for byte and by its target.
+  - **Then makes the changes:** creates "Mission Control (backup)", creates "Icathos" on the desktop, and removes the old desktop shortcut.
+  - **Undoes everything if any change fails:** removes what it created, restores both shortcuts from the backups, checks them, and stops.
+- **One difference from step 5:** the taskbar's "AI Operations HQ" shortcut is repointed at Icathos **in place, keeping its file name**, because renaming a pinned shortcut's file can break the pin. Unpin it and pin "Icathos" again by hand if the old name or icon shows.
+- **It never starts, stops or touches a running program,** and never reads or writes anything of Mission Control's except the two shortcut files.
+
 ---
 
 ## 8. Rollback, at any point
