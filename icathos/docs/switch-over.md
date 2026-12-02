@@ -92,7 +92,7 @@ Run them when Phase A starts, again after any update to either app, and once mor
 
 | Risk | Check | Pass |
 | --- | --- | --- |
-| Both apps' review automation hires reviewers for the same PR. | List one PR that each app delivered, and see who reviews it. | Each app reviews only PRs its own workers delivered. Mission Control's autopilot already does. Icathos's QA skips `hq-agent/*` and `galexii-*` heads (verified in S4-S1). |
+| Both apps' review automation hires reviewers for the same PR. | List one PR that each app delivered, and see who reviews it. | Each app reviews only PRs its own workers delivered. Mission Control's autopilot already does. Icathos's QA board has **no** head filter: it assesses every open PR on a floor's repository, `hq-agent/...` and `galexii-...` included. This holds **only while automatic merging is off** (`AGENT_OFFICE_AUTOMERGE` not `enabled`, G-3), when nothing is reviewed unattended (S4-S1, `coexistence-checks.md` row 3). **Board rule:** don't assign reviews of `hq-agent/...` or `galexii-...` PRs from Icathos's board; Mission Control's autopilot reviews those. |
 | Branch or worktree names collide. | Hire in Icathos, then look at the branch and folder it got. | Icathos uses its own branch prefix and worktree root (under its office's data folder). It never creates an `hq-agent/` branch, and never writes in `<HQ>\hq-agent-worktrees\`. |
 | Two apps deliver the same `@chief` note. | Post one test note, and count the Chiefs who answer. | Exactly one app delivers it (Mission Control until Phase B). |
 | Ports clash. | Look at both windows' addresses. | Icathos is on 4610. Mission Control is on its random loopback port, and never 4600. |
