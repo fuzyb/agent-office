@@ -49,6 +49,11 @@ export function createServices(ctx: Ctx): BuildingServices {
     (state) => ctx.broadcast({ t: 'usage', state }),
     ctx.toastAll,
   );
+  // Each finished turn's floor and the queue task it served (usage-turns.ts): read when the turn starts.
+  ledger.turns.placeOf = (id) => {
+    const f = ctx.workerFloor(id);
+    return f && { district: f.id, taskId: f.queue.state().tasks.find((t) => t.workerId === id && t.status === 'running')?.id ?? null };
+  };
 
   const claudeBin = configuredProvider(cfg.agentCmd) === 'claude' ? resolveCommand(cfg.agentCmd) : resolveCommand('claude');
   // Everyone with an account runs on their own Claude and GitHub sign-ins (see signins.ts). On the
@@ -78,6 +83,7 @@ export function createServices(ctx: Ctx): BuildingServices {
     (state) => {
       for (const c of clients.values()) if (limitsOf(c) === limits) ctx.sendTo(c, { t: 'limits', state });
       observer.setLimits('claude', state);
+      ledger.readings.record('claude', null, state); // kept on disk (usage-turns.ts): the office's own plan
     },
   );
   const accountLimits = new Map<string, { key: string; reader: PlanLimitsReader }>();
@@ -95,6 +101,7 @@ export function createServices(ctx: Ctx): BuildingServices {
         () => [...clients.values()].some((o) => o.accountId === id),
         (state) => {
           for (const o of clients.values()) if (o.accountId === id) ctx.sendTo(o, { t: 'limits', state });
+          ledger.readings.record('claude', id, state); // that account's own plan
         },
       );
       a = { key, reader };
@@ -107,7 +114,10 @@ export function createServices(ctx: Ctx): BuildingServices {
   const codexLimits = new CodexLimitsReader({
     launcher: appServerLauncher(resolveCommand('codex'), childEnv()),
     wanted: () => observer.watching(),
-    onChange: (state) => observer.setLimits('codex', state),
+    onChange: (state) => {
+      observer.setLimits('codex', state);
+      ledger.readings.record('codex', null, state);
+    },
   });
 
   // Slack / Discord pings for workers that need input or finish (set from ⚙️ Settings or --webhook).
