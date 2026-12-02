@@ -11,6 +11,7 @@ import type { WorkerInfo } from '../../shared/protocol.js';
 import type { Ctx } from '../office/context.js';
 import { str } from '../office/input.js';
 import { readBody, send } from '../http/util.js';
+import { told } from '../tell-log.js';
 
 /**
  * Pull request `n` on a floor, for a worker to have as its own: one that's open, or merged and still
@@ -146,6 +147,7 @@ export async function officeWorkers(ctx: Ctx, req: http.IncomingMessage, res: ht
     // Stopped or asleep: it wakes up with this as its next message.
     if (err === 'Worker is not running') err = floor.workers.resume(w.id, text);
     if (err) return send(res, 400, { error: err });
+    told({ floor: floor.id, from: { id: me.id, name: me.name }, to: { id: w.id, name: w.name }, text });
     return send(res, 200, { ok: true, worker: row(w.id) });
   }
 

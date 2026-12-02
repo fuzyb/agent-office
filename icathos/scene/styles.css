@@ -113,6 +113,40 @@ body {
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
 }
 
+/* Stage 3: a unit that has just spoken (a message the feed sent): a quieter bubble than the selected unit's. */
+.ic-bubble--spoke {
+  border-color: rgba(62, 230, 255, 0.35);
+  background: rgba(20, 24, 41, 0.92);
+  max-width: 220px;
+  font-size: 11px;
+  padding: 7px 10px;
+}
+
+/* Stage 3: the pause chips, only while Pause is in the feed. Paused: amber, filled; pausing (mid-turn): dashed. */
+.ic-chip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(242, 166, 78, 0.18);
+  border: 1px solid rgba(242, 166, 78, 0.85);
+  color: #f6c98a;
+  font: 600 10px/1.2 var(--ic-font-body);
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.ic-chip--pausing {
+  background: transparent;
+  border-style: dashed;
+}
+
+.ic-label--paused {
+  color: #f6c98a;
+}
+
 .ic-sample-tag {
   position: absolute;
   /* clear of the panels' left column (340 px) on narrower windows */

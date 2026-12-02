@@ -21,6 +21,8 @@ import { createOverlay } from './overlay.js';
 import { createSelection, type Selection, type SelectionSource } from './selection.js';
 import { createSky, setSkyLight } from './sky.js';
 import { createStage } from './stage.js';
+import { createFixtureTrack, type TrackSource } from './track/source.js';
+import { createBeamsLayer } from './world/beams.js';
 import { createUnitsLayer } from './world/units.js';
 
 export interface SceneHandle {
@@ -44,7 +46,7 @@ export interface SceneHandle {
 }
 
 export interface MountOptions {
-  /** URL query (motion=reduced|full, clock=manual, hour=0..24, tz=<IANA zone>). Defaults to location.search. */
+  /** URL query (motion=reduced|full, clock=manual, hour=0..24, tz=<IANA zone>, track=none). Defaults to location.search. */
   search?: string;
   /** Install window.__icathos test hooks (deterministic screenshots). */
   testHooks?: boolean;
@@ -58,6 +60,11 @@ export interface MountOptions {
    * chooses live or fixture (feed/choose.ts).
    */
   createFeed?: () => FeedSource;
+  /**
+   * The Stage 3 track stream (talk beams, Pause), or null for none (called once per mount; the scene disposes of it).
+   * Defaults to the fixture track for the fixture feed and none otherwise. With none, Stage 2's no-paused rule stands.
+   */
+  createTrack?: () => TrackSource | null;
 }
 
 declare global {
@@ -71,7 +78,16 @@ declare global {
       injectGap(): void;
       stats(): { drawCalls: number; triangles: number };
       /** What the map shows: every unit's state, scene-placed desk and position, every station's state, and the selection. */
-      shown(): { units: { id: string; state: string; sceneDesk: string | null; x: number; z: number }[]; stations: { id: string; state: string | null }[]; selected: string | null; status: string };
+      shown(): {
+        units: { id: string; state: string; sceneDesk: string | null; x: number; z: number }[];
+        stations: { id: string; state: string | null }[];
+        selected: string | null;
+        status: string;
+        /** Stage 3: talk beams showing, units with a just-spoke bubble, and the pause look (only with a track stream). */
+        beams: { from: string; to: string }[];
+        speaking: string[];
+        pause: { shown: boolean; pausing: string[]; paused: string[] };
+      };
       /** Where a unit's body is on the page (CSS px), for a real mouse click; null if it is not on the map. */
       unitPoint(id: string): { x: number; y: number } | null;
       /** Pin the time of day (0 to 24) for screenshots and recordings; null goes back to the owner's clock. */
@@ -105,6 +121,9 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
   const stage = createStage(world);
   const units = createUnitsLayer(stage.citadel.stations);
   stage.scene.add(units.group);
+  // talk beams between units: only from team-channel messages the track stream sends (world/beams.ts)
+  const beams = createBeamsLayer((id) => units.canSelect(id));
+  stage.scene.add(beams.group);
 
   // Day and night on the owner's clock (daylight.ts): re-read once a minute, stepping (nothing animates by itself)
   const source = hourSource(search, clock.manual, Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -131,6 +150,14 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
 
   // The feed: the contract's ClientStore over its fixture backend, labelled on screen with the feed's own origin.
   const feed = (opts.createFeed ?? createFeedSource)();
+  // the track stream (Stage 3): the fixture's with the fixture feed, unless the host says otherwise
+  // (?track=none: no track stream, the Stage 2 behaviour, for previews and tests)
+  const track = opts.createTrack ? opts.createTrack() : feed.mode === 'fixture' && params.get('track') !== 'none' ? createFixtureTrack() : null;
+  const pauseShown = track !== null;
+  const pauseOptions = () => ({ pauseShown, pausing: new Set((track?.state.pausing ?? []).map((p) => p.workerId)) });
+  let lastSnapshot: Parameters<typeof units.sync>[0] | null = null;
+  // the last message each worker had, to tell a new one (an event) from what a snapshot already held
+  const lastMessages = new Map<string, string | null>();
   const overlay = createOverlay((id) => select(id, 'label'));
   world.appendChild(overlay.element);
   const tag = document.createElement('div');
@@ -171,11 +198,26 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
     if (!snapshot || kind === 'status') return;
     // a snapshot (the first, or a resync's answer) places units where they are; only events make them walk
     units.sync(snapshot, clock.now(), kind === 'snapshot');
-    overlay.sync(snapshot);
+    overlay.sync(snapshot, pauseOptions());
+    lastSnapshot = snapshot;
+    // a speech bubble only for a message an EVENT brought (not one a snapshot or a resync already held)
+    for (const w of snapshot.workers) {
+      const had = lastMessages.get(w.id);
+      if (kind === 'events' && lastMessages.has(w.id) && w.lastMessage && w.lastMessage !== had) overlay.spoke(w.id, clock.now());
+      lastMessages.set(w.id, w.lastMessage);
+    }
+    for (const id of [...lastMessages.keys()]) if (!snapshot.workers.some((w) => w.id === id)) lastMessages.delete(id);
     // the obelisk brightens as tasks land: the share of the snapshot's tasks that are done
     stage.citadel.setEnergy(obeliskEnergy(snapshot.tasks));
     // a selected unit that has left (or is walking out) is no longer selected
     if (selection.current && !units.canSelect(selection.current)) selection.set(null, 'left');
+  });
+  // the track's events: a team message between two workers is a beam; a pause request or its end redraws the chips
+  const stopTrack = track?.subscribe((_state, event) => {
+    if (event.type === 'message.posted') {
+      const m = event.message;
+      if (m.channel === 'team' && m.from.kind === 'worker' && m.to.kind === 'worker') beams.add(m.id, m.from.workerId, m.to.workerId, clock.now());
+    } else if (lastSnapshot) overlay.sync(lastSnapshot, pauseOptions());
   });
   // connect: the ClientStore sends its hello, and the fixture backend's snapshot answers it
   feed.tick(0);
@@ -202,8 +244,10 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
     }
     // the fixture timeline and any replies due (resyncs and their coverage are the ClientStore's)
     feed.tick(seconds * 1000);
+    track?.tick(seconds * 1000);
     units.update(seconds, reduced);
-    overlay.place((id) => units.anchor(id), (p) => stage.toScreen(p), units.selected);
+    beams.update(seconds, reduced, (id) => (units.canSelect(id) ? units.anchor(id) : null));
+    overlay.place((id) => units.anchor(id), (p) => stage.toScreen(p), units.selected, seconds);
   });
 
   const afterFrame = new Set<() => void>();
@@ -251,6 +295,13 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
           stations: stage.citadel.stations.map((s) => ({ id: s.id, state: s.state })),
           selected: selection.current,
           status: feed.status,
+          beams: beams.live().map((b) => ({ from: b.from, to: b.to })),
+          speaking: overlay.speaking(),
+          pause: {
+            shown: pauseShown,
+            pausing: (track?.state.pausing ?? []).map((p) => p.workerId),
+            paused: pauseShown ? (snap?.workers ?? []).filter((u) => u.state === 'paused').map((u) => u.id) : [],
+          },
         };
       },
       setHour(hour) {
@@ -305,6 +356,9 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
       afterFrame.clear();
       stopFeed();
       feed.dispose();
+      stopTrack?.();
+      track?.dispose();
+      beams.dispose();
       stopMotionClass();
       motion.dispose();
       stopUnitSelection();
