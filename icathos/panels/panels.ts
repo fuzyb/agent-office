@@ -17,7 +17,8 @@
 // Stage 3: `updateTrack(track, status)` takes the track stream (icathos/api/track.ts: messages for the
 // chat thread and the team channel). Without it, those say "not in the feed yet".
 import { mountBoard } from '../board/index.js';
-import { createChatBar } from './chatbar.js';
+import { createChatBar, type TalkChannel } from './chatbar.js';
+import { inDesktopShell, NO_OFFICE, PAUSE_NOT_IN_SHELL, sendControl, sendTalk, TALK_NOT_IN_SHELL, type ControlChannel, type FetchLike } from './talk-client.js';
 import type { SyncStatus } from '../api/client.js';
 import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
 import type { WorkerId } from '../api/model.js';
@@ -55,8 +56,8 @@ export interface PanelsOptions {
   /** Turn transitions off (the system setting already does; this is for ?motion=reduced). */
   reducedMotion?: boolean;
   /**
-   * Sends a unit-card or chat command (Talk, Send home) and resolves with the contract's result.
-   * Without it, the panels have no command channel and those buttons say so.
+   * Sends a unit-card command (Send home) and resolves with the contract's result. Without it, the
+   * panels have no command channel and Send home says so.
    */
   onCommand?(command: Command): Promise<CommandResult>;
   /**
@@ -65,6 +66,38 @@ export interface PanelsOptions {
    * Without it, the unit card says screenshots and recordings are "not in the feed yet".
    */
   media?(): readonly DeepReadonly<MediaRef>[];
+  /**
+   * Where the chat bar's Send goes. By default: in a browser, the office's command route
+   * (POST /api/icathos/command, talk-client.ts); inside the desktop shell, which doesn't forward
+   * that route yet, unavailable with that reason. The preview and the tests pass their own.
+   */
+  talk?: TalkChannel;
+  /**
+   * Where the unit card's Pause and Resume go. By default, like `talk`: in a browser, the office's
+   * command route; inside the desktop shell, unavailable with that reason.
+   */
+  control?: ControlChannel;
+}
+
+/** This page's way to the office's command route, or why there is none (the desktop shell, no fetch). */
+function officeFetch(inShell: string): FetchLike | { unavailable: string } {
+  const g = globalThis as unknown as { fetch?: FetchLike; window?: unknown };
+  if (inDesktopShell(g.window)) return { unavailable: inShell };
+  const f = g.fetch;
+  if (typeof f !== 'function') return { unavailable: NO_OFFICE };
+  return (url, init) => f.call(globalThis, url, init);
+}
+
+/** The default talk channel for this page (see `PanelsOptions.talk`). */
+export function defaultTalk(): TalkChannel {
+  const f = officeFetch(TALK_NOT_IN_SHELL);
+  return typeof f === 'function' ? { send: (c) => sendTalk(c, f) } : f;
+}
+
+/** The default Pause and Resume channel for this page (see `PanelsOptions.control`). */
+export function defaultControl(): ControlChannel {
+  const f = officeFetch(PAUSE_NOT_IN_SHELL);
+  return typeof f === 'function' ? { send: (c) => sendControl(c, f) } : f;
 }
 
 export interface Panels {
@@ -123,9 +156,9 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
     kind = k;
     render();
   });
-  const chat = createChatBar();
+  const chat = createChatBar(opts.talk ?? defaultTalk());
   const viewer = createMediaViewer();
-  const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit'), onMedia: (items, i, opener) => viewer.open(items, i, opener) });
+  const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit'), onMedia: (items, i, opener) => viewer.open(items, i, opener), control: opts.control ?? defaultControl() });
 
   const origin = h('div', { class: 'icp-origin', role: 'note', hidden: true });
   const root = h('div', { class: 'icp-overlay', 'data-icathos-panels': '' }, topbar.el, origin, left.el, card.el, chat.el, viewer.el);
