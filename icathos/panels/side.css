@@ -88,6 +88,94 @@
 .icp-stat-2 .icp-stat-n { color: var(--icp-warn); }
 .icp-stat-3 .icp-stat-n { color: var(--icp-gold-text); }
 
+/* The rundown's header: its title and the Morning / Evening switch. */
+.icp-rd-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.icp-kinds {
+  display: flex;
+  gap: 4px;
+}
+
+.icp-kind {
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid #343a55;
+  background: transparent;
+  color: var(--icp-dim);
+  font-size: 11px;
+}
+
+.icp-kind[aria-pressed='true'] {
+  border-color: transparent;
+  background: rgba(62, 230, 255, 0.16);
+  color: #bff3ff;
+}
+
+/* The briefing's detail scrolls inside the panel, so the left column keeps its height. */
+/* More below the fold: the bottom edge fades, so a short window shows there's more to scroll to. */
+.icp-rd-detail.icp-more {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent);
+}
+
+.icp-rd-detail {
+  margin-top: 10px;
+  max-height: 210px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #343a55 transparent;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--icp-soft);
+}
+
+.icp-rd-detail .icp-headline {
+  margin: 0;
+}
+
+.icp-rd-sec {
+  margin-top: 8px;
+}
+
+.icp-rd-sec:first-child {
+  margin-top: 0;
+}
+
+.icp-rd-detail .icp-rd-h {
+  margin: 0 0 2px;
+  font-size: 10.5px;
+}
+
+.icp-rd-needs .icp-rd-item { color: var(--icp-gold-text); }
+.icp-rd-blocked .icp-rd-item { color: var(--icp-warn); }
+.icp-rd-unknowns .icp-rd-item,
+.icp-rd-none {
+  color: var(--icp-faint);
+  font-style: italic;
+}
+
+.icp-rd-task {
+  margin-top: 6px;
+}
+
+.icp-rd-title {
+  color: var(--icp-text);
+}
+
+.icp-rd-pct {
+  color: #7ee8ff;
+}
+
+.icp-rd-bar {
+  height: 4px;
+  margin-top: 3px;
+}
+
 .icp-headline {
   font-size: 12.5px;
   line-height: 1.5;
@@ -735,5 +823,24 @@
 
   .icp-last {
     margin-top: 10px;
+  }
+
+  /* The rundown: smaller tiles and a shorter detail, so the left column clears the chat bar. */
+  .icp-stats {
+    margin-top: 8px;
+    gap: 6px;
+  }
+
+  .icp-stat {
+    padding: 6px 10px;
+  }
+
+  .icp-stat-n {
+    font-size: 16px;
+  }
+
+  .icp-rd-detail {
+    max-height: 92px;
+    margin-top: 8px;
   }
 }

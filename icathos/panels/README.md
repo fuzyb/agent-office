@@ -97,6 +97,8 @@ panels.select(workerId);
 - **Fixture data says so on screen** (the `origin.label` note under the top bar) until Backend's
   read-only live feed lands.
 - **Until Backend adds the feeds, the panels use the labels both Chiefs agreed** (`feed-labels.ts`):
+  - **Approvals count and team channel:** "not in the feed yet". No derived counts are shown. The
+    rundown's shipped count is "—" without the track stream.
   - **Approvals count and rundown:** "not in the feed yet". No derived counts are shown. The team
     channel and the chat thread say it when the track stream (or its `chat` or `team` feed) is absent.
   - **District bars:** "tasks done / total" (task completion), never "milestone progress".
@@ -127,7 +129,7 @@ panels.select(workerId);
 | Today's share | `usage[].today` (`usedPctOfWeekly`, `throughObservedAt`, `partial`, `dayStart`), by the `describeToday` rule |
 | Districts | the `district` ids on workers and tasks, most workers in a Stage 2 state first; names and milestones are "not in the feed yet" (tooltips and accessible names say so) |
 | Approvals count | "not in the feed yet" (no count is derived) |
-| Rundown | "not in the feed yet": the four tiles are empty ("—") |
+| Rundown | the contract's `composeRundown` on the v1 snapshot and the track stream, as is. Without the track stream (or its `shipped` feed), what shipped is "—" (never 0) and the briefing's own unknowns say why. The Morning / Evening switch picks the briefing; until it's pressed, the morning rundown shows before 3 PM in the owner's zone, the evening wrap-up after. The tiles count `shipped`, `inProgress`, `blocked` and `needsYou`. The detail lists what needs you, what's blocked and why, each task in progress with its progress bar ("No progress reported" for none, never 0%), what shipped (≈ for an approximate merge time), the usage left (a window with no fresh or stale reading is "unknown", never 100% left), and the briefing's `unknowns` as written. An empty list is said ("Nothing is blocked."). Before the first snapshot: no figures |
 | Districts panel | "tasks done / total" per district (task completion); no milestone is claimed. Below it, **progress items done / planned**: `task.progress` summed over the district's tasks that report any, with how many do ("5 of 5 tasks report progress"). For live tasks, that progress is each worker's definition-of-done checklist (Sky's decision F: items ticked ÷ total). A district where no task reports progress has no items bar, never an empty 0% |
 | Task progress | `task.progress`. When its label is `Definition of done` (the office's checklist), it reads "4 of 6 definition-of-done items ticked"; otherwise "3 of 5 steps done · Lighting"; none is "No progress reported", never 0% |
 | Unit card media | the media references (`icathos/api/track.ts`) on the unit's current task or made by it, oldest first (the `media()` option): one tile each, with its title, role, kind and time. A same-origin `/api/icathos/media/<id>` file shows as a thumbnail; anything else (`null`, or any URL the contract's `isMediaUrl` refuses) reads "not served yet" and is never loaded. A tile opens the viewer. No source: "Screenshots and recordings are not in the feed yet"; none for this unit: "No screenshot or recording reported yet" |
@@ -160,6 +162,20 @@ nothing taken from the API but its types and its two display helpers. `tests/pan
 runs against the real helpers: no other panel decides freshness, resets or days, and an unknown time
 zone reads unknown.
 
+## The rundown: on the contract
+
+The panels call the contract's own `composeRundown` (`icathos/api/rundown.ts`, fuzyb/agent-office#40, on
+`main`). They pass the kind on show, the v1 snapshot, the owner's clock and time zone.
+- **What shipped.** The panels pass the track stream they get through `updateTrack`. Without it (or with
+  its `shipped` feed off), the shipped count is "—" (never 0), and the briefing's own unknowns say why
+  ("What shipped: the Stage 3 feed is not available from this office.").
+- **A time zone the runtime doesn't know** makes `composeRundown` throw; the panel then shows no
+  briefing rather than a wrong one.
+- **The panels compose nothing themselves.** `rundown-view.ts` only puts the result into words.
+  `shim.test.ts` allows the one value import (`composeRundown`) beside the two usage helpers.
+- **No mirror.** The temporary mirror (`rundown-shim.ts`), its copied fixture (`rundown-fixture.ts`)
+  and the `rundown(kind)` stand-in option are deleted; `tests/panels/rundown-view.test.ts` checks
+  they're gone.
 ## The track stream: on the contract
 
 Backend's Stage 3 contract (`icathos/api/track.ts`, fuzyb/agent-office#40) is on `main`.
@@ -241,6 +257,10 @@ adapted:
 - **Approvals**: there is no approvals model (plain summary, review verdict, risk, media, head). The
   button says "not in the feed yet" until one exists.
 - **Update & restart**: no command (Stage 4, owner-gated).
+- **The rundown**: composed from the feeds by the contract's `composeRundown`. Reading it aloud is an
+  open question for Sky.
+- **The team channel**: no worker-to-worker messages (from, to, text, time). The panel says "not in
+  the feed yet" until they exist.
 - **The rundown**: no Chief-written briefing (what shipped overnight, blockers in words, the time it was
   written). The panel says "not in the feed yet" until one exists.
 - **The team channel and the chat thread**: in the track stream (`icathos/api/track.ts`). The app page shows them once the Scene desk feeds a `TrackStore` to

@@ -24,6 +24,8 @@ import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
 import type { WorkerId } from '../api/model.js';
 import type { Command, CommandResult } from '../api/protocol.js';
 import { districtViews } from './derive.js';
+import { composeRundown, type Rundown, type RundownKind } from '../api/rundown.js';
+import { defaultKind, rundownView } from './rundown-view.js';
 import { createMediaViewer } from './media.js';
 import type { DeepReadonly } from '../api/own.js';
 import type { MediaRef, ReadonlyTrackSnapshot } from '../api/track.js';
@@ -147,7 +149,13 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
   });
 
   const send = opts.onCommand ? (c: Command) => opts.onCommand!(c) : undefined;
-  const left = createLeftColumn();
+  // The briefing on show: the morning rundown or the evening wrap-up by the owner's clock, until the
+  // owner picks one with the panel's switch.
+  let kind: RundownKind | null = null;
+  const left = createLeftColumn((k) => {
+    kind = k;
+    render();
+  });
   const chat = createChatBar(opts.talk ?? defaultTalk());
   const viewer = createMediaViewer();
   const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit'), onMedia: (items, i, opener) => viewer.open(items, i, opener), control: opts.control ?? defaultControl() });
@@ -210,8 +218,21 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       selectedDistrict: district,
       usage: state ? usageViews(state.usage, t, tz) : null,
     });
-    // The rundown and the Approvals count are "not in the feed yet" (feed-labels.ts).
-    left.update(state !== null, state ? districtRows(state) : []);
+    // The team channel and the Approvals count are "not in the feed yet" (feed-labels.ts).
+    const shownKind = kind ?? defaultKind(t, tz);
+    // The contract's composed briefing, from the v1 snapshot and the track stream. What shipped comes
+    // only from the track stream: without it (or its `shipped` feed) the count is "—", never 0, and the
+    // briefing's own unknowns say why.
+    let composed: Rundown | null = null;
+    if (state) {
+      try {
+        composed = composeRundown({ kind: shownKind, snapshot: state, track, nowMs: t, timeZone: tz });
+      } catch {
+        composed = null; // a time zone the runtime doesn't know: no briefing rather than a wrong one
+      }
+    }
+    const shippedKnown = track !== null && track.feeds.shipped === true;
+    left.update(state !== null, state ? districtRows(state) : [], composed ? rundownView(composed, shippedKnown) : null, shownKind);
     const unit = state ? unitView(state, selected, t, tz) : null;
     // The unit's screenshots and recordings: on its current task or made by it.
     const w = unit && state ? state.workers.find((x) => x.id === unit.id) : undefined;
@@ -229,9 +250,13 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       trackLive: trackShown === 'live',
       timeZone: tz,
     });
-    // Fixture data must say so on screen (api/README.md), from either stream.
-    // (The track's messages show only once there is a v1 snapshot, so its label does too.)
-    const labels = [state?.origin.kind === 'fixture' ? state.origin.label : null, state && track?.origin.kind === 'fixture' ? track.origin.label : null];
+    // Fixture data must say so on screen (api/README.md), from the snapshot, the track stream or the
+    // rundown. (The track's messages show only once there is a v1 snapshot, so its label does too.)
+    const labels = [
+      state?.origin.kind === 'fixture' ? state.origin.label : null,
+      state && track?.origin.kind === 'fixture' ? track.origin.label : null,
+      composed?.origin.kind === 'fixture' ? composed.origin.label : null,
+    ];
     const said = [...new Set(labels.filter((l): l is string => l !== null))];
     origin.hidden = said.length === 0;
     setText(origin, said.join(' · '));

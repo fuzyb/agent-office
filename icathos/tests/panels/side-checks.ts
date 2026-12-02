@@ -103,8 +103,16 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     await open(page);
     const s = await readSide(page);
     results.side = s;
-    // The rundown, the team channel and the Approvals count are "not in the feed yet": no figures.
-    check(/^Morning rundown not in the feed yet/.test(s.rundown) && !/\d/.test(s.rundown), `rundown: ${s.rundown}`);
+    // The rundown (Stage 3): the contract's composeRundown on the fixture snapshot and track stream, put
+    // into words and nothing added: its counts, what needs you, each task with its progress, what
+    // shipped (≈: approximate merge times), the usage left (unknown, never 100%), and its unknowns.
+    check(
+      s.rundown ===
+        'Morning rundown Morning Evening From the feeds · 12:30 PM · since Mon 6:00 PM 2 shipped overnight 5 in progress 0 blocked 1 need you Nothing is blocked. NEEDS YOU Codex Chief: Needs your OK on a package IN PROGRESS Plan Icathos stage 2 desks 40% Claude Chief · 2 of 5 steps · Drafting handoffs World scene: citadel tiles and ruins 60% Builder 2 · 3 of 5 steps · Lighting Package approval 80% Codex Chief · 4 of 5 steps · Waiting on owner Review the scene skeleton PR 33% Reviewer H · 1 of 3 steps · Reading diff Unit card art pass 100% Designer · 4 of 4 steps SHIPPED OVERNIGHT PR #101 (example/fixture): Units walk to their stations · ≈10:10 PM PR #102 (example/fixture): Task board columns from live states · ≈8:40 AM USAGE LEFT Claude session: 66% left · resets 3:10 PM Claude weekly: 84% left · resets Fri 10:00 AM Codex session: unknown Codex weekly: unknown NOT KNOWN Some merge times are approximate (the last update of the pull request). Codex session usage: not reported. Codex weekly usage: not reported.',
+      `rundown: ${s.rundown}`,
+    );
+    const bars = (await page.evaluate("[...document.querySelectorAll('.icp-rd-bar')].map((b) => b.getAttribute('aria-valuenow') + ' ' + b.getAttribute('aria-valuetext'))")) as string[];
+    check(JSON.stringify(bars) === JSON.stringify(['40 2 of 5 steps · Drafting handoffs', '60 3 of 5 steps · Lighting', '80 4 of 5 steps · Waiting on owner', '33 1 of 3 steps · Reading diff', '100 4 of 4 steps']), `rundown progress bars: ${JSON.stringify(bars)}`);
     // The team channel, from the track stream's fixture (fuzyb/agent-office#40): who to whom, when, what.
     check(
       s.channel ===
@@ -265,6 +273,7 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     const none = await readSide(page);
     check(none.channel === 'TEAM CHANNEL Worker-to-worker messages are not in the feed yet.', `no track: ${none.channel}`);
     check(none.chat.thread === 'Your conversations are not in the feed yet.', `no track: thread ${none.chat.thread}`);
+    check(/ — shipped overnight /.test(none.rundown) && /NOT KNOWN What shipped: the Stage 3 feed is not available from this office\./.test(none.rundown) && !/SHIPPED OVERNIGHT/.test(none.rundown), `no track: what shipped is unknown, never 0 (${none.rundown.slice(0, 120)})`);
     await shoot(page, 'panels-main-1366x768-no-track');
     await page.close();
   }
@@ -279,6 +288,36 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     const inView = await page.evaluate(LAST_LINE_IN_VIEW);
     check(p.channelLive === null && p.channel.endsWith('12:29 PM Builder 2 → Reviewer H: Both fixed, ready for another look.') && inView === true, `a new team message lands at the bottom, in view (${inView})`);
     await shoot(page, 'panels-main-1366x768-team-message');
+    await page.close();
+  }
+
+  // 8. The rundown: the Evening switch shows the evening wrap-up (since midnight); focus stays on the
+  //    switch across updates; before the first snapshot it shows no figures.
+  {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    await open(page);
+    await page.click('.icp-kind[data-kind="evening"]');
+    const ev = await readSide(page);
+    check(ev.rundown.startsWith('Evening wrap-up Morning Evening From the feeds · 12:30 PM · since Tue 12:00 AM 1 shipped today 5 in progress 0 blocked 1 need you'), `evening wrap-up: ${ev.rundown.slice(0, 160)}`);
+    check(/SHIPPED TODAY PR #102 \(example\/fixture\): Task board columns from live states · ≈8:40 AM USAGE LEFT/.test(ev.rundown), `evening shipped: ${ev.rundown}`);
+    await shoot(page, 'panels-main-1366x768-evening');
+    // On a short window the briefing detail has more below the fold: its bottom edge fades, and the fade
+    // clears once it is scrolled to the end (the Scene desk's review, finding 1).
+    const cue = (await page.evaluate("(() => { const d = document.querySelector('.icp-rd-detail'); const before = d.classList.contains('icp-more') && d.scrollHeight > d.clientHeight; d.scrollTop = d.scrollHeight; d.dispatchEvent(new Event('scroll')); const after = d.classList.contains('icp-more'); d.scrollTop = 0; d.dispatchEvent(new Event('scroll')); return { before, after, back: d.classList.contains('icp-more') }; })()")) as { before: boolean; after: boolean; back: boolean };
+    check(cue.before && !cue.after && cue.back, `the briefing's fade shows while there's more below, and clears at the end (${JSON.stringify(cue)})`);
+    await page.focus('.icp-kind[data-kind="morning"]');
+    await page.keyboard.press('Enter');
+    await page.evaluate(() => window.__icathosPanels!.advance(60_000));
+    const kept = await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.kind ?? null);
+    const back = await readSide(page);
+    check(kept === 'morning' && back.rundown.startsWith('Morning rundown'), `Enter switches back, and focus stays on the switch across an update (${kept})`);
+    await page.close();
+  }
+  {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    await open(page, 'status=connecting');
+    const s = await readSide(page);
+    check(!/\d/.test(s.rundown) && !/shipped|need you/.test(s.rundown.replace(/shipped overnight|need you/g, '')), `connecting: no rundown figures (${s.rundown})`);
     await page.close();
   }
 
