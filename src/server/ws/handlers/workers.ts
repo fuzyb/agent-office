@@ -90,6 +90,9 @@ export const workerHandlers = {
     const who = c.peer.name;
     const w = workerOf(ctx, msg.workerId);
     if (!w) return;
+    // Sending a shell home ends a terminal on the office machine: the named owner's alone (decision J).
+    const noShell = shellNo(ctx, c, w.wid);
+    if (noShell) return ctx.warn(c, noShell);
     const { floor, info } = w;
     // The worker leaves right away; its worktree is dealt with after that, and the outcome follows.
     const done = floor.sendHome(info.id, CLEANUPS.has(String(msg.cleanup)) ? msg.cleanup : undefined);
@@ -120,6 +123,13 @@ export const workerHandlers = {
         const info = floor.workers.get(id);
         // Sent home meanwhile, or back already with one before it (the rest of a meeting's table).
         if (!info || (id !== w.wid && !info.lost)) continue;
+        // Rebuilding starts the worker again, a shell too: the shell rule, checked right before each one,
+        // after the awaits before it (decision J). Others of `all` that may not be rebuilt are skipped quietly.
+        const noShell = shellNo(ctx, c, id);
+        if (noShell) {
+          if (id === w.wid) ctx.warn(c, noShell);
+          continue;
+        }
         const r = await floor.workers.rebuild(id);
         if (r.error) ctx.warn(c, r.error);
         else if (!r.rebuilt) ctx.sendTo(c, { t: 'toast', text: r.note ?? `${info.name}'s worktree is already there`, level: 'info' });
@@ -156,7 +166,9 @@ export const workerHandlers = {
     // prompt() types text and Enter into any terminal, a shell's too.
     const no = w ? shellNo(ctx, c, w.wid) : null;
     if (no) return ctx.warn(c, no);
-    const err = w ? w.floor.workers.prompt(w.wid, str(msg.prompt, 20000), who) : 'No such worker';
+    // The Enter that submits it comes a moment later: whether this person may still use the shell is asked
+    // again right then, and if not, the pasted line is cleared instead of run (decision J).
+    const err = w ? w.floor.workers.prompt(w.wid, str(msg.prompt, 20000), who, () => !shellNo(ctx, c, w.wid)) : 'No such worker';
     ctx.warn(c, err);
     const issue = w?.info.kind === 'agent' ? issueNumber(msg.issue) : undefined;
     if (w && !err && issue) {
