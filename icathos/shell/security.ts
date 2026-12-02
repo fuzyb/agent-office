@@ -11,8 +11,12 @@ export const APP_HOST = 'app';
 export const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
 export const APP_ENTRY = `${APP_ORIGIN}/index.html`;
 
-/** The privileges the app scheme is registered with: a standard, secure origin that can fetch its own files. Nothing more. */
-export const SCHEME_PRIVILEGES = { standard: true, secure: true, supportFetchAPI: true } as const;
+/**
+ * The privileges the app scheme is registered with: a standard, secure origin that can fetch its own files, and
+ * read an answer as it arrives (`stream`: the office's live observer feed, passed through by office.ts, is an
+ * open-ended event stream; without it the answer would be held until it ends, which it never does). Nothing more.
+ */
+export const SCHEME_PRIVILEGES = { standard: true, secure: true, supportFetchAPI: true, stream: true } as const;
 
 /** BrowserWindow webPreferences for the app window (the preload path is filled in by main.ts). */
 export function webPreferences(preload: string) {
