@@ -50,11 +50,22 @@ test("Sky's Decision 18: the API deploy keeps the dashboard vars (--keep-vars); 
 });
 
 test('the live checks are the public GETs: https, no query, no credentials', () => {
-  assert.deepEqual(GALEXII.checks.map((c) => [c.id, c.expect]), [['api-health', 'json-ok'], ['db-health', 'json-db-up'], ['app', 'http-200'], ['workers-dev', 'http-200']]);
+  assert.deepEqual(GALEXII.checks.map((c) => [c.id, c.expect]), [['api-health', 'json-ok'], ['db-health', 'json-db-up'], ['app', 'html-references-bundle'], ['workers-dev', 'html-references-bundle']]);
   for (const c of GALEXII.checks) assert.ok(isLiveUrl(c.url), c.url);
   for (const bad of ['http://app.galexii.com/', 'https://u:p@app.galexii.com/', 'https://app.galexii.com/?token=x', 'https://app.galexii.com/#x', 'javascript:alert(1)', 'not a url']) {
     assert.equal(isLiveUrl(bad), false, bad);
   }
+});
+
+test("Galexii's web build: the script's folder, the API check's origin, Expo's entry bundle path", () => {
+  const web = GALEXII.parts.find((p) => p.id === 'web')!;
+  assert.deepEqual(web.build, { outDir: 'apps/web-host/public/_expo', mustReferenceOriginOf: 'api-health', entryDir: 'static/js/web', entryUrl: '/_expo/static/js/web/' });
+  assert.equal(GALEXII.parts.find((p) => p.id === 'api')!.build, undefined);
+  // The address isn't repeated: it's the origin of the recipe's own public API check.
+  assert.equal(new URL(GALEXII.checks.find((c) => c.id === 'api-health')!.url).origin, 'https://ao-hq-001-api.ao-hq-api.workers.dev');
+  const step = (id: string) => GALEXII.steps.find((s) => s.id === id)!;
+  assert.match(step('web-build').change ?? '', /production API address/);
+  assert.match(step('web-live-check').change ?? '', /loads the bundle this run built/);
 });
 
 test('recipeProblems refuses shell strings, escapes, unknown programs, secrets and machine-local values', () => {
@@ -76,6 +87,18 @@ test('recipeProblems refuses shell strings, escapes, unknown programs, secrets a
     ['another branch', (r) => { (r as unknown as { branch: string }).branch = 'dev'; }, /only ships main/],
     ['steps out of order', (r) => { (r.steps as unknown as { n: number }[])[3].n = 9; }, /expected 4/],
     ['no state file', (r) => { (r as unknown as { local: string[] }).local = ['repoPath']; }, /state file/],
+    // The two deploy checks' recipe fields (decision K's live checks).
+    ['a build folder with ..', (r) => { r.parts[1].build!.outDir = 'apps/../..'; }, /build folder is not inside/],
+    ['a build folder outside', (r) => { r.parts[1].build!.outDir = '/tmp/out'; }, /build folder is not inside/],
+    ['the site root as the build folder', (r) => { r.parts[1].build!.outDir = '.'; }, /build folder is not inside/],
+    ['an entry folder with ..', (r) => { r.parts[1].build!.entryDir = '../x'; }, /entry bundle folder/],
+    ['an entry page path with ..', (r) => { r.parts[1].build!.entryUrl = '/_expo/../x/'; }, /page path/],
+    ['an entry page path with a quote', (r) => { r.parts[1].build!.entryUrl = '/a"b/'; }, /page path/],
+    ['an entry page path without the closing slash', (r) => { r.parts[1].build!.entryUrl = '/_expo/static'; }, /page path/],
+    ['a build pointing at a missing check', (r) => { r.parts[1].build!.mustReferenceOriginOf = 'nope'; }, /check nope, which doesn't exist/],
+    ['a bundle check on a part with no build', (r) => { (r.checks as unknown as { expect: string }[])[0].expect = 'html-references-bundle'; }, /needs its part's build/],
+    ['a bundle check after the build is removed', (r) => { delete r.parts[1].build; }, /needs its part's build/],
+    ['an unknown check kind', (r) => { (r.checks as unknown as { expect: string }[])[0].expect = 'html-200'; }, /unknown kind/],
   ];
   for (const [why, mutate, expect] of cases) {
     const r = copy();
