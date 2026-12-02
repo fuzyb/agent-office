@@ -7,8 +7,9 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PlanReadings, RETAIN_MONTHS, TurnLedger, turnTokens, type TurnRecord, type TurnWorker } from '../src/server/usage-turns.js';
-import { newTracker, scanSession } from '../src/server/usage.js';
-import type { PlanLimits, Usage, WorkerStatus } from '../src/shared/protocol.js';
+import { Ledger, newTracker, scanSession } from '../src/server/usage.js';
+import { newWorker } from '../src/server/workers/worker.js';
+import type { PlanLimits, Usage, WorkerInfo, WorkerStatus } from '../src/shared/protocol.js';
 
 const T0 = Date.parse('2026-12-02T15:00:00.000Z');
 
@@ -54,7 +55,7 @@ test('a turn: working until it comes to rest; its usage is the change in the ses
   go(turns, w, 'done');
   const [r] = records(dir);
   assert.equal(records(dir).length, 1);
-  assert.deepEqual(r.tokens, { input: 60, cachedInput: 500, cacheWrite: 20, output: 40, reasoning: 0 });
+  assert.deepEqual(r.tokens, { input: 60, cachedInput: 500, cacheWrite: 20, output: 40, reasoning: null }, 'Claude reports no reasoning count: unknown, not 0');
   assert.deepEqual([r.workerId, r.provider, r.account, r.district, r.taskId, r.taskKnown, r.outcome], ['w1', 'claude', null, 'icathos', 'task-1', true, 'done']);
   assert.deepEqual([r.startedAt, r.endedAt], [T0, T0 + 90_000]);
   assert.equal(r.costUsdEstimate, 0.25);
@@ -68,7 +69,7 @@ test('unknown stays unknown, never 0: no totals, totals that went down, Codex co
   const dir = tmp(t);
   const now = { t: T0 };
   const { turns } = office(dir, now);
-  const a = worker({ id: 'a', usage: undefined });
+  const a = worker({ id: 'a', usage: undefined }); // restored with no saved totals (not a new session)
   go(turns, a, 'working');
   a.info.usage = usage({ input: 10 });
   go(turns, a, 'done');
@@ -152,6 +153,128 @@ test('the usage is read a moment after the turn ends, so the last scan is in; a 
   assert.equal(records(dir).length, 0, 'not yet');
   await new Promise((r) => setTimeout(r, 120));
   assert.equal(records(dir)[0].tokens?.output, 8);
+});
+
+// ── Reviewer C's probes (fuzyb/agent-office#61) ─────────────────────────────────
+
+test("C's probe 1: a newly hired worker's first turn is measured from 0, not unknown; a restored one with no totals stays unknown", (t) => {
+  const dir = tmp(t);
+  const now = { t: T0 };
+  const { turns } = office(dir, now);
+  // Hired now: `starting` with no totals yet (the first scan comes after a hook and an assistant line).
+  const fresh: TurnWorker = { info: { id: 'new', kind: 'agent', provider: 'claude', status: 'starting', usage: undefined }, newSession: true };
+  go(turns, fresh, 'working');
+  fresh.info.usage = usage({ input: 5_000, output: 1_200, cost: 0.4 });
+  go(turns, fresh, 'done');
+  // The same, restored from workers.json with no saved totals: its session may hold anything already.
+  const restored: TurnWorker = { info: { id: 'old', kind: 'agent', provider: 'claude', status: 'starting', usage: undefined } };
+  go(turns, restored, 'working');
+  restored.info.usage = usage({ input: 5_000, output: 1_200, cost: 0.4 });
+  go(turns, restored, 'done');
+  const [rn, ro] = records(dir);
+  assert.deepEqual(rn.tokens, { input: 5_000, cachedInput: 0, cacheWrite: 0, output: 1_200, reasoning: null });
+  assert.deepEqual([rn.costUsdEstimate, rn.costKnown], [0.4, true]);
+  assert.deepEqual([ro.tokens, ro.costUsdEstimate, ro.costKnown], [null, null, false]);
+  // Its next turn starts from its real totals, as any other.
+  go(turns, fresh, 'working');
+  fresh.info.usage = usage({ input: 5_100, output: 1_300, cost: 0.5 });
+  go(turns, fresh, 'done');
+  assert.equal(records(dir)[2].tokens?.input, 100);
+});
+
+test('only a hire is a new session: newWorker marks it when asked; the manager asks on hiring, workers.json never does', () => {
+  const info = { id: 'w', kind: 'agent', provider: 'claude', status: 'starting' } as WorkerInfo;
+  assert.equal(newWorker(info, newTracker(), 'token', true).newSession, true);
+  assert.equal(newWorker(info, newTracker()).newSession, undefined);
+  const read = (f: string) => readFileSync(path.join(import.meta.dirname, '..', 'src', 'server', 'workers', f), 'utf8');
+  assert.match(read('manager.ts'), /const w = newWorker\(info, newTracker\(\), undefined, true\);/);
+  assert.match(read('persist.ts'), /newWorker\(info, tracker, typeof s\.hookToken === 'string' && s\.hookToken \? s\.hookToken : undefined\);/);
+  assert.equal((read('manager.ts').match(/newWorker\(/g) ?? []).length, 1);
+});
+
+test("C's probe 2: a turn starting while the last one settles ends that one now, so no scan counts in both", async (t) => {
+  const dir = tmp(t);
+  const { turns } = office(dir, { t: T0 }, 60);
+  const w = worker({ usage: usage({ output: 100 }) });
+  go(turns, w, 'working');
+  w.info.usage = usage({ output: 110 }); // turn 1 spends 10
+  go(turns, w, 'done');
+  go(turns, w, 'working'); // a queued prompt: turn 2 starts at once, inside turn 1's settle window
+  w.info.usage = usage({ output: 140 }); // turn 2's first scan (+30), inside that window
+  await new Promise((r) => setTimeout(r, 90)); // turn 1's timer would fire here
+  go(turns, w, 'done');
+  await new Promise((r) => setTimeout(r, 150));
+  assert.deepEqual(records(dir).map((r) => r.tokens?.output), [10, 30], '40 spent, 40 recorded (not 40 and 30)');
+  assert.equal(turns.openTurns().length, 0);
+});
+
+test('unknown, not 0: a total still loading (incomplete) makes the turn unknown; reasoning is measured only where reported', (t) => {
+  assert.equal(turnTokens(usage({ input: 1 }), usage({ input: 5, incomplete: true })), null);
+  assert.equal(turnTokens(usage({ input: 1, incomplete: true }), usage({ input: 5 })), null);
+  assert.equal(turnTokens(usage({ input: 1 }), usage({ input: 5 }))?.reasoning, null, 'not reported: unknown');
+  assert.equal(turnTokens(usage({ reasoning: 4 }), usage({ reasoning: 10 }))?.reasoning, 6, 'reported (Codex): measured');
+  assert.equal(turnTokens(usage({ reasoning: 0 }), usage({ reasoning: 0 }))?.reasoning, 0, 'a reported 0 is a 0');
+  assert.equal(turnTokens(usage({ reasoning: 9 }), usage({ reasoning: 3 })), null, 'went down: a new session');
+  const dir = tmp(t);
+  const { turns } = office(dir, { t: T0 });
+  const w = worker({ provider: 'codex', usage: usage({ input: 1, costKnown: false }) });
+  go(turns, w, 'working');
+  w.info.usage = usage({ input: 9, costKnown: false, incomplete: true });
+  go(turns, w, 'done');
+  assert.equal(records(dir)[0].tokens, null);
+});
+
+test('a worker sent home mid-turn: its turn ends then, as stopped, once; nothing is left open', (t) => {
+  const dir = tmp(t);
+  const now = { t: T0 };
+  const { turns } = office(dir, now, 10_000);
+  const w = worker({ usage: usage({ input: 1 }) });
+  go(turns, w, 'working');
+  w.info.usage = usage({ input: 4 });
+  now.t = T0 + 5_000;
+  turns.forget('w1');
+  assert.deepEqual(records(dir).map((r) => [r.outcome, r.tokens?.input, r.endedAt]), [['stopped', 3, T0 + 5_000]]);
+  assert.deepEqual(turns.openTurns(), []);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(dir, 'usage-turns-open.json'), 'utf8')), []);
+  turns.forget('w1');
+  turns.forget('nobody');
+  assert.equal(records(dir).length, 1);
+  // Sent home while its last turn settles: that one is written now, with its outcome.
+  const v = worker({ id: 'v', usage: usage({ input: 1 }) });
+  go(turns, v, 'working');
+  v.info.usage = usage({ input: 2 });
+  go(turns, v, 'done');
+  turns.forget('v');
+  assert.deepEqual(records(dir).filter((r) => r.workerId === 'v').map((r) => [r.outcome, r.tokens?.input]), [['done', 1]]);
+  const src = readFileSync(path.join(import.meta.dirname, '..', 'src', 'server', 'workers', 'manager.ts'), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(src, /this\.workers\.delete\(id\);\n {4}this\.tasks\.forget\(id\);\n {4}this\.ledger\.turns\.forget\(id\);/, 'kill() tells the ledger');
+});
+
+test('stopping during the settle window: a clean stop writes the turn with its real outcome; a hard stop writes it once at the next start', (t) => {
+  const dir = tmp(t);
+  const now = { t: T0 };
+  // A clean stop: the office's Ledger.flush (server.ts, on shutdown) writes it now.
+  const ledger = new Ledger(dir, { pauseHiring: false }, () => {}, () => {});
+  const w = worker({ usage: usage({ input: 1 }) });
+  go(ledger.turns, w, 'working');
+  w.info.usage = usage({ input: 6 });
+  go(ledger.turns, w, 'done');
+  assert.equal(records(dir).length, 0, 'settling');
+  ledger.flush();
+  assert.deepEqual(records(dir).map((r) => [r.outcome, r.tokens?.input]), [['done', 5]]);
+  // A hard stop (no flush) inside the window: the next start writes it, with its outcome and end, usage unknown.
+  let o = office(dir, now, 10_000);
+  const v = worker({ id: 'v', usage: usage({ input: 1 }) });
+  go(o.turns, v, 'working');
+  now.t = T0 + 7_000;
+  go(o.turns, v, 'idle');
+  now.t = T0 + 60_000;
+  o = office(dir, now, 10_000); // restart
+  const vs = records(dir).filter((r) => r.workerId === 'v');
+  assert.deepEqual(vs.map((r) => [r.outcome, r.endedAt, r.tokens]), [['stopped', T0 + 7_000, null]], 'not crashed, not later, not 0');
+  assert.deepEqual(o.turns.openTurns(), [], 'not reopened');
+  o = office(dir, now, 10_000);
+  assert.equal(records(dir).filter((r) => r.workerId === 'v').length, 1, 'written once');
 });
 
 test('L-4: plan readings survive a restart; per provider and account; repeats and empty answers are not kept', (t) => {

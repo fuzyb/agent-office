@@ -353,6 +353,7 @@ export class Ledger {
   }
 
   flush() {
+    this.turns.flush(); // ended turns waiting for their last scan are written now (usage-turns.ts)
     clearInterval(this.tick);
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);

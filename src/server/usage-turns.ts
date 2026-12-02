@@ -6,13 +6,18 @@
 //   (`exited`, `offline`). A permission prompt in between (`needs_input`) is part of the same turn. Its usage
 //   is the change in the worker's own session totals (`WorkerInfo.usage`, which the office already reads off
 //   the transcript or rollout) between the turn's start and its end, read a moment after the end so the last
-//   scan is in. Its plan readings are the latest for its provider and account at start and at end.
-// - Unknown stays unknown, never 0: no totals at either end, or totals that went down (a new session, /clear),
-//   give `tokens: null`; Codex reports no cost (`costUsdEstimate: null, costKnown: false`); no reading gives
-//   `null` plan points; no task resolver gives `taskKnown: false` (not "no task").
+//   scan is in, or when the worker's next turn starts, whichever is first (so no scan counts twice). Its plan
+//   readings are the latest for its provider and account at start and at end.
+// - Unknown stays unknown, never 0: no totals at either end, totals still loading, or totals that went down (a
+//   new session, /clear) give `tokens: null`; Codex reports no cost (`costUsdEstimate: null, costKnown: false`)
+//   and Claude no separate reasoning count (`reasoning: null`); no reading gives `null` plan points; no task
+//   resolver gives `taskKnown: false` (not "no task"). One known 0: a worker hired in this office run starts its
+//   brand-new session from nothing, so its first turn is measured from 0.
 // - Nothing but counts, ids and times is stored: no prompt, message, worker name, task title, plan name or
 //   credential. A turn still open when the office stops is kept in `usage-turns-open.json` and recorded when it
-//   ends after the restart, exactly once (a record already written is never written again).
+//   ends after the restart, exactly once (a record already written is never written again). A turn that ended
+//   is written when the office stops (`flush`), or, after a hard stop, at the next start with its usage unknown.
+//   A worker sent home mid-turn ends its turn then, as stopped (`forget`).
 // - Files (in the office's data folder, mode 0600): `usage-turns-YYYY-MM.jsonl` and `usage-limits-YYYY-MM.jsonl`,
 //   append-only, one per month, the ones older than RETAIN_MONTHS removed when the office starts.
 
@@ -41,7 +46,8 @@ export interface TurnTokens {
   cachedInput: number;
   cacheWrite: number;
   output: number;
-  reasoning: number;
+  /** Null when the provider doesn't report it separately (Claude): unknown, never 0. */
+  reasoning: number | null;
 }
 
 export interface TurnRecord {
@@ -83,6 +89,8 @@ export type PlaceOf = (workerId: string) => { district: string | null; taskId: s
 export interface TurnWorker {
   info: Pick<WorkerInfo, 'id' | 'kind' | 'provider' | 'status' | 'usage'>;
   owner?: string;
+  /** Hired in this office run, its session started from nothing (not restored from workers.json). */
+  newSession?: boolean;
 }
 
 const month = (ms: number) => new Date(ms).toISOString().slice(0, 7);
@@ -197,28 +205,45 @@ interface OpenTurn {
   startedAt: number;
   usage: Usage | null;
   plan: PlanPoint | null;
+  /** Set once the turn has ended and waits for its last scan (kept on disk, so a stop then never loses it). */
+  endedAt?: number;
+  outcome?: Outcome;
 }
 
 const BUSY: readonly WorkerStatus[] = ['working', 'needs_input'];
 const outcomeOf = (s: WorkerStatus): Outcome => (s === 'done' ? 'done' : s === 'idle' ? 'stopped' : 'crashed');
 
-/** The turn's token change, or null when either end is unknown or a total went down (a new session). */
+/**
+ * Where a brand-new session starts: nothing logged yet is a known 0, not an unknown. Only for a worker hired in
+ * this office run (`TurnWorker.newSession`), never for one restored with no saved totals (unknown, `null`).
+ */
+export const FRESH_START: Usage = Object.freeze({ input: 0, output: 0, cacheWrite: 0, cacheRead: 0, cost: 0, calls: 0 });
+
+/**
+ * The turn's token change, or null when either end is unknown, still loading (`incomplete`), or a total went
+ * down (a new session). `reasoning` is null when the end doesn't report it (Claude reports none separately).
+ */
 export function turnTokens(start: Usage | null | undefined, end: Usage | null | undefined): TurnTokens | null {
-  if (!start || !end) return null;
-  const d = {
+  if (!start || !end || start.incomplete || end.incomplete) return null;
+  const counts = {
     input: end.input - start.input,
     cachedInput: end.cacheRead - start.cacheRead,
     cacheWrite: end.cacheWrite - start.cacheWrite,
     output: end.output - start.output,
-    reasoning: (end.reasoning ?? 0) - (start.reasoning ?? 0),
   };
-  return Object.values(d).every((n) => finite(n) && n >= 0) ? d : null;
+  const reasoning = end.reasoning === undefined ? null : end.reasoning - (start.reasoning ?? 0);
+  const all = reasoning === null ? Object.values(counts) : [...Object.values(counts), reasoning];
+  return all.every((n) => finite(n) && n >= 0) ? { ...counts, reasoning } : null;
 }
 
 export class TurnLedger {
   /** Where a worker is and what it serves; set by the office (services.ts). Unset: tasks are unknown. */
   placeOf: PlaceOf | null = null;
   private open = new Map<string, OpenTurn>();
+  /** Ended turns waiting SETTLE_MS for their last scan, by worker: each one's `finish`. */
+  private settling = new Map<string, { t: OpenTurn; finish: () => void }>();
+  /** Each worker with an open turn, as the manager last handed it over (for `forget`). */
+  private workers = new Map<string, TurnWorker>();
   private written = new Set<string>();
   private readonly openFile: string;
 
@@ -230,12 +255,19 @@ export class TurnLedger {
   ) {
     this.openFile = path.join(dir, 'usage-turns-open.json');
     for (const r of loadLines(dir, 'usage-turns', this.now())) if ((r as TurnRecord)?.v === 1 && typeof (r as TurnRecord).turnId === 'string') this.written.add((r as TurnRecord).turnId);
+    let ended = false;
     try {
       const saved = existsSync(this.openFile) ? (JSON.parse(readFileSync(this.openFile, 'utf8')) as OpenTurn[]) : [];
       for (const t of Array.isArray(saved) ? saved : []) {
-        if (t && typeof t.turnId === 'string' && typeof t.workerId === 'string' && finite(t.startedAt) && !this.written.has(t.turnId)) this.open.set(t.workerId, t);
+        if (!t || typeof t.turnId !== 'string' || typeof t.workerId !== 'string' || !finite(t.startedAt) || this.written.has(t.turnId)) continue;
+        // Ended just before the office stopped, its last scan unread: recorded now, its usage unknown (never 0).
+        if (finite(t.endedAt) && t.outcome) {
+          this.record(t, undefined, null, t.endedAt, t.outcome);
+          ended = true;
+        } else this.open.set(t.workerId, t);
       }
     } catch { /* an unreadable file: those turns are lost, said nowhere as 0 */ }
+    if (ended) this.saveOpen();
   }
 
   /** The manager, about to change a worker's status (its record still has the old one). */
@@ -244,6 +276,8 @@ export class TurnLedger {
     const prev = w.info.status;
     const id = w.info.id;
     if (next === 'working' && !BUSY.includes(prev)) {
+      // The last turn, still waiting for its scan, ends with the totals as they are now: the new turn's start.
+      this.settling.get(id)?.finish();
       // A turn left open (the office stopped, or its process died before it came to rest) ends here.
       const stale = this.open.get(id);
       if (stale) this.close(w, stale, 'crashed', false); // its end is now, before the new turn adds anything
@@ -254,9 +288,23 @@ export class TurnLedger {
     }
   }
 
+  /** The worker left the office (sent home, fired): a turn it was on ends now, as stopped. */
+  forget(workerId: string): void {
+    this.settling.get(workerId)?.finish();
+    const t = this.open.get(workerId);
+    if (t) this.close(this.workers.get(workerId), t, 'stopped', false);
+    this.workers.delete(workerId);
+  }
+
+  /** The office is stopping: every ended turn is written now with the totals it has; open ones stay on disk. */
+  flush(): void {
+    for (const s of [...this.settling.values()]) s.finish();
+    this.saveOpen();
+  }
+
   /** Turns started and not yet recorded (for tests and the office's own checks). */
   openTurns(): string[] {
-    return [...this.open.values()].map((t) => t.turnId);
+    return [...this.open.values(), ...[...this.settling.values()].map((s) => s.t)].map((t) => t.turnId);
   }
 
   private begin(w: TurnWorker): void {
@@ -268,47 +316,60 @@ export class TurnLedger {
       turnId: `${w.info.id}-${at}-${randomBytes(3).toString('hex')}`,
       workerId: w.info.id, provider, account,
       district: place?.district ?? null, taskId: place?.taskId ?? null, taskKnown: !!this.placeOf && !!place,
-      startedAt: at, usage: w.info.usage ? { ...w.info.usage } : null,
+      startedAt: at, usage: w.info.usage ? { ...w.info.usage } : w.newSession ? { ...FRESH_START } : null,
       plan: provider ? this.readings.latest(provider, account) : null,
     };
     this.open.set(w.info.id, t);
+    this.workers.set(w.info.id, w);
     this.saveOpen();
   }
 
   /** Ends a turn now; its usage is read once the last scan is in (`settle`: SETTLE_MS later), then it is written. */
-  private close(w: TurnWorker, t: OpenTurn, outcome: Outcome, settle = true): void {
+  private close(w: TurnWorker | undefined, t: OpenTurn, outcome: Outcome, settle = true): void {
     this.open.delete(t.workerId);
     const endedAt = this.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const finish = () => {
-      const end = w.info.usage;
-      const tokens = turnTokens(t.usage, end);
-      // Cost is an estimate the office keeps for Claude only; Codex reports none (unknown, never $0).
-      const priced = tokens !== null && t.provider === 'claude' && end?.costKnown !== false && t.usage?.costKnown !== false;
-      const cost = priced && end && t.usage ? end.cost - t.usage.cost : null;
-      this.write({
-        v: 1, turnId: t.turnId, workerId: t.workerId, provider: t.provider, account: t.account, district: t.district,
-        taskId: t.taskId, taskKnown: t.taskKnown, startedAt: t.startedAt, endedAt,
-        tokens, model: end?.model ?? null,
-        costUsdEstimate: cost !== null && finite(cost) && cost >= 0 ? cost : null,
-        costKnown: cost !== null && finite(cost) && cost >= 0,
-        planAt: { start: t.plan, end: t.provider ? this.readings.latest(t.provider, t.account) : null },
-        outcome,
-      });
+      if (this.settling.get(t.workerId)?.t === t) this.settling.delete(t.workerId);
+      if (timer) clearTimeout(timer);
+      timer = undefined;
+      this.record(t, w?.info.usage, t.provider ? this.readings.latest(t.provider, t.account) : null, endedAt, outcome);
       this.saveOpen();
     };
     if (!settle || this.settleMs <= 0) return finish();
-    const timer = setTimeout(finish, this.settleMs);
+    this.settling.set(t.workerId, { t: Object.assign(t, { endedAt, outcome }), finish });
+    this.saveOpen();
+    timer = setTimeout(finish, this.settleMs);
     timer.unref?.();
   }
 
-  private write(r: TurnRecord): void {
-    if (this.written.has(r.turnId)) return;
-    if (append(this.dir, 'usage-turns', r.endedAt, r)) this.written.add(r.turnId);
+  /** Writes one finished turn (`end`: the totals at its end, `planEnd`: the reading then; undefined or null: unknown). */
+  private record(t: OpenTurn, end: Usage | undefined, planEnd: PlanPoint | null, endedAt: number, outcome: Outcome): boolean {
+    const tokens = turnTokens(t.usage, end);
+    // Cost is an estimate the office keeps for Claude only; Codex reports none (unknown, never $0).
+    const priced = tokens !== null && t.provider === 'claude' && end?.costKnown !== false && t.usage?.costKnown !== false;
+    const cost = priced && end && t.usage ? end.cost - t.usage.cost : null;
+    return this.write({
+      v: 1, turnId: t.turnId, workerId: t.workerId, provider: t.provider, account: t.account, district: t.district,
+      taskId: t.taskId, taskKnown: t.taskKnown, startedAt: t.startedAt, endedAt,
+      tokens, model: end?.model ?? null,
+      costUsdEstimate: cost !== null && finite(cost) && cost >= 0 ? cost : null,
+      costKnown: cost !== null && finite(cost) && cost >= 0,
+      planAt: { start: t.plan, end: planEnd },
+      outcome,
+    });
+  }
+
+  private write(r: TurnRecord): boolean {
+    if (this.written.has(r.turnId)) return false;
+    if (!append(this.dir, 'usage-turns', r.endedAt, r)) return false;
+    this.written.add(r.turnId);
+    return true;
   }
 
   private saveOpen(): void {
     try {
-      writeFileSync(this.openFile, JSON.stringify([...this.open.values()]), { mode: 0o600 });
+      writeFileSync(this.openFile, JSON.stringify([...this.open.values(), ...[...this.settling.values()].map((s) => s.t)]), { mode: 0o600 });
     } catch { /* kept in memory; written next time */ }
   }
 }

@@ -88,6 +88,8 @@ export interface Worker {
   taskEpoch: number;
   /** Where the session's tokens and cost are read from (see usage.ts). */
   tracker: UsageTracker;
+  /** Hired in this office run: its session started from nothing, so its first turn counts from 0 (usage-turns.ts). */
+  newSession?: boolean;
   scanTimer?: NodeJS.Timeout;
   /** Its terminal in the host as of the last save, and how it was doing, to pick back up after a restart. */
   saved?: { ptyId: string; status: WorkerStatus; acked: boolean; waitingSince?: number };

@@ -302,7 +302,7 @@ export class WorkerManager {
       activity: prompt ? truncate(prompt, 80) : undefined,
       meeting: meeting?.id,
     };
-    const w = newWorker(info, newTracker());
+    const w = newWorker(info, newTracker(), undefined, true); // a new session: its first turn counts from 0 (usage-turns.ts)
     w.owner = owner;
     this.workers.set(id, w);
     if (info.prompt) this.tasks.notePrompt(w, info.prompt);
@@ -386,6 +386,7 @@ export class WorkerManager {
     if (!w) return {};
     this.workers.delete(id);
     this.tasks.forget(id);
+    this.ledger.turns.forget(id); // a turn it was on ends now, as stopped (usage-turns.ts)
     clearTimeout(w.scanTimer);
     const proc = w.pty;
     w.pty = undefined; // so the exit handler knows this worker is gone and stays quiet
