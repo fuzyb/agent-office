@@ -23,8 +23,11 @@ import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
 import type { WorkerId } from '../api/model.js';
 import type { Command, CommandResult } from '../api/protocol.js';
 import { districtViews } from './derive.js';
+import { createMediaViewer } from './media.js';
+import type { DeepReadonly } from '../api/own.js';
+import type { MediaRef, ReadonlyTrackSnapshot } from '../api/track.js';
+import { mediaFor } from './media-view.js';
 import { titleCase } from './format.js';
-import type { ReadonlyTrackSnapshot } from '../api/track.js';
 import { h, setText } from './dom.js';
 import { createSyncGuard } from './sync-view.js';
 import { createLeftColumn } from './sidepanels.js';
@@ -54,6 +57,12 @@ export interface PanelsOptions {
    * Without it, the panels have no command channel and those buttons say so.
    */
   onCommand?(command: Command): Promise<CommandResult>;
+  /**
+   * Every media reference the feed has: the track stream's `media` (icathos/api/track.ts), until the
+   * panels take the whole track stream (fuzyb/agent-office#43's `updateTrack`), when this option goes.
+   * Without it, the unit card says screenshots and recordings are "not in the feed yet".
+   */
+  media?(): readonly DeepReadonly<MediaRef>[];
 }
 
 export interface Panels {
@@ -107,10 +116,11 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
   const send = opts.onCommand ? (c: Command) => opts.onCommand!(c) : undefined;
   const left = createLeftColumn();
   const chat = createChatBar();
-  const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit') });
+  const viewer = createMediaViewer();
+  const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit'), onMedia: (items, i, opener) => viewer.open(items, i, opener) });
 
   const origin = h('div', { class: 'icp-origin', role: 'note', hidden: true });
-  const root = h('div', { class: 'icp-overlay', 'data-icathos-panels': '' }, topbar.el, origin, left.el, card.el, chat.el);
+  const root = h('div', { class: 'icp-overlay', 'data-icathos-panels': '' }, topbar.el, origin, left.el, card.el, chat.el, viewer.el);
   root.classList.toggle('icp-reduced', Boolean(opts.reducedMotion));
   host.append(root);
 
@@ -170,7 +180,9 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
     // The rundown and the Approvals count are "not in the feed yet" (feed-labels.ts).
     left.update(state !== null, state ? districtRows(state) : []);
     const unit = state ? unitView(state, selected, t, tz) : null;
-    card.update(unit);
+    // The unit's screenshots and recordings: on its current task or made by it.
+    const w = unit && state ? state.workers.find((x) => x.id === unit.id) : undefined;
+    card.update(unit, unit && opts.media ? mediaFor(opts.media(), unit.id, w?.taskId ?? null, tz) : null);
     const chief = state ? chiefOf(state) : null;
     // The track stream: never "live" during its own gap either (the same guard, on its own positions).
     const trackShown = trackGuard.shown(track, trackStatus);
@@ -225,6 +237,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       board.setReducedMotion(reduced);
     },
     destroy() {
+      viewer.close();
       if (timer) clearInterval(timer);
       board.destroy();
       root.remove();

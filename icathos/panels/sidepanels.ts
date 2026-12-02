@@ -3,10 +3,23 @@
 //
 // The rundown isn't in the feed yet (the Chiefs' agreed label), so the panel shows its four tiles
 // empty and says so, instead of figures the feed doesn't report. District bars are task completion,
-// labelled "tasks done / total".
+// labelled "tasks done / total"; below each, when any of its tasks report progress, the progress
+// items done out of planned across them (live: their definition-of-done checklists).
 import { h, setText } from './dom.js';
 import { NOT_IN_FEED, districtNameNote } from './feed-labels.js';
-import type { DistrictRow } from './side-view.js';
+import { ITEMS_BAR_LABEL, type DistrictRow } from './side-view.js';
+
+function itemsBar(name: string, items: NonNullable<DistrictRow['items']>): HTMLElement {
+  const fill = h('div', { class: 'icp-bar-fill' });
+  fill.style.width = `${items.pct}%`;
+  return h(
+    'div',
+    { class: 'icp-items' },
+    h('div', { class: 'icp-row icp-row-sub' }, h('span', {}, ITEMS_BAR_LABEL), h('span', { class: 'icp-items-value' }, items.value)),
+    h('div', { class: 'icp-bar icp-bar-items', role: 'meter', 'aria-label': `${name}: ${ITEMS_BAR_LABEL}`, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': items.pct, 'aria-valuetext': `${items.value} (${items.note})` }, fill),
+    h('div', { class: 'icp-row-sub icp-items-note' }, items.note),
+  );
+}
 
 export interface LeftColumn {
   el: HTMLElement;
@@ -64,6 +77,8 @@ export function createLeftColumn(): LeftColumn {
                   fill,
                 ),
                 h('div', { class: 'icp-row-sub' }, d.label),
+                // Progress items across its tasks (live: their definition-of-done checklists), when any task reports progress.
+                d.items ? itemsBar(d.name, d.items) : null,
               );
             })
           : [h('div', { class: 'icp-faint' }, ready ? 'No districts in the snapshot.' : '…')]),

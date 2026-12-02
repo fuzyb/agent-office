@@ -13,5 +13,9 @@ export function isStage2State(s: WorkerState): boolean {
   return STAGE2_STATES.includes(s);
 }
 
-/** The unit card's reason for its disabled Pause button (PR 2). */
-export const PAUSE_UNAVAILABLE = 'Pause comes later';
+/**
+ * The unit card's reason for its disabled Pause and Resume buttons. Pause and Resume are approved for
+ * Stage 3 (Sky's decision B, fuzyb/ai-operations-hq#26 7331868919) and Backend is building the office
+ * side; until it lands they stay disabled, and a paused worker still reads "State unavailable".
+ */
+export const PAUSE_UNAVAILABLE = "Pause and Resume wait for the office's Pause, which Backend is building.";
