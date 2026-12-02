@@ -35,7 +35,17 @@ function world(over: Partial<{
   whoami: ExecResult; apiStatus: ExecResult[]; webStatus: ExecResult[]; fail: (exe: Exe, args: string[]) => ExecResult | undefined;
   holders: { pid: number; name: string }[] | null; lockHeld: boolean; appendFails: (line: string) => boolean;
   get: (url: string) => { status: number; body: string | null }; migrateEcho: boolean; baseEnv: Record<string, string>;
+  /** Reviewer D's drift probe: what `rev-parse HEAD` answers on its 1st, 2nd, … read (the last one repeats). */
+  heads: string[];
+  /** What `status --porcelain` answers on its 1st, 2nd, … read (the last one repeats). */
+  statuses: string[];
+  /** Live answers, for a test that changes the folder while a given program runs (through `fail`). */
+  headNow: () => string;
+  statusNow: () => string;
 }> = {}) {
+  let headReads = 0;
+  let statusReads = 0;
+  const nth = (list: string[] | undefined, i: number, dflt: string) => (list && list.length ? list[Math.min(i, list.length - 1)] : dflt);
   const calls: Call[] = [];
   const records: string[] = [];
   const writes: { path: string; text: string }[] = [];
@@ -56,11 +66,11 @@ function world(over: Partial<{
       if (exe === 'git') {
         const g = a.slice(GIT_SAFE.length);
         const s = g.join(' ');
-        if (s === 'status --porcelain') return { code: 0, out: over.dirty ?? '' };
+        if (s === 'status --porcelain') return { code: 0, out: over.statusNow ? over.statusNow() : nth(over.statuses, statusReads++, over.dirty ?? '') };
         if (s === 'switch main') return { code: 0, out: "Already on 'main'" };
         if (s === 'pull --ff-only') return { code: over.pull ?? 0, out: over.pull ? 'fatal: Not possible to fast-forward' : 'Updating' };
         if (s === 'rev-parse --short HEAD') return { code: 0, out: (over.head ?? HEAD).slice(0, 7) };
-        if (s === 'rev-parse HEAD') return { code: 0, out: `${over.head ?? HEAD}\n` };
+        if (s === 'rev-parse HEAD') return { code: 0, out: `${over.headNow ? over.headNow() : nth(over.heads, headReads++, over.head ?? HEAD)}\n` };
         if (g[0] === 'ls-tree') return { code: 0, out: (over.migrations ?? ['0040_a.sql', '0041_b.sql']).map((n) => `apps/api/src/db/migrations/${n}`).join('\n') };
         if (g[0] === 'diff') {
           const paths = g.slice(g.indexOf('--') + 1).join(' ');
@@ -129,8 +139,11 @@ const LOCAL: RunnerLocal = {
 };
 
 const req = (over: Partial<DeployRequest> = {}): DeployRequest => ({
-  siteId: 'galexii', scope: 'all', commit: SHORT, confirm: `galexii ${SHORT}`, by: { id: 'acc-owner', name: 'Sky' }, migrations: null, ...over,
+  siteId: 'galexii', scope: 'all', commit: SHORT, confirm: `galexii ${SHORT}`, by: { id: 'acc-owner', name: 'Sky' }, migrations: null, recheck: () => null, ...over,
 });
+
+/** fuzyb/agent-office#63's refusal words, as the route's `ownerGate` gives them. */
+const NOT_OWNER = { code: 'not-owner', message: "The owner's account was revoked, so this is refused until someone at the office machine runs `agent-office accounts owner <name>` or `agent-office accounts owner none`." };
 
 const ran = (w: ReturnType<typeof world>) => w.calls.map((c) => `${c.exe} ${(c.exe === 'git' ? c.args.slice(GIT_SAFE.length) : c.args).join(' ')}`);
 const kinds = (w: ReturnType<typeof world>) => w.records.map((l) => JSON.parse(l).kind as string);
@@ -348,7 +361,7 @@ test('Decision 19: a live check that stays down is waited for, then offers Roll 
   assert.equal(r.code, 'check-failed');
   assert.equal(r.ok, false);
   assert.equal(r.rollbackOffered, true);
-  assert.match(r.message, /Database.*Nothing was rolled back/);
+  assert.match(r.message, /Database.*Roll back is offered for what went live; nothing was rolled back/);
   assert.ok(!ran(w).some((c) => c.includes('rollback')));
   assert.ok(!ran(w).some((c) => c === 'wrangler deploy'), 'the web app is not deployed after the API failed its check');
   assert.equal(w.sleeps.reduce((a, b) => a + b, 0) >= 120_000, true, 'it waited the check\'s full 120 s');
@@ -404,6 +417,142 @@ test('the record must be writable before anything runs', async () => {
   const r = await deploy(GALEXII, LOCAL, req(), w.deps);
   assert.equal(r.code, 'refused');
   assert.equal(w.calls.length, 0);
+});
+
+// ── Re-checked at the effect (Reviewer D, fuzyb/agent-office#75 comment 7341848283) ──────────────────────────
+
+const OTHER = 'aaaaaaa5b4a39281706f5e4d3c2b1a098765432a';
+const WEB_DEPLOY = (e: Exe, a: string[]) => e === 'wrangler' && a[0] === 'deploy' && a.length === 1;
+const API_DEPLOY = (e: Exe, a: string[]) => e === 'wrangler' && a[0] === 'deploy' && a.includes('production');
+
+test("D's drift probe: HEAD is the confirmed commit once, then another: refused before anything changes", async () => {
+  const w = world({ heads: [HEAD, OTHER], migrations: ['0041_b.sql', '0042_c.sql'] });
+  const pw = new DeployPassword(DUMMY_PASSWORD);
+  const r = await deploy(GALEXII, LOCAL, req({ migrations: { confirmed: true, password: pw } }), w.deps);
+  assert.equal(r.code, 'refused');
+  assert.match(r.message, /moved off 9f8e7d6 during the run \(it's at aaaaaaa\): stopped before recording the rollback points/);
+  assert.deepEqual(deploys(w), [], 'no migration, build or deploy');
+  assert.ok(!ran(w).some((c) => c.includes('deployments')), 'not even a rollback point is read');
+  assert.deepEqual(r.deployed, []);
+  assert.equal(r.migrated, null);
+  assert.equal(pw.held, false);
+  assert.ok(ran(w).filter((c) => c === 'git rev-parse HEAD').length >= 2, 'HEAD was read again');
+});
+
+test('the folder moves during the web build: stopped before the web deploy; the API that went live is said and offered for Roll back', async () => {
+  let h = HEAD;
+  const w = world({ headNow: () => h, fail: (_e, a) => { if (a[1] === 'build:production') h = OTHER; return undefined; } });
+  const r = await deploy(GALEXII, LOCAL, req(), w.deps);
+  assert.equal(r.code, 'refused');
+  assert.match(r.message, /stopped before deploying web/);
+  assert.ok(!w.calls.some((c) => WEB_DEPLOY(c.exe, c.args)), 'the web app built from another commit is never deployed');
+  assert.deepEqual(r.deployed.map((d) => d.part), ['api']);
+  assert.equal(r.rollbackOffered, true);
+  assert.match(r.message, /Already changed in this run: api went live at 9f8e7d6\. Roll back is offered/);
+});
+
+test('the folder changes while the API is deploying: the run stops, says what went live may not be exactly the commit, and offers Roll back', async () => {
+  let h = HEAD;
+  const w = world({ headNow: () => h, fail: (e, a) => { if (API_DEPLOY(e, a)) h = OTHER; return undefined; } });
+  const r = await deploy(GALEXII, LOCAL, req(), w.deps);
+  assert.equal(r.code, 'failed');
+  assert.match(r.message, /changed while API was deploying, so what went live may not be exactly 9f8e7d6/);
+  assert.deepEqual(r.deployed.map((d) => d.part), ['api']);
+  assert.equal(r.rollbackOffered, true);
+  assert.ok(!ran(w).includes('npm run build:production -w @ao-hq/web-host'), 'nothing more is built');
+});
+
+test('uncommitted changes appear during the install: refused before the rollback points and any change', async () => {
+  let dirty = '';
+  const w = world({ lockChanged: true, statusNow: () => dirty, fail: (e, a) => { if (e === 'npm' && a[0] === 'ci') dirty = ' M apps/api/src/x.ts'; return undefined; } });
+  const r = await deploy(GALEXII, LOCAL, req(), w.deps);
+  assert.equal(r.code, 'refused');
+  assert.match(r.message, /uncommitted changes appeared/);
+  assert.deepEqual(deploys(w), []);
+  assert.ok(!ran(w).some((c) => c.includes('deployments')));
+});
+
+test('the owner is revoked during the install: refused before the migrations and any deploy; the password is dropped unused', async () => {
+  let revoked = false;
+  const pw = new DeployPassword(DUMMY_PASSWORD);
+  const w = world({ lockChanged: true, migrations: ['0041_b.sql', '0042_c.sql'], fail: (e, a) => { if (e === 'npm' && a[0] === 'ci') revoked = true; return undefined; } });
+  const r = await deploy(GALEXII, LOCAL, req({ migrations: { confirmed: true, password: pw }, recheck: () => (revoked ? NOT_OWNER : null) }), w.deps);
+  assert.equal(r.code, 'refused');
+  assert.ok(r.message.startsWith(NOT_OWNER.message), 'the route\'s own words');
+  assert.match(r.message, /Stopped before recording the rollback points/);
+  assert.ok(!ran(w).some((c) => c.includes('db:migrate')), 'no migration');
+  assert.deepEqual(deploys(w), []);
+  assert.equal(pw.held, false);
+  assert.ok(w.calls.every((c) => c.env.DATABASE_URL === undefined));
+});
+
+test('the owner changes after the API went live: stopped before the web build; the API is offered for Roll back', async () => {
+  let changed = false;
+  const w = world({ fail: (e, a) => { if (API_DEPLOY(e, a)) changed = true; return undefined; } });
+  const r = await deploy(GALEXII, LOCAL, req({ recheck: () => (changed ? { code: 'not-owner', message: 'Only the owner can do this.' } : null) }), w.deps);
+  assert.equal(r.code, 'refused');
+  assert.match(r.message, /^Only the owner can do this\. Stopped before building web\./);
+  assert.ok(!ran(w).includes('npm run build:production -w @ao-hq/web-host'));
+  assert.ok(!w.calls.some((c) => WEB_DEPLOY(c.exe, c.args)));
+  assert.deepEqual(r.deployed.map((d) => d.part), ['api']);
+  assert.equal(r.rollbackOffered, true);
+});
+
+test('the owner refused at the click: nothing runs at all', async () => {
+  const w = world();
+  const r = await deploy(GALEXII, LOCAL, req({ recheck: () => NOT_OWNER }), w.deps);
+  assert.equal(r.code, 'refused');
+  assert.equal(w.calls.length, 0);
+  const none = world();
+  assert.equal((await deploy(GALEXII, LOCAL, { ...req(), recheck: undefined as never }, none.deps)).code, 'refused', 'no re-check, no deploy');
+  assert.equal(none.calls.length, 0);
+});
+
+test('the re-checks run right before each changing step, and the owner rule is asked last, after the git reads', async () => {
+  const order: string[] = [];
+  const w = world({ lockChanged: true, migrations: ['0041_b.sql', '0042_c.sql'] });
+  const base = w.deps.exec.bind(w.deps);
+  w.deps.exec = async (exe, args, o) => {
+    order.push(exe === 'git' ? `git ${args.slice(GIT_SAFE.length).join(' ')}` : `${exe} ${args[0]}`);
+    return base(exe, args, o);
+  };
+  const r = await deploy(GALEXII, LOCAL, req({ migrations: { confirmed: true, password: new DeployPassword(DUMMY_PASSWORD) }, recheck: () => { order.push('recheck'); return null; } }), w.deps);
+  assert.equal(r.code, 'deployed', r.message);
+  const guards = w.records.map((l) => JSON.parse(l)).filter((e) => e.kind === 'guard').map((e) => e.before);
+  assert.deepEqual(guards, ['installing the tools', 'recording the rollback points', 'the database migrations', 'deploying api', 'building web', 'deploying web']);
+  // Before each change: recheck, HEAD, status, (the guard line), recheck, and then the program itself.
+  for (const step of ['npm ci', 'npm run', 'wrangler deploy']) {
+    let i = order.indexOf(step);
+    while (i !== -1) {
+      assert.deepEqual(order.slice(i - 4, i), ['recheck', 'git rev-parse HEAD', 'git status --porcelain', 'recheck'], `before ${step} at ${i}`);
+      i = order.indexOf(step, i + 1);
+    }
+  }
+});
+
+test("D's record probe: the record fails right after the API went live: it's kept in the result and the state file, and the run stops before the next change", async () => {
+  let broken = false;
+  const w = world({ appendFails: (l) => { if (l.includes('"command"') && l.includes('"args":["deploy","--env","production","--keep-vars"]')) broken = true; return broken; } });
+  const r = await deploy(GALEXII, LOCAL, req(), w.deps);
+  assert.equal(r.code, 'refused');
+  assert.deepEqual(r.deployed, [{ part: 'api', commit: SHORT, versionId: V.apiAfter }]);
+  assert.equal(JSON.parse(w.state()).lastApiCommit, SHORT, 'the state file says what went live');
+  assert.equal(r.rollbackOffered, true);
+  assert.equal(r.recordComplete, false);
+  assert.match(r.message, /stopped before building web.*api went live at 9f8e7d6.*The run record couldn't be fully written/);
+  assert.ok(!w.calls.some((c) => WEB_DEPLOY(c.exe, c.args)));
+});
+
+test("D's record probe after the migration: the database change is said, kept in the state file, and nothing deploys after", async () => {
+  let broken = false;
+  const w = world({ migrations: ['0041_b.sql', '0042_c.sql'], appendFails: (l) => { if (l.includes('"step":"migrate"')) broken = true; return broken; } });
+  const r = await deploy(GALEXII, LOCAL, req({ migrations: { confirmed: true, password: new DeployPassword(DUMMY_PASSWORD) } }), w.deps);
+  assert.equal(r.code, 'refused');
+  assert.equal(r.migrated, '0042');
+  assert.equal(JSON.parse(w.state()).lastMigration, '0042');
+  assert.match(r.message, /the database was migrated to 0042, which no button rolls back/);
+  assert.ok(!w.calls.some((c) => API_DEPLOY(c.exe, c.args)));
+  assert.equal(r.rollbackOffered, false, 'nothing went live to roll back');
 });
 
 test('liveVersion reads the one version at 100%, and nothing else', () => {

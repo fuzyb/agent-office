@@ -4,8 +4,11 @@
 // What it will and won't do:
 // - **Only on the owner's own click.** `deploy()` is the only entry, and it needs the owner's typed confirmation
 //   ("<site> <short commit>", the same rule as the owner route, src/server/http/routes/icathos-owner.ts). The owner
-//   check, desktop-only and the desktop proof are the route's (S4-M4). There's no timer, schedule, retry or
-//   automatic deploy anywhere in here.
+//   check, desktop-only and the desktop proof are the route's (S4-M4), and the route hands them in as `recheck()`.
+//   There's no timer, schedule, retry or automatic deploy anywhere in here.
+// - **Re-checked at the effect** (`guard`). Right before each changing step: `recheck()`, the exact confirmed commit
+//   with a clean folder, a record line that must be written, then `recheck()` again with nothing awaited before the
+//   step. After each deploy, the commit again. A run can last many minutes; a click doesn't stay valid by itself.
 // - **A rollback point first.** Before anything changes (migrations, a build or a deploy), it records the live
 //   Worker version of every part it will deploy. Without one, it refuses (D-2).
 // - **Then the recipe's steps, then the live checks, then the record.** The steps are the recipe's own fixed
@@ -124,6 +127,13 @@ export interface DeployRequest {
   by: { id: string; name: string };
   /** For a deploy with migrations waiting: the second confirmation, and the password (Decision 17 (a)). */
   migrations: { confirmed: boolean; password: DeployPassword } | null;
+  /**
+   * The owner route's own rule, asked afresh right before each changing step (fuzyb/agent-office#63's `ownerGate`
+   * and `fromDesktop`, as in fuzyb/agent-office#73): `null` while the caller is still the named owner, on the
+   * desktop with this office run's proof; otherwise why not. A run can last many minutes (an install, a build), and
+   * the owner can be changed, cleared or revoked at the terminal meanwhile.
+   */
+  recheck(): { code: string; message: string } | null;
 }
 
 // ── Effects ──────────────────────────────────────────────────────────────────
@@ -182,8 +192,12 @@ export interface DeployResult {
   /** The recorded rollback points, one per part this run was going to deploy. */
   rollbackPoints: { part: string; versionId: string }[];
   checks: CheckResult[];
-  /** True when something deployed and a check failed or a later step failed: the card offers Roll back (S4-D3). */
+  /** True when something deployed and the run didn't end `deployed` (a check, a later step or a re-check failed): the card offers Roll back (S4-D3). */
   rollbackOffered: boolean;
+  /** The last migration this run applied, or `null`. Migrations are never rolled back, so the card always says this. */
+  migrated: string | null;
+  /** False when a line of the run record couldn't be written after a program had run (the run then stops before the next change). */
+  recordComplete: boolean;
 }
 
 // ── Rules ────────────────────────────────────────────────────────────────────
@@ -252,13 +266,21 @@ class Stop extends Error {
  */
 export async function deploy(recipe: SiteRecipe, local: RunnerLocal, req: DeployRequest, deps: RunnerDeps, onEvent: (e: RunEvent) => void = () => {}): Promise<DeployResult> {
   const runId = `${recipe.id}-${deps.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  const result: DeployResult = { ok: false, code: 'refused', message: '', runId, deployed: [], rollbackPoints: [], checks: [], rollbackOffered: false };
+  const result: DeployResult = { ok: false, code: 'refused', message: '', runId, deployed: [], rollbackPoints: [], checks: [], rollbackOffered: false, migrated: null, recordComplete: true };
   const password = req.migrations?.password ?? null;
   const done = (code: DeployCode, message: string): DeployResult => {
     result.code = code;
     result.ok = code === 'deployed' || code === 'nothing-to-deploy';
-    result.message = message;
-    result.rollbackOffered = result.deployed.length > 0 && (code === 'failed' || code === 'check-failed');
+    result.rollbackOffered = result.deployed.length > 0 && code !== 'deployed';
+    // Whatever stopped the run, say plainly what this run already changed in production.
+    const changed: string[] = [];
+    if (result.migrated) changed.push(`the database was migrated to ${result.migrated}, which no button rolls back`);
+    for (const d of result.deployed) changed.push(`${d.part} went live at ${d.commit}`);
+    const notes = [
+      code !== 'deployed' && changed.length ? `Already changed in this run: ${changed.join('; ')}.${result.rollbackOffered ? ' Roll back is offered for what went live; nothing was rolled back.' : ''}` : '',
+      result.recordComplete ? '' : "The run record couldn't be fully written.",
+    ].filter(Boolean);
+    result.message = [message, ...notes].join(' ');
     return result;
   };
 
@@ -271,6 +293,9 @@ export async function deploy(recipe: SiteRecipe, local: RunnerLocal, req: Deploy
     if (typeof req.commit !== 'string' || !COMMIT.test(req.commit)) return done('refused', "The commit going live isn't a commit. Nothing was deployed.");
     if (typeof req.confirm !== 'string' || !confirmOk(recipe.id, req.commit, req.confirm)) return done('refused', `Type "${recipe.id} ${req.commit.slice(0, 7)}" (the site and the commit going live) to confirm. Nothing was deployed.`);
     if (!req.by || typeof req.by.id !== 'string' || !req.by.id || typeof req.by.name !== 'string' || !req.by.name) return done('refused', 'A deploy needs the owner who clicked. Nothing was deployed.');
+    if (typeof req.recheck !== 'function') return done('refused', "A deploy needs the owner route's re-check. Nothing was deployed.");
+    const first = req.recheck();
+    if (first) return done('refused', `${first.message} Nothing was deployed.`);
 
     const release = await deps.lock(join(local.recordDir, `${recipe.id}.lock`)).catch(() => null);
     if (!release) return done('busy', `A deploy of ${recipe.name} is already running (or one stopped without cleaning up: if none is running, remove ${recipe.id}.lock in the Icathos sites folder). Nothing was deployed.`);
@@ -308,6 +333,18 @@ async function run(
     const line = JSON.stringify({ at, runId: result.runId, site: recipe.id, by: req.by.name, byId: req.by.id, kind, ...fields });
     await deps.append(recordFile, leaks(line) ? JSON.stringify({ at, runId: result.runId, site: recipe.id, kind, note: 'This line was withheld: it held a secret value.' }) : line);
   };
+  /**
+   * A line about something that already happened (a program ran, a part went live). If it can't be written, the run
+   * goes on recording what changed in its result and state file, and stops before the next change (`guard` writes a
+   * line that must succeed). It never throws, so a broken record can't hide a change that already happened.
+   */
+  const recordAfter = async (kind: string, fields: Record<string, unknown> = {}) => {
+    try {
+      await record(kind, fields);
+    } catch {
+      result.recordComplete = false;
+    }
+  };
   const step = (s: { id: string; title: string }, state: 'running' | 'done' | 'skipped' | 'failed', detail: string | null = null) => onEvent({ t: 'step', id: s.id, title: s.title, state, detail });
 
   /** Run one recipe command. Its output is scrubbed, streamed, and the last lines kept for the record. */
@@ -322,11 +359,42 @@ async function run(
     }
     const lines = r.out.split(/\r?\n/).filter((l) => l.trim() && (!opts.filter || opts.filter.test(l.trim()))).map(scrub);
     if (!opts.quiet) for (const text of lines) onEvent({ t: 'line', step: s.id, text });
-    await record('command', { step: s.id, exe: c.exe, args: c.args.map((a) => redact(a, 80)), exit: r.code, ms: Math.max(0, deps.now() - started), lines: opts.quiet ? [] : lines.slice(-LINES_KEPT) });
+    await recordAfter('command', { step: s.id, exe: c.exe, args: c.args.map((a) => redact(a, 80)), exit: r.code, ms: Math.max(0, deps.now() - started), lines: opts.quiet ? [] : lines.slice(-LINES_KEPT) });
     return r;
   };
   const git = async (id: string, args: string[]) => exec({ id, kind: 'git' }, { exe: 'git', args, cwd: '.' }, { quiet: true });
   const stepOf = (kind: RecipeStep['kind'], part: string | null = null) => recipe.steps.filter((s) => s.kind === kind && (part === null || s.part === part));
+
+  /** The confirmed commit, once read (step 2). Every later change runs from exactly this commit or not at all. */
+  let head = '';
+  /** The site's folder is still exactly `head`, with nothing uncommitted (D-1). Throws a Stop with `why` otherwise. */
+  const sameCommit = async (when: string, code: DeployCode) => {
+    const h = await git('re-check', ['rev-parse', 'HEAD']);
+    const now = h.out.trim().toLowerCase();
+    if (h.code !== 0 || now !== head) {
+      throw new Stop(code, `The site's folder moved off ${head.slice(0, 7)} during the run (it's at ${/^[0-9a-f]{40}$/.test(now) ? now.slice(0, 7) : 'an unreadable commit'}): ${when}.`);
+    }
+    const st = await git('re-check', ['status', '--porcelain']);
+    if (st.code !== 0 || st.out.trim() !== '') throw new Stop(code, `The site's folder changed during the run (uncommitted changes appeared): ${when}.`);
+  };
+  /**
+   * Right before each changing step: the owner route's rule, the exact commit and a clean folder, a record line that
+   * must be written, and the owner rule once more, with nothing awaited between that and the step itself.
+   */
+  const guard = async (before: string) => {
+    const ask = () => {
+      const no = req.recheck();
+      if (no) throw new Stop('refused', `${no.message} Stopped before ${before}.`);
+    };
+    ask();
+    await sameCommit(`stopped before ${before}; only ${head.slice(0, 7)}, the commit you confirmed, is deployed`, 'refused');
+    try {
+      await record('guard', { before, head: head.slice(0, 7) });
+    } catch {
+      throw new Stop('refused', `The run record can't be written, so it stopped before ${before}.`);
+    }
+    ask();
+  };
 
   try {
     await record('deploy-clicked', { scope: req.scope, commit: req.commit });
@@ -359,9 +427,10 @@ async function run(
       step(s, 'done');
     }
     const headR = await git('latest-main', ['rev-parse', 'HEAD']);
-    const head = headR.out.trim().toLowerCase();
-    if (headR.code !== 0 || !/^[0-9a-f]{40}$/.test(head)) throw new Stop('refused', "git couldn't say which commit main is at, so it didn't deploy.");
-    if (!head.startsWith(req.commit.toLowerCase())) throw new Stop('refused', `main moved since you looked: it's at ${head.slice(0, 7)}, not ${req.commit.slice(0, 7)}. Look again, then deploy.`);
+    const read = headR.out.trim().toLowerCase();
+    if (headR.code !== 0 || !/^[0-9a-f]{40}$/.test(read)) throw new Stop('refused', "git couldn't say which commit main is at, so it didn't deploy.");
+    if (!read.startsWith(req.commit.toLowerCase())) throw new Stop('refused', `main moved since you looked: it's at ${read.slice(0, 7)}, not ${req.commit.slice(0, 7)}. Look again, then deploy.`);
+    head = read;
     const short = head.slice(0, 7);
 
     // 3. What's deployed now (the state file), and what goes live.
@@ -399,7 +468,11 @@ async function run(
     const migrating = pending.length > 0 && migratePart !== null && parts.some((p) => p.id === migratePart);
     const from = parts.map((p) => state.commits[p.stateKey]).find((c): c is string => !!c);
     const log = await git('what-goes-live', ['log', '--no-merges', '--format=%h %s', '-n', from ? '20' : '1', from ? `${from}..${head}` : head]);
-    await record('plan', { head: short, parts: parts.map((p) => p.id), migrations: migrating ? pending.map((n) => redact(n.replace(/\.sql$/, ''), 80)) : [], commits: log.code === 0 ? log.out.split(/\r?\n/).filter(Boolean).slice(0, 20).map((l) => redact(l, 120)) : [] });
+    try {
+      await record('plan', { head: short, parts: parts.map((p) => p.id), migrations: migrating ? pending.map((n) => redact(n.replace(/\.sql$/, ''), 80)) : [], commits: log.code === 0 ? log.out.split(/\r?\n/).filter(Boolean).slice(0, 20).map((l) => redact(l, 120)) : [] });
+    } catch {
+      throw new Stop('refused', "The run record couldn't be written, so nothing was deployed.");
+    }
     if (!parts.length) {
       password?.drop();
       return done('nothing-to-deploy', `Nothing new to deploy: ${req.scope === 'web' ? 'the web app is' : 'every part is'} already at ${short}.`);
@@ -427,6 +500,7 @@ async function run(
         step(s, 'skipped', 'The package lock is unchanged.');
         continue;
       }
+      await guard('installing the tools');
       step(s, 'running');
       for (const c of s.commands) if ((await exec(s, c)).code !== 0) throw new Stop('failed', 'Installing the tools failed. Nothing was deployed.');
       step(s, 'done');
@@ -444,6 +518,7 @@ async function run(
     }
 
     // 7. The rollback point of every part this run deploys, recorded before anything changes (D-2).
+    await guard('recording the rollback points');
     for (const p of parts) {
       const s = stepOf('rollback-point', p.id)[0] ?? { id: `${p.id}-rollback-point`, title: `Record the ${p.label} rollback point` };
       step(s, 'running');
@@ -472,6 +547,7 @@ async function run(
           step(s, 'skipped', 'No migrations wait.');
           continue;
         }
+        await guard('the database migrations');
         step(s, 'running');
         // Decision 17 (a): the password goes into this one step's environment, and is dropped when it ends.
         const db = local.database!;
@@ -490,14 +566,14 @@ async function run(
         }
         if (!ok) throw new Stop('failed', 'The migrations failed. Nothing was deployed after them, and the database may be partly migrated: look at the lines above.');
         const applied = pending[pending.length - 1].slice(0, recipe.migrations!.digits);
-        await record('migrated', { last: applied });
-        await writeState(deps, local.stateFile, recipe.migrations!.stateKey, applied, deps.now()).catch(async () => {
-          await record('state-not-written', { key: recipe.migrations!.stateKey });
-        });
+        result.migrated = applied;
+        await writeState(deps, local.stateFile, recipe.migrations!.stateKey, applied, deps.now()).catch(() => recordAfter('state-not-written', { key: recipe.migrations!.stateKey }));
+        await recordAfter('migrated', { last: applied });
         step(s, 'done');
         continue;
       }
       if (s.kind === 'build' || s.kind === 'deploy') {
+        await guard(s.kind === 'build' ? `building ${s.part ?? 'the site'}` : `deploying ${s.part ?? 'the site'}`);
         step(s, 'running');
         for (const c of s.commands) {
           if ((await exec(s, c)).code !== 0) throw new Stop('failed', `${s.title} failed.${result.deployed.length ? '' : ' Nothing was deployed.'}`);
@@ -506,11 +582,12 @@ async function run(
           const p = recipe.parts.find((x) => x.id === s.part)!;
           const after = await exec({ id: s.id, kind: 'rollback-point' }, p.versionStatus, { quiet: true });
           const versionId = after.code === 0 ? liveVersion(after.out) : null;
+          // It went live: kept in the result and the state file before anything else can fail.
           result.deployed.push({ part: p.id, commit: short, versionId });
-          await record('deployed', { part: p.id, worker: p.worker, commit: short, versionId });
-          await writeState(deps, local.stateFile, p.stateKey, short, deps.now()).catch(async () => {
-            await record('state-not-written', { part: p.id });
-          });
+          await writeState(deps, local.stateFile, p.stateKey, short, deps.now()).catch(() => recordAfter('state-not-written', { part: p.id }));
+          await recordAfter('deployed', { part: p.id, worker: p.worker, commit: short, versionId });
+          // The folder must still be that commit after the upload too, or what went live may not be exactly it.
+          await sameCommit(`it changed while ${p.label} was deploying, so what went live may not be exactly ${short}`, 'failed');
         }
         step(s, 'done');
         continue;
@@ -523,20 +600,20 @@ async function run(
         result.checks.push(c);
         onEvent({ t: 'check', ...c });
       }
-      await record('checks', { part: s.part, checks: results.map((c) => ({ id: c.id, state: c.state, detail: c.detail })) });
+      await recordAfter('checks', { part: s.part, checks: results.map((c) => ({ id: c.id, state: c.state, detail: c.detail })) });
       const down = results.filter((c) => c.state !== 'up');
       if (down.length) {
         step(s, 'failed', down.map((c) => `${c.label}: ${c.detail ?? c.state}`).join('; '));
-        throw new Stop('check-failed', `Deployed, but a live check failed (${down.map((c) => c.label).join(', ')}). Roll back to the recorded version, or look first. Nothing was rolled back.`);
+        throw new Stop('check-failed', `Deployed, but a live check failed (${down.map((c) => c.label).join(', ')}). Roll back to the recorded version, or look first.`);
       }
       step(s, 'done');
     }
 
-    await record('finished', { code: 'deployed', deployed: result.deployed });
+    await recordAfter('finished', { code: 'deployed', deployed: result.deployed, migrated: result.migrated });
     return done('deployed', `Deployed ${result.deployed.map((d) => d.part).join(' and ')} at ${short}, and the live checks passed.`);
   } catch (e) {
     const stop = e instanceof Stop ? e : new Stop('failed', `The run stopped: ${redact(e instanceof Error ? e.message : 'unknown error', 160)}.`);
-    await record('finished', { code: stop.code, message: stop.message, deployed: result.deployed }).catch(() => undefined);
+    await recordAfter('finished', { code: stop.code, message: stop.message, deployed: result.deployed, migrated: result.migrated });
     return done(stop.code, stop.message);
   }
 }

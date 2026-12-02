@@ -20,6 +20,19 @@ Deploy** (or Deploy web only). Merging it needs Sky's OK.
   7. the recipe's steps in its order: migrations, the API deploy (with `--keep-vars`), its live checks, the web
      build, the web deploy, its live checks;
   8. the record.
+- **Re-checked at the effect, not just at the click.** A run can last many minutes (an install up to 15, a build up
+  to 10), so right before each changing step (the install, the rollback points, the migrations, each build, each
+  deploy) it asks again:
+  - the owner route's own rule (`request.recheck()`, wired to fuzyb/agent-office#63's `ownerGate` and `fromDesktop`);
+  - that the folder is still exactly the confirmed commit, with nothing uncommitted;
+  - that a record line can be written.
+
+  Then it asks the owner rule once more, with nothing awaited before the step starts. After each deploy it checks the
+  commit again, because the upload reads the folder too. Any failure stops the run before the next change, saying
+  what this run already changed and offering Roll back for what went live.
+- **A change that already happened is never hidden.** If the record can't be written after a program ran, what went
+  live (or the migration) is still kept in the result and the state file, the card says the record is incomplete,
+  and the run stops before the next change.
 - **A failed live check offers Roll back, and never rolls back by itself** (Decision 19). Roll back is S4-D3.
 - **The database password** (Decision 17 (a)) is a `DeployPassword`: typed per deploy, put into the migration
   step's environment for that one step, then dropped. It never prints, and it is never written to disk, a log, the
@@ -36,6 +49,11 @@ Deploy** (or Deploy web only). Merging it needs Sky's OK.
 
 **Not wired yet:** nothing calls `deploy()`. The owner route still answers `not-available` for `site.deploy`.
 Wiring it needs `src/` changes (the route, and a password field in `site.deploy`), which come with their own OK.
+When it's wired:
+- `recheck` is built from `ownerGate` and `fromDesktop`, exactly as the route itself asks them;
+- the route builds the `DeployPassword` straight from the request body and keeps no other copy;
+- the request body is never logged or kept. The route's one log line names who asked and the result code, never a
+  value.
 
 **Not checked yet:** the recipe's "the built JavaScript points at the production API" (step 12) and "the page
 references the new bundle" (step 15). They need the build's output folder and the production API address in the
