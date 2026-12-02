@@ -53,7 +53,7 @@ const SHOTS: Shot[] = [
   { name: 'tray-1366x768-not-built', width: 1366, height: 768, query: '', steps: hold },
   { name: 'tray-1366x768-main', width: 1366, height: 768, query: 'route=main', steps: hold },
   { name: 'tray-1366x768-guest', width: 1366, height: 768, query: 'account=guest', steps: hold },
-  { name: 'tray-1366x768-desktop-app', width: 1366, height: 768, query: 'shell=1' },
+  { name: 'tray-1366x768-desktop-app', width: 1366, height: 768, query: 'shell=1', steps: async (p) => { await hold(p); } },
   { name: 'tray-1366x768-desktop-proof', width: 1366, height: 768, query: 'shell=proof', steps: async (p) => { await merge(p, '101'); await confirm(p); } },
   {
     name: 'tray-1366x768-record', width: 1366, height: 768, query: '',
@@ -236,7 +236,7 @@ export async function run(out: string, port: number): Promise<{ failures: string
     const gu = results['tray-1366x768-guest'] as Read;
     check(gu.resultCode === 'not-owner' && /^Hold: Owner only Only the owner can do this/.test(gu.result ?? ''), `guest: ${gu.result}`);
     const app = results['tray-1366x768-desktop-app'] as Read;
-    check([app.approve, app.changes, app.hold].every((b) => b.disabled && /desktop proof \(S4-M6\)/.test(b.title)) && /desktop proof/.test(app.why ?? ''), `desktop app: off with why ${JSON.stringify(app.approve)} ${app.why}`);
+    check([app.approve, app.changes].every((b) => !b.disabled && !/desktop/i.test(b.title)) && !/desktop proof/.test(app.why ?? '') && app.resultCode === 'not-available' && /^Hold: Not built yet /.test(app.result ?? ''), `desktop app: available, and Hold answered in the office's words ${JSON.stringify(app.approve)} ${app.result}`);
     const pf = results['tray-1366x768-desktop-proof'] as Read;
     check(pf.resultCode === 'not-available' && pf.result === "Approve and merge: Not built yet Checked and confirmed, but the owner's merge isn't built yet (S4-M3). Nothing was merged.", `desktop proof: ${pf.result}`);
 
@@ -272,13 +272,13 @@ export async function run(out: string, port: number): Promise<{ failures: string
       check((await read(page)).resultCode === 'desktop-only', 'Enter submits once the number matches');
       await page.close();
     }
-    // The desktop app: forced clicks on the disabled buttons open nothing and send nothing.
+    // The desktop app: the buttons are live (the shell forwards the route), and Approve and merge opens its confirmation sheet.
     {
       const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
       await open(page, port, 'shell=1');
-      for (const a of ['approve', 'changes', 'hold']) await page.click(`[data-action="${a}"]`, { force: true });
+      await page.click('[data-action="approve"]');
       const r = await read(page);
-      check(r.sheet === null && r.result === null && (await page.evaluate('window.__icathosTray.record()')) === 0, 'desktop app: forced clicks open and send nothing');
+      check(r.sheet !== null && r.result === null, 'desktop app: Approve and merge opens the confirmation sheet');
       await page.close();
     }
 

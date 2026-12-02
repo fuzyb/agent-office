@@ -36,7 +36,7 @@ const params = new URLSearchParams(location.search);
 const app = document.getElementById('app');
 if (!app) throw new Error('icathos tray preview: #app is missing');
 
-const route = params.get('route') === 'main' ? 'main' : params.get('account') === 'guest' ? 'guest' : params.get('shell') === 'proof' ? 'desktop' : 'browser';
+const route = params.get('route') === 'main' ? 'main' : params.get('account') === 'guest' ? 'guest' : params.get('shell') === 'proof' || params.get('shell') === '1' ? 'desktop' : 'browser';
 
 const NOT_WIRED: Record<string, string> = {
   'approval.merge': "Checked and confirmed, but the owner's merge isn't built yet (S4-M3). Nothing was merged.",
@@ -59,8 +59,8 @@ const simulatedOffice: FetchLike = async (_url, init) => {
   return answer(200, { ok: false, code: 'not-available', message: NOT_WIRED[body.type] ?? 'Not built yet.' });
 };
 
-// The desktop app without the proof gets no channel at all (the real rule, client.ts): it looks like the shell.
-const channel: ApprovalChannel = params.get('shell') === '1' ? approvalChannel({ icathos: {} }, simulatedOffice) : approvalChannel({}, simulatedOffice);
+// One channel, in a browser and in the desktop app (its shell forwards the route with the desktop proof).
+const channel: ApprovalChannel = approvalChannel(simulatedOffice);
 
 const reduced = params.get('motion') === 'reduced' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 // A fixed clock, so the Record view's times are the same in every run.

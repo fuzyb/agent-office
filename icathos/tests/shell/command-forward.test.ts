@@ -51,12 +51,12 @@ test('8. the route on the literal URL: the exact path, POST, the app\'s JSON and
   assert.deepEqual(r(URL_, 'GET', 'application/json', '1', null), { kind: 'refused', status: 405, error: 'POST only' });
 });
 
-test('8b. the body: JSON, an object, and a type the app sends today; approval.*, site.*, app.update wait for S4-M6', () => {
-  assert.deepEqual([...COMMAND_TYPES], ['talk.send', 'worker.talk', 'worker.pause', 'worker.resume']);
-  for (const ok of [PAUSE, '{"type":"worker.resume","workerId":"w"}', '{"type":"talk.send","target":{"kind":"worker","workerId":"w"},"text":"hi"}', '{"type":"worker.talk","workerId":"w","text":"hi"}']) {
+test('8b. the body: JSON, an object, and a type the app sends today (the panels\' and the tray\'s); site.* and app.update are refused', () => {
+  assert.deepEqual([...COMMAND_TYPES], ['talk.send', 'worker.talk', 'worker.pause', 'worker.resume', 'approval.merge', 'approval.ask-changes', 'approval.hold', 'approval.release']);
+  for (const ok of [PAUSE, '{"type":"worker.resume","workerId":"w"}', '{"type":"talk.send","target":{"kind":"worker","workerId":"w"},"text":"hi"}', '{"type":"worker.talk","workerId":"w","text":"hi"}', '{"type":"approval.merge","repo":"o/r","pr":1,"headSha":"abc","method":"squash","confirm":"1"}', '{"type":"approval.hold","approvalId":"a"}', '{"type":"approval.ask-changes","approvalId":"a","text":"t"}', '{"type":"approval.release","approvalId":"a"}']) {
     assert.equal(commandBodyProblem(ok), null, ok);
   }
-  for (const bad of ['', 'x', 'null', '[]', '"worker.pause"', '1', '{}', '{"type":1}', '{"type":"approval.merge","pr":1}', '{"type":"approval.hold"}', '{"type":"site.deploy"}', '{"type":"app.update"}', '{"type":"worker.send-home","workerId":"w"}', '{"type":"worker.assign"}', '{"type":"WORKER.PAUSE"}', '{"type":"worker.pause "}', '[{"type":"worker.pause"}]']) {
+  for (const bad of ['', 'x', 'null', '[]', '"worker.pause"', '1', '{}', '{"type":1}', '{"type":"approval.approve"}', '{"type":"approval.mergex"}', '{"type":"site.deploy"}', '{"type":"site.rollback"}', '{"type":"app.update"}', '{"type":"worker.send-home","workerId":"w"}', '{"type":"worker.assign"}', '{"type":"WORKER.PAUSE"}', '{"type":"worker.pause "}', '[{"type":"worker.pause"}]']) {
     assert.notEqual(commandBodyProblem(bad), null, bad);
   }
 });
@@ -125,8 +125,8 @@ test('9. the actual protocol callback: ZERO office requests for every other vari
     [post(URL_, 'not json'), 400],
     [post(URL_, '[]'), 400],
     [post(URL_, 'null'), 400],
-    [post(URL_, '{"type":"approval.merge","pr":12,"confirm":"12","ownerOnlyConfirm":null}'), 400],
-    [post(URL_, '{"type":"approval.ask-changes","pr":12}'), 400],
+    [post(URL_, '{"type":"approval.approve","approvalId":"a"}'), 400],
+    [post(URL_, '{"type":"site.rollback","siteId":"s","confirm":"s"}'), 400],
     [post(URL_, '{"type":"site.deploy","siteId":"s","commit":"abcdef1","confirm":"s abcdef1"}'), 400],
     [post(URL_, '{"type":"app.update","sha":"abcdef1","confirm":"abcdef1"}'), 400],
     [post(URL_, '{"type":"worker.send-home","workerId":"w"}'), 400],
@@ -148,7 +148,7 @@ test('9. the actual protocol callback: ZERO office requests for every other vari
 
   // allowed: exactly one POST to exactly the office's route, with exactly the shell's headers and the body's text. The
   // app's own Cookie, Authorization and Origin are never passed on.
-  for (const body of [PAUSE, '{"type":"talk.send","target":{"kind":"district","districtId":"icathos"},"text":"Stand-up at 2."}']) {
+  for (const body of [PAUSE, '{"type":"talk.send","target":{"kind":"district","districtId":"icathos"},"text":"Stand-up at 2."}', '{"type":"approval.merge","repo":"fuzyb/agent-office","pr":101,"headSha":"abc1234","method":"squash","confirm":"101"}']) {
     const before = h.posted.length;
     const ok = await h.handler(post(URL_, body, { 'content-type': 'application/json; charset=utf-8', 'x-icathos': '1', cookie: 'placeholder=from-the-app', authorization: 'Bearer placeholder', origin: 'icathos://app', 'x-icathos-desktop-proof': 'from-the-app' }));
     assert.equal(ok.status, 200);
@@ -160,7 +160,7 @@ test('9. the actual protocol callback: ZERO office requests for every other vari
     });
   }
   assert.equal(h.fetched.length, 0, 'a command never goes through the read path');
-  assert.equal(h.proofReads(), 2, 'the proof is read fresh for each command (the office writes a new one at every start)');
+  assert.equal(h.proofReads(), 3, 'the proof is read fresh for each command (the office writes a new one at every start)');
 
   // the proof can't be read: the command still goes, without the header (the office then refuses desktop-only commands)
   const noProof = harness(OFFICE, null);
