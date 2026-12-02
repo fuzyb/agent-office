@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type http from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -60,6 +60,14 @@ test('GET /api/version answers {sha} and nothing else; other methods are refused
   assert.deepEqual(Object.keys(r.json), ['sha']);
   assert.equal(r.json.sha, officeCommit());
   assert.equal((await ask('POST')).status, 405);
+});
+
+test('the commit is read once as the office loads, never on a request (Reviewer D): the first caller cannot stall it', () => {
+  const src = readFileSync(path.join(root, 'src', 'server', 'http', 'routes', 'pages.ts'), 'utf8');
+  assert.match(src, /^const OFFICE_COMMIT = officeCommit\(\);$/m, 'computed at module load, when the routes are loaded at start-up');
+  const route = src.slice(src.indexOf('  version: {'), src.indexOf('\n', src.indexOf('  version: {')));
+  assert.match(route, /sha: OFFICE_COMMIT/);
+  assert.doesNotMatch(route, /officeCommit\(/, 'the handler never calls git');
 });
 
 test('registered as public, right after /api/health, before the sign-in check', async () => {

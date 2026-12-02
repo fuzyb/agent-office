@@ -497,6 +497,11 @@ Stage 4 passes when Sky signs off each row of the spec's quality-bar table by tr
 
 The `src/` paths are as of `a3cd7b8`. Each task re-checks them against fresh `main` before its first commit.
 
+**S4-U2: don't install the launcher stub until the shell's part has landed.** The shell's part is Scene's, in `icathos/shell/main.ts`:
+- **`ICATHOS_APP_READY`:** the shell writes this line on its stdout once the renderer sends `app.ready`. Without it, every gated start rolls back with `no-app-ready` after 90 s, and no update can ever pass.
+- **`ICATHOS_BACKEND_PID <pid>`:** the shell writes this once it has started its office backend. Without it, the stub can't stop a failed release's backend after a crash. It then only waits for the port and refuses to start the previous release on a busy one.
+- **`banner.json`:** the shell shows it once and then removes it.
+
 ---
 
 ## 7. Decisions for Sky
