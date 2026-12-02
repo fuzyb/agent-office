@@ -25,7 +25,7 @@ export type SceneSeam = Pick<SceneHandle, 'feed' | 'selection' | 'motion' | 'onF
  */
 export function connectPanels(container: EventTarget, scene: SceneSeam, panels: PanelsSeam): () => void {
   // one feed: whatever the map's ClientStore says, the panels hear too
-  panels.update(scene.feed.store.state, scene.feed.store.status);
+  panels.update(scene.feed.state, scene.feed.status);
   const stopFeed = scene.feed.subscribe((state, status) => panels.update(state, status));
 
   // the map's selection, through the same DOM event anyone else reads
