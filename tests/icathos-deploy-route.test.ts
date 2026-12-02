@@ -54,9 +54,9 @@ function office(owner: OwnerState = { kind: 'named', id: OWNER }, answer: Partia
 }
 
 let n = 0;
-async function call(ctx: IcathosCtx, body: unknown, o: { account?: string | null; desktop?: boolean; remote?: string; headers?: Record<string, string> } = {}) {
+async function call(ctx: IcathosCtx, body: unknown, o: { account?: string | null; desktop?: boolean; remote?: string; headers?: Record<string, string>; method?: string; raw?: string; now?: () => number } = {}) {
   const headers: Record<string, string> = { origin: ORIGIN, host: 'office.test:4800', 'content-type': 'application/json', 'x-icathos': '1', ...(o.desktop ? { [DESKTOP_PROOF_HEADER]: KEY } : {}), ...o.headers };
-  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST', headers, socket: { remoteAddress: o.remote ?? '127.0.0.1' } }) as unknown as http.IncomingMessage;
+  const req = Object.assign(Readable.from([Buffer.from(o.raw ?? JSON.stringify(body))]), { method: o.method ?? 'POST', headers, socket: { remoteAddress: o.remote ?? '127.0.0.1' } }) as unknown as http.IncomingMessage;
   const out = { status: 0, text: '' };
   const res = { writeHead: (s: number) => { out.status = s; return res; }, end: (b: string) => { out.text = b; } } as unknown as http.ServerResponse;
   const id = o.account === null ? undefined : o.account ?? `other-${++n}`;
@@ -65,7 +65,7 @@ async function call(ctx: IcathosCtx, body: unknown, o: { account?: string | null
   const log = console.log;
   console.log = (...a: unknown[]) => void logged.push(a.map(String).join(' '));
   try {
-    await handleIcathosCommand(ctx, { req, res, url: new URL(`http://x${ICATHOS_COMMAND_PATH}`), path: ICATHOS_COMMAND_PATH, session } as never, () => Date.now() + ++n * 61_000);
+    await handleIcathosCommand(ctx, { req, res, url: new URL(`http://x${ICATHOS_COMMAND_PATH}`), path: ICATHOS_COMMAND_PATH, session } as never, o.now ?? (() => Date.now() + ++n * 61_000));
   } finally {
     console.log = log;
   }
@@ -276,4 +276,170 @@ test('the real child, forked: with no site settings on this PC it refuses before
   assert.match(a.message, /Nothing was deployed/);
   assert.equal(JSON.stringify(a).includes(TYPED), false);
   assert.equal(password.held, false);
+});
+
+
+const RB = { type: 'site.rollback', siteId: 'galexii', confirm: 'galexii' };
+function rollbackOffice() {
+  const o = office();
+  const calls: unknown[] = [];
+  o.ctx.siteDeploys!.rollback = async (click) => {
+    calls.push(click);
+    return { ok: true, code: 'rolled-back', message: 'Restored.', deploy: null };
+  };
+  return { ...o, calls };
+}
+
+test('site.rollback reaches only the rollback bridge after the owner, desktop, proof and typed id checks', async () => {
+  const o = rollbackOffice();
+  const r = await call(o.ctx, { ...RB, confirm: ' GALEXII ' }, { account: OWNER, desktop: true });
+  assert.deepEqual([r.status, r.json.code, r.json.ok], [200, 'rolled-back', true]);
+  assert.deepEqual(o.calls, [{ siteId: 'galexii', confirm: ' GALEXII ', by: { id: OWNER, name: 'Sky' }, network: true, proof: KEY }]);
+  assert.equal(o.seen.length, 0, 'no deploy');
+  assert.equal(r.text.includes(KEY), false);
+  assert.deepEqual(r.logged, ['  icathos: Sky asked site.rollback: rolled-back']);
+});
+
+test('site.rollback: every route refusal prevents any child start', async () => {
+  const cases: [string, unknown, Parameters<typeof call>[2], string | number][] = [
+    ['other account', RB, { account: 'other', desktop: true }, 'not-owner'],
+    ['guest', RB, { account: null, desktop: true }, 'not-owner'],
+    ['no proof', RB, { account: OWNER }, 'desktop-only'],
+    ['wrong proof', RB, { account: OWNER, headers: { [DESKTOP_PROOF_HEADER]: 'wrong' } }, 'desktop-only'],
+    ['remote peer', RB, { account: OWNER, desktop: true, remote: '192.168.1.2' }, 'desktop-only'],
+    ['proxy', RB, { account: OWNER, desktop: true, headers: { forwarded: 'for=127.0.0.1' } }, 'desktop-only'],
+    ['wrong typed id', { ...RB, confirm: 'yes' }, { account: OWNER, desktop: true }, 'confirm-mismatch'],
+    ['missing typed id', { type: 'site.rollback', siteId: 'galexii' }, { account: OWNER, desktop: true }, 400],
+    ['extra fields', { ...RB, password: TYPED }, { account: OWNER, desktop: true }, 400],
+    ['cross origin', RB, { account: OWNER, desktop: true, headers: { origin: 'http://evil.test' } }, 403],
+    ['no origin', RB, { account: OWNER, desktop: true, headers: { origin: '' } }, 403],
+    ['wrong content type', RB, { account: OWNER, desktop: true, headers: { 'content-type': 'text/plain' } }, 415],
+    ['no icathos header', RB, { account: OWNER, desktop: true, headers: { 'x-icathos': '' } }, 403],
+  ];
+  for (const [why, body, options, expected] of cases) {
+    const o = rollbackOffice();
+    const r = await call(o.ctx, body, options);
+    assert.equal(typeof expected === 'number' ? r.status : r.json.code, expected, why);
+    assert.equal(o.calls.length, 0, why);
+    assert.equal(o.seen.length, 0, why);
+  }
+  for (const owner of [{ kind: 'none' }, { kind: 'missing', id: OWNER }] as const) {
+    const o = rollbackOffice();
+    o.ctx.accounts = { owner };
+    assert.equal((await call(o.ctx, RB, { account: OWNER, desktop: true })).json.code, 'not-owner');
+    assert.equal(o.calls.length, 0);
+  }
+  const proxy = rollbackOffice(); proxy.ctx.cfg = { trustProxy: true } as IcathosCtx['cfg'];
+  assert.equal((await call(proxy.ctx, RB, { account: OWNER, desktop: true })).json.code, 'desktop-only');
+  assert.equal(proxy.calls.length, 0);
+});
+
+test('rollback child transport uses the same entry and allow-listed environment, and no deploy password or fields', async () => {
+  let child!: FakeChild;
+  let file = '';
+  const d = siteDeployer('/app', '/data', ((f: string, args: unknown[], options: Record<string, unknown>) => {
+    file = f;
+    assert.deepEqual(args, []);
+    assert.deepEqual(options.env, { PATH: '/bin', HOME: '/home/x' });
+    assert.deepEqual(options.execArgv, ['--import', 'tsx']);
+    child = new FakeChild(); return child;
+  }) as never, SECRET_ENV);
+  const click = { siteId: 'galexii', confirm: 'galexii', by: CLICK.by, network: true, proof: CLICK.proof };
+  const pending = d.rollback!(click);
+  assert.equal(file, path.join('/app', DEPLOY_CHILD));
+  assert.deepEqual(child.sent, [{ t: 'rollback', ...click, dataDir: '/data', appRoot: '/app' }]);
+  child.emit('message', { t: 'result', result: { ok: true, code: 'rolled-back', message: 'Restored.', runId: 'rb-1', forRunId: 'r-1', rolledBack: [{ part: 'web', versionId: 'v1', already: false, extra: 'drop' }], checks: [{ id: 'app', state: 'up' }, { id: 'app-bundle', state: 'not-applicable', detail: 'not applicable (rollback)' }], migrated: '0042', recordComplete: true, extra: TYPED } });
+  const a = await pending;
+  assert.equal(a.code, 'rolled-back');
+  assert.equal(a.deploy, null);
+  assert.equal(a.rollback?.forRunId, 'r-1');
+  assert.deepEqual(a.rollback?.rolledBack, [{ part: 'web', versionId: 'v1', already: false }]);
+  assert.equal(a.rollback?.checks[1].state, 'not-applicable');
+  assert.equal(JSON.stringify(a).includes(TYPED), false);
+  assert.equal(JSON.stringify(a).includes('extra'), false);
+});
+
+test('rollback bridge failures are bounded and the real child refuses missing settings before any engine', async () => {
+  const click = { siteId: 'galexii', confirm: 'galexii', by: CLICK.by, network: true, proof: KEY };
+  for (const event of ['exit', 'error', 'message']) {
+    const d = siteDeployer('/app', '/data', (() => { const c = new FakeChild(); setImmediate(() => event === 'message' ? c.emit(event, { t: 'result', result: null }) : c.emit(event, event === 'error' ? Error(TYPED) : 1)); return c; }) as never);
+    assert.equal((await d.rollback!(click)).code, 'failed');
+  }
+  const o = rollbackOffice();
+  o.ctx.siteDeploys!.rollback = async () => { throw Error(TYPED); };
+  const r = await call(o.ctx, RB, { account: OWNER, desktop: true });
+  assert.equal(r.json.code, 'failed'); assert.equal(r.text.includes(TYPED), false);
+  const root = appRootOf(path.join(import.meta.dirname, '..', 'src', 'server'))!;
+  const a = await siteDeployer(root, DATA).rollback!(click);
+  assert.equal(a.code, 'refused'); assert.match(a.message, /no readable settings/);
+});
+
+
+test('rollback HTTP method, body limit, malformed JSON, and rate limit all prevent child entry', async () => {
+  for (const [options, status] of [[{ method: 'GET' }, 405], [{ raw: '{' }, 400], [{ raw: 'x'.repeat(9000) }, 413]] as const) {
+    const o = rollbackOffice();
+    assert.equal((await call(o.ctx, RB, { account: OWNER, desktop: true, ...options })).status, status);
+    assert.equal(o.calls.length, 0);
+  }
+  const o = rollbackOffice();
+  const fixedNow = Date.now() + 10_000_000_000;
+  const rateOwner = 'rollback-rate-owner';
+  o.ctx.accounts = { owner: { kind: 'named', id: rateOwner } };
+  for (let i = 0; i < 20; i++) assert.equal((await call(o.ctx, RB, { account: rateOwner, desktop: true, now: () => fixedNow })).status, 200);
+  assert.equal((await call(o.ctx, RB, { account: rateOwner, desktop: true, now: () => fixedNow })).status, 429);
+  assert.equal(o.calls.length, 20, 'the rate-limited request never starts a child');
+});
+
+test('rollback passes from the gated HTTP route through the shared IPC bridge into the engine with recheck', async () => {
+  const { handleRollbackStart, RECIPES } = await import('../icathos/sites/deploy-child.js');
+  let engineCalls = 0;
+  const childDeps = {
+    recipes: RECIPES,
+    run: async () => { throw Error('deploy must not run'); },
+    rollback: async (_recipe: unknown, _local: unknown, req: { siteId: string; confirm: string; by: { id: string; name: string }; recheck(): unknown }) => {
+      engineCalls++;
+      assert.deepEqual([req.siteId, req.confirm, req.by], ['galexii', 'galexii', { id: OWNER, name: 'Sky' }]);
+      assert.equal(req.recheck(), null);
+      return { ok: true, code: 'rolled-back' as const, message: 'Restored.', runId: 'rb-2', forRunId: 'deploy-1', rolledBack: [], checks: [], migrated: null, recordComplete: true };
+    },
+    runnerDeps: () => ({}) as never,
+    connected: () => true,
+    owner: () => () => ({ kind: 'named' as const, id: OWNER }),
+    proofNow: () => KEY,
+    read: () => JSON.stringify({ repoPath: path.join(DATA, 'site'), stateFile: path.join(DATA, 'state.json'), cloudflareAccountId: 'a'.repeat(32) }),
+  };
+  class Bridge extends FakeChild {
+    override send(m: unknown, cb?: (e: Error | null) => void) {
+      super.send(m, cb);
+      void handleRollbackStart(m, childDeps).then((result) => this.emit('message', { t: 'result', result }));
+      return true;
+    }
+  }
+  const o = rollbackOffice();
+  o.ctx.siteDeploys = siteDeployer(path.join(DATA, 'app'), DATA, (() => new Bridge()) as never);
+  const r = await call(o.ctx, RB, { account: OWNER, desktop: true });
+  assert.equal(r.json.code, 'rolled-back');
+  assert.equal(r.json.rollback.forRunId, 'deploy-1');
+  assert.equal(engineCalls, 1);
+});
+
+
+test('rollback transport refuses fork and send failures without leaking error values', async () => {
+  const click = { siteId: 'galexii', confirm: 'galexii', by: CLICK.by, network: true, proof: KEY };
+  for (const mode of ['fork', 'send', 'callback']) {
+    const d = siteDeployer('/app', '/data', (() => {
+      if (mode === 'fork') throw Error(TYPED);
+      class BrokenChild extends FakeChild {
+        override send(_m: unknown, cb?: (e: Error | null) => void) {
+          if (mode === 'send') throw Error(TYPED);
+          cb?.(Error(TYPED)); return false;
+        }
+      }
+      return new BrokenChild();
+    }) as never);
+    const a = await d.rollback!(click);
+    assert.equal(a.code, 'failed', mode);
+    assert.equal(JSON.stringify(a).includes(TYPED), false, mode);
+    assert.match(a.message, /rollback/);
+  }
 });
