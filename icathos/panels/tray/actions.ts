@@ -1,7 +1,7 @@
 // The tray's buttons and commands, from the contract's own rules (icathos/api/approvals-protocol.ts,
 // `checkApprovalCommand`): never a rule of the tray's own. Pure, no DOM.
 //
-// A button is off, with its reason, when: the desktop app can't send yet; there's no card; the card is a decision
+// A button is off, with its reason, when: there's no way to the office (no channel); there's no card; the card is a decision
 // or a spend card (read only in Stage 4); an answer is awaited; or the contract refuses the command for this card
 // (on hold, not approved at its head, checks not passing...). The office re-checks everything anyway; this only
 // keeps the tray from offering what can't go ahead.

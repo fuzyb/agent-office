@@ -10,10 +10,11 @@
 //   yet"), and a merge from a browser is refused as desktop only.
 // Each of those, a rate limit, any other HTTP error or a network failure is shown as such, in the office's words.
 //
-// Where it's available: a browser on the office's origin. In the desktop app the shell doesn't send these with the
-// desktop proof yet (S4-M6), so the tray gets `{ unavailable }` there and keeps its buttons off, with the reason.
+// Where it's available: a browser on the office's origin, and the desktop app, whose shell forwards exactly this route
+// to its office with its own session and this office run's desktop proof (icathos/shell/office.ts, Sky
+// fuzyb/ai-operations-hq#26 7340781547). The office decides: owner only, desktop only for a merge, the typed
+// confirmation, and "not built yet".
 import type { ApprovalCommand } from '../../api/approvals-protocol.js';
-import { DESKTOP_NOT_YET } from './labels.js';
 
 export const COMMAND_PATH = '/api/icathos/command';
 
@@ -23,7 +24,7 @@ export type ApprovalOutcome =
   /** Refused or failed: the office's code (or ours: http-NNN, rate-limited, network, bad-answer) and its words. */
   | { kind: 'refused'; code: string; message: string };
 
-/** Where the tray's commands go, or why they can't (the desktop app, until its shell sends the desktop proof). */
+/** Where the tray's commands go, or why they can't (no channel given). */
 export type ApprovalChannel = { send(command: ApprovalCommand): Promise<ApprovalOutcome> } | { unavailable: string };
 
 export type FetchLike = (url: string, init: { method: string; credentials: 'same-origin'; headers: Record<string, string>; body: string }) => Promise<{ status: number; json(): Promise<unknown> }>;
@@ -78,13 +79,7 @@ export async function sendApproval(c: ApprovalCommand, fetchImpl: FetchLike): Pr
   return readApprovalAnswer(res.status, body);
 }
 
-/** Whether the page runs inside the Icathos desktop shell (its preload exposes `window.icathos`). */
-export function inDesktopShell(w: unknown): boolean {
-  return isObj(w) && isObj((w as Record<string, unknown>).icathos);
-}
-
-/** The channel for this page: the office's route in a browser; unavailable in the desktop app (until S4-M6). */
-export function approvalChannel(w: unknown, fetchImpl: FetchLike): ApprovalChannel {
-  if (inDesktopShell(w)) return { unavailable: DESKTOP_NOT_YET };
+/** The channel for this page: the office's route, in a browser and in the desktop app (its shell forwards it). */
+export function approvalChannel(fetchImpl: FetchLike): ApprovalChannel {
   return { send: (c) => sendApproval(c, fetchImpl) };
 }

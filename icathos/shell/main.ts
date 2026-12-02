@@ -7,16 +7,21 @@
 // when the shell isn't signed in. The session cookie stays in this process's session store: never handed to the
 // app, never logged.
 //
+// Commands (office.ts, Sky 7340653569 and 7340781547): the app's POST to /api/icathos/command goes to the office's
+// command route with that session and this office run's desktop proof, which this process reads from the office's
+// data folder for each command (desktopProofFile). The proof never reaches the app, IPC or a log.
+//
 // Build:  npm run build   (in icathos/: the renderer with Vite, this shell with tsc)
 // Run:    npm start       (in icathos/, after the owner-run install of electron 45.5.0)
 import { app, BrowserWindow, ipcMain, protocol, session } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { open, readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { createAppHandler } from './app-protocol.js';
 import { planBackend } from './backend.js';
 import { COMMAND_CHANNEL, handleCommand } from './ipc.js';
-import { officeConfig, signInNavigationAllowed, signInUrl, signInWebPreferences } from './office.js';
+import { desktopProofFile, officeConfig, parseDesktopProof, signInNavigationAllowed, signInUrl, signInWebPreferences } from './office.js';
 import { APP_ENTRY, APP_ORIGIN, APP_SCHEME, CSP, SCHEME_PRIVILEGES, isAppUrl, webPreferences } from './security.js';
 
 const here = import.meta.dirname; // icathos/dist/shell
@@ -28,6 +33,30 @@ const officeSetting = officeConfig(process.env.ICATHOS_OFFICE_URL);
 const office = officeSetting.office;
 if (officeSetting.office === null && officeSetting.refused) console.log(`[icathos] office refused (${officeSetting.refused}), showing the fixture`);
 let signInContentsId: number | null = null;
+// Where this office's desktop proof is (the path isn't secret; the contents are, and stay in this process).
+const proofFile = desktopProofFile(process.env, homedir(), path.join, path.isAbsolute);
+
+/**
+ * This office run's desktop proof, read fresh for each command (the office writes a new one at every start): a
+ * regular file of at most 1 KiB holding one key. Null when it can't be read; then the office refuses the
+ * desktop-only commands, saying so. Nothing about it is logged.
+ */
+async function readDesktopProof(): Promise<string | null> {
+  if (!proofFile) return null;
+  try {
+    const handle = await open(proofFile, 'r');
+    try {
+      if (!(await handle.stat()).isFile()) return null;
+      const buf = Buffer.alloc(1025);
+      const { bytesRead } = await handle.read(buf, 0, buf.length, 0);
+      return bytesRead > 1024 ? null : parseDesktopProof(buf.subarray(0, bytesRead).toString('utf8'));
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return null;
+  }
+}
 
 app.enableSandbox(); // every renderer sandboxed, whatever a window asks for
 protocol.registerSchemesAsPrivileged([{ scheme: APP_SCHEME, privileges: { ...SCHEME_PRIVILEGES } }]);
@@ -127,9 +156,10 @@ void app.whenReady().then(() => {
   ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
   ses.setPermissionCheckHandler(() => false);
 
-  // the app's scheme (app-protocol.ts): the bundle's files, and the office's two read-only routes (office.ts,
-  // decided on the literal URL before anything is fetched), fetched with this session's office sign-in, which stays
-  // here; the app gets the answer as it streams, with only allowlisted headers
+  // the app's scheme (app-protocol.ts): the bundle's files, the office's two read-only routes, and its command route
+  // (office.ts, decided on the literal URL before anything is fetched), sent with this session's office sign-in,
+  // which stays here, and for a command this run's desktop proof; the app gets the answer as it streams, with only
+  // allowlisted headers
   protocol.handle(
     APP_SCHEME,
     createAppHandler({
@@ -139,6 +169,8 @@ void app.whenReady().then(() => {
       csp: CSP,
       readFile: (file) => readFile(file),
       fetchOffice: (url, headers) => ses.fetch(url, { credentials: 'include', redirect: 'manual', headers }),
+      postOffice: (url, headers, body) => ses.fetch(url, { method: 'POST', credentials: 'include', redirect: 'manual', headers, body }),
+      desktopProof: readDesktopProof,
     }),
   );
 

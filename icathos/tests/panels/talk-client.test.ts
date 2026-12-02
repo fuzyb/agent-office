@@ -1,10 +1,12 @@
 // Live Talk (fuzyb/agent-office#49's POST /api/icathos/command): the request is exactly what the route
 // accepts from a browser; every answer is read honestly (nothing counts as sent until the server says
-// it was delivered); and the desktop shell is told apart from a browser.
+// it was delivered); and the desktop shell uses the same route (it forwards it, icathos/shell/office.ts).
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 import { outcomeText } from '../../panels/chatbar.js';
-import { COMMAND_PATH, inDesktopShell, PAUSE_NOT_IN_SHELL, readAnswer, readControlAnswer, sendControl, sendTalk, TALK_NOT_IN_SHELL, type FetchLike } from '../../panels/talk-client.js';
+import { COMMAND_PATH, readAnswer, readControlAnswer, sendControl, sendTalk, type FetchLike } from '../../panels/talk-client.js';
 import { controlText } from '../../panels/unitcard.js';
 
 const names: Record<string, string> = { 'fx-builder': 'Builder 2', 'fx-designer': 'Designer', 'fx-reviewer': 'Reviewer H' };
@@ -74,11 +76,10 @@ test('the outcome in words: sent, partly sent to a district, refused, failed', (
   assert.equal(outcomeText({ kind: 'error', code: 'rate-limited', message: 'Too many messages in the last minute; wait a minute and try again.' }, 'Builder 2', nameOf), 'Not sent: Too many messages in the last minute; wait a minute and try again.');
 });
 
-test("inside the desktop shell (its preload's window.icathos) Talk is unavailable; in a browser it isn't", () => {
-  assert.equal(inDesktopShell({ icathos: { command() {} } }), true);
-  assert.equal(inDesktopShell({}), false);
-  assert.equal(inDesktopShell(undefined), false);
-  assert.equal(TALK_NOT_IN_SHELL, "Talk isn't available in the desktop app yet.");
+test('inside the desktop shell Talk, Pause and Resume go to the same route: the shell forwards it (no desktop-app reason left)', () => {
+  const src = readFileSync(path.resolve(import.meta.dirname, '../../panels/panels.ts'), 'utf8') + readFileSync(path.resolve(import.meta.dirname, '../../panels/talk-client.ts'), 'utf8');
+  assert.doesNotMatch(src, /inDesktopShell|NOT_IN_SHELL|desktop app yet/, 'no desktop-app gate in the default channels');
+  assert.ok(src.includes('function officeFetch(): FetchLike | { unavailable: string } {'), 'one way to the route, with no shell check');
 });
 
 // Pause and Resume (the v1 worker.pause / worker.resume, through the same route; the office's pause is
@@ -111,6 +112,15 @@ test("Pause and Resume: the office's answers, read honestly", async () => {
   assert.deepEqual(readControlAnswer(200, { ok: false, code: 'unknown-worker', message: 'No worker fx-gone.' }), { kind: 'error', code: 'unknown-worker', message: 'No worker fx-gone.' });
   assert.deepEqual(readControlAnswer(429, { error: 'Too many commands; wait a minute' }), { kind: 'error', code: 'rate-limited', message: 'Too many commands in the last minute; wait a minute and try again.' });
   assert.deepEqual(readControlAnswer(403, { error: 'Forbidden' }), { kind: 'error', code: 'http-403', message: 'The office refused the request (HTTP 403: Forbidden).' });
+  // The owner gate (fuzyb/agent-office#63) answers 403 in the route's own shape: its words are shown, not just "HTTP 403".
+  const notOwner = { ok: false, code: 'not-owner', message: 'Only the owner can pause or resume workers.' };
+  assert.deepEqual(readControlAnswer(403, notOwner), { kind: 'error', code: 'not-owner', message: 'Only the owner can pause or resume workers.' });
+  assert.deepEqual(readAnswer(403, notOwner), { kind: 'error', code: 'not-owner', message: 'Only the owner can pause or resume workers.' });
+  // The desktop shell's own answer when it has no office (icathos/shell/office.ts NO_OFFICE_COMMAND), said as such.
+  const noOffice = { ok: false, code: 'not-available', message: "This desktop app isn't connected to an office (ICATHOS_OFFICE_URL isn't set), so nothing was sent." };
+  assert.deepEqual(readAnswer(200, noOffice), { kind: 'error', code: 'not-available', message: noOffice.message });
+  // A body without a message keeps the status wording.
+  assert.deepEqual(readControlAnswer(500, { ok: false }), { kind: 'error', code: 'http-500', message: 'The office refused the request (HTTP 500).' });
   // An answer that can't be read is never taken as done.
   for (const body of [null, 'yes', { ok: 'true' }, {}]) assert.equal(readControlAnswer(200, body).kind, 'error', JSON.stringify(body));
   const down: FetchLike = async () => {
@@ -122,12 +132,11 @@ test("Pause and Resume: the office's answers, read honestly", async () => {
   assert.equal((readAnswer(200, null) as { message: string }).message, "The office's answer couldn't be read, so this can't say whether it was sent.");
 });
 
-test('Pause and Resume in words, and inside the desktop shell', () => {
+test('Pause and Resume in words', () => {
   // Accepted is said as accepted, never as a state: "Paused" is the feed's to say (stage.ts).
   assert.equal(controlText('worker.pause', 'Builder 2', { kind: 'done' }), "Pause accepted for Builder 2: it takes no new turn until you resume it. A turn already running isn't interrupted.");
   assert.equal(controlText('worker.resume', 'Builder 2', { kind: 'done' }), 'Resume accepted for Builder 2. Nothing is sent; it takes its next turn when someone talks to it.');
   assert.doesNotMatch(controlText('worker.pause', 'Builder 2', { kind: 'done' }), /\bpaused\b/i);
   assert.equal(controlText('worker.pause', 'Builder 2', { kind: 'error', code: 'invalid-transition', message: 'Builder 2 is already paused' }), 'Not paused: Builder 2 is already paused');
   assert.equal(controlText('worker.resume', 'Builder 2', { kind: 'error', code: 'invalid-transition', message: 'Builder 2 is not paused' }), 'Not resumed: Builder 2 is not paused');
-  assert.equal(PAUSE_NOT_IN_SHELL, "Pause and Resume aren't available in the desktop app yet.");
 });

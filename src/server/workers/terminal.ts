@@ -42,11 +42,14 @@ export function newTerm(w: Worker, on: { progress?(busy: boolean): void; title(t
   return term;
 }
 
-/** Full screens for every running worker — sent to people as they walk in. */
+/**
+ * Full screens for every running worker — sent to people as they walk in. Never a shell's: the screens go to
+ * everyone on the floor, and a shell is the named owner's alone (decision J). The owner sees it by attaching.
+ */
 export function fullScreens(workers: Iterable<Worker>) {
   const out: { workerId: string; frame: NonNullable<ReturnType<typeof snapshotScreen>> }[] = [];
   for (const w of workers) {
-    if (!w.term) continue;
+    if (!w.term || w.info.kind === 'shell') continue;
     const frame = snapshotScreen(w.term, []);
     if (frame) out.push({ workerId: w.info.id, frame });
   }
@@ -67,6 +70,8 @@ export function flushScreens(workers: Iterable<Worker>, events: WorkerEvents, ch
     if (!w.screenDirty) continue;
     w.screenDirty = false;
     check(w);
+    // A shell's screen is never sent to the floor (decision J): see fullScreens.
+    if (w.info.kind === 'shell') continue;
     const frame = snapshotScreen(w.term, w.lastLines);
     if (frame) events.screen(w.info.id, frame);
   }
