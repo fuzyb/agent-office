@@ -4,12 +4,16 @@ import { publicFile, serveFile } from '../static.js';
 import { send } from '../util.js';
 import type { Route, RouteRequest } from '../router.js';
 import type { Ctx } from '../../office/context.js';
+import { officeCommit } from '../../version.js';
 
 /** One of the bundle's own pages, never cached, so a new version is picked up at once. */
 const page = (name: string) => (ctx: Ctx, { res }: RouteRequest) => serveFile(res, path.join(ctx.publicDir, name), false);
 
 export const pageRoutes = {
   health: { path: '/api/health', auth: 'public', handle: (_ctx, { res }) => send(res, 200, { ok: true }) },
+  // The commit this office runs (version.ts): the Icathos launcher's health gate checks it right after an update,
+  // before anyone has signed in, so it is public like the health check. Only the SHA, which the repository shows anyway.
+  version: { path: '/api/version', auth: 'public', handle: (_ctx, { req, res }) => (req.method === 'GET' ? send(res, 200, { sha: officeCommit() }) : send(res, 405, { error: 'GET only' })) },
   assets: {
     prefix: '/assets/',
     auth: 'public',
