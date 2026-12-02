@@ -5,7 +5,8 @@ Stage 3 and 4 surface, at 1920×1080 and 1366×768, compared with the approved m
 `Board.dc.html`, `Approvals.dc.html` and its README's palette; read only, never copied here).
 
 - **Run:** 2026-12-02, on `main` `20bf694` (with fuzyb/agent-office#77), by the Icathos Scene desk. Windows, Chrome
-  headless, Node v26.13.1.
+  headless, Node v26.13.1. `main` then gained only the Sites runner (fuzyb/agent-office#75: `icathos/sites/`, no
+  screen changed), so the evidence stands for `main` `15c044c` too.
 - **How:** each surface's own shot script (`icathos/tests/scene/shots.ts`, `record.ts`, and
   `icathos/tests/panels/{shots,board-shots,app-board-shots,ledger-shots,tray-shots,sites-shots}.ts`) on its built
   preview, plus one throwaway capture for the sizes the scripts take at one size only (the media viewer, the
@@ -33,7 +34,7 @@ A score is how close the surface is to the mockup's look and layout, and whether
 | **Media** (the card's strip and the viewer) | **75** | `panels-extra/media-viewer-{fit,not-served}-{1920x1080,1366x768}`, `panels/media-viewer-*-1440x900`, `panels/media-zoom-recording.webm` | The mockup has only the card's placeholder ("Latest screenshot or recording appears here"); the viewer is the panels' own, in the mockup's palette. Files read "not served yet" until the office serves `/api/icathos/media/<id>`. |
 | **The Ledger panel** | **75** | `ledger/ledger-{1920x1080,1366x768}-{today,weekly}`, `ledger-1440x900-session`, `ledger-1366x768-{late,feed-off,unavailable,loading}`, `ledger/ledger-recording.webm` | No Ledger screen in the mockup: it uses the Approvals screen's layout and palette. **Not reachable from the app yet** (its usage-bar entry is a Panels follow-up). Nits from its review (fuzyb/agent-office#71): `$0.00 est.` in an empty window; no `≥` on lower-bound notes. |
 | **The Approvals tray** | **85** | `tray/tray-{1920x1080,1366x768,…}` (18 shots), `tray/tray-recording.webm` | Close to `Approvals.dc.html`: the header ("Approvals · 4 waiting · 1 held"), the list, the card's chips, before and after, the three buttons; Record is its own. Before and after read "not in the feed yet". **Not reachable from the app yet:** the top bar's Approvals button still reads "not in the feed yet". |
-| **Sites** | **75** | `sites/sites-{1920x1080,1366x768,…}`, `sites/sites-recording.webm` | The mockup has only a "Sites" tab; the panel follows its palette. Deploy is off until the runner (S4-D2). **Not reachable from the app yet:** the top bar has no Sites tab (the mockup has one). |
+| **Sites** | **75** | `sites/sites-{1920x1080,1366x768,…}`, `sites/sites-recording.webm` | The mockup has only a "Sites" tab; the panel follows its palette. **Deploy is off in the panel:** the runner (S4-D2, fuzyb/agent-office#75) merged during this run, but the panel isn't connected to it yet, and its reason still says it waits for the runner. **Not reachable from the app yet:** the top bar has no Sites tab (the mockup has one). |
 
 ## The finding that matters most for the sign-off
 
