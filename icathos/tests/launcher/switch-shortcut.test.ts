@@ -62,19 +62,38 @@ function world(t: { after(fn: () => void): void }) {
 }
 type World = ReturnType<typeof world>;
 
-/** Run the real script against the fake world only: every path it gets must be inside the temp folder. */
-function run(w: World, extra: string[] = [], over: Record<string, string> = {}, input?: string) {
-  const params: Record<string, string> = {
+const PATH_PARAMS = ['Desktop', 'TaskbarDir', 'BackupDir', 'IcathosTarget', 'IcathosWorkingDirectory'] as const;
+
+function params(w: World, over: Record<string, string>): Record<string, string> {
+  const p: Record<string, string> = {
     Desktop: w.desktop, TaskbarDir: w.taskbar, BackupDir: w.backups, IcathosTarget: w.launcher, IcathosWorkingDirectory: w.icathosDir, Today: TODAY, ...over,
   };
-  for (const [k, v] of Object.entries(params)) {
-    if (k === 'Today') continue;
-    assert.ok(path.resolve(v).startsWith(path.resolve(w.root) + path.sep), `refusing to run the script with ${k} outside the test folder: ${v}`);
+  for (const k of PATH_PARAMS) {
+    // Relative paths resolve against the temp folder, which is also the script's working folder.
+    assert.ok(path.resolve(w.root, p[k]).startsWith(path.resolve(w.root) + path.sep), `refusing to run the script with ${k} outside the test folder: ${p[k]}`);
   }
+  return p;
+}
+
+/**
+ * Run the real script with stand-in PowerShell functions defined first, so a step of the script throws on cue.
+ * A function wins over a cmdlet of the same name, so `function Remove-Item { ... }` replaces the script's
+ * Remove-Item, and the stand-in passes the calls it doesn't refuse on to the real cmdlet. Fake world only.
+ */
+function runWith(w: World, standIns: string) {
+  const p = params(w, {});
+  const call = Object.entries(p).map(([k, v]) => `-${k} ${q(v)}`).join(' ');
+  const code = `${standIns}\n& ${q(SCRIPT)} ${call} -IdleConfirmed\nexit $LASTEXITCODE`;
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(code, 'utf16le').toString('base64')], { encoding: 'utf8', windowsHide: true, cwd: w.root });
+  return { code: r.status, out: `${r.stdout}${r.stderr}` };
+}
+
+/** Run the real script against the fake world only: every path it gets must be inside the temp folder. */
+function run(w: World, extra: string[] = [], over: Record<string, string> = {}, input?: string) {
   const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT];
-  for (const [k, v] of Object.entries(params)) args.push(`-${k}`, v);
+  for (const [k, v] of Object.entries(params(w, over))) args.push(`-${k}`, v);
   args.push(...extra);
-  const r = spawnSync('powershell.exe', args, { encoding: 'utf8', windowsHide: true, input: input ?? '' });
+  const r = spawnSync('powershell.exe', args, { encoding: 'utf8', windowsHide: true, input: input ?? '', cwd: w.root });
   return { code: r.status, out: `${r.stdout}${r.stderr}` };
 }
 
@@ -185,6 +204,91 @@ test('a failure after the backups undoes everything: created shortcuts removed, 
   assert.deepEqual(readLink(w.deskLink), old);
   assert.deepEqual(readLink(w.taskLink), old);
   assert.ok(existsSync(path.join(w.backups, `Desktop__AI Operations HQ__${TODAY}.lnk`)), 'the backups stay');
+});
+
+test("the undo's own Remove-Item throws: every removal is tried and reported, both shortcuts are still restored and checked", opts, (t) => {
+  const w = world(t);
+  const old = readLink(w.deskLink);
+  const deskHash = hash(w.deskLink);
+  // Every Remove-Item throws: the switch fails at its last step (removing the old desktop shortcut), and the
+  // undo can't remove the two shortcuts it created either.
+  const r = runWith(w, `function Remove-Item { param([string]$LiteralPath) throw "test: cannot delete $LiteralPath" }`);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /FAILED: test: cannot delete .*Desktop[\\/]AI Operations HQ\.lnk/);
+  assert.match(r.out, /restored and checked: .*TaskBar[\\/]AI Operations HQ\.lnk/);
+  assert.match(r.out, /restored and checked: .*Desktop[\\/]AI Operations HQ\.lnk/);
+  assert.match(r.out, /COULD NOT REMOVE .*Icathos\.lnk .*delete it by hand/);
+  assert.match(r.out, /COULD NOT REMOVE .*Mission Control \(backup\)\.lnk .*delete it by hand/, 'the second removal ran after the first threw');
+  assert.match(r.out, /both shortcuts are restored from the backups and checked/);
+  assert.match(r.out, /The backups are kept: .*Desktop__AI Operations HQ__2026-12-02\.lnk, .*TaskBar__AI Operations HQ__2026-12-02\.lnk/);
+  assert.match(r.out, /STOPPED, NOT FULLY UNDONE/);
+  assert.equal(hash(w.deskLink), deskHash);
+  assert.deepEqual(readLink(w.taskLink), old, 'the taskbar shortcut, repointed before the failure, is back');
+  assert.ok(existsSync(path.join(w.desktop, 'Icathos.lnk')), 'left for Sky, as the output says');
+});
+
+test("the undo's own Copy-Item throws: that restore is named for doing by hand, and the other undo steps still run", opts, (t) => {
+  const w = world(t);
+  const old = readLink(w.deskLink);
+  const deskHash = hash(w.deskLink);
+  const taskBackup = path.join(w.backups, `TaskBar__AI Operations HQ__${TODAY}.lnk`);
+  // The taskbar shortcut is read-only, so the switch fails when it repoints it; and the undo's first step,
+  // the Copy-Item -Force of its backup back over it, throws. Every other Copy-Item is the real one.
+  chmodSync(w.taskLink, 0o444);
+  let r: ReturnType<typeof runWith>;
+  try {
+    r = runWith(w, [
+      'function Copy-Item { param([string]$LiteralPath, [string]$Destination, [switch]$Force)',
+      `  if ($Force -and $Destination -eq ${q(w.taskLink)}) { throw 'test: the restore copy failed' }`,
+      '  Microsoft.PowerShell.Management\\Copy-Item -LiteralPath $LiteralPath -Destination $Destination -Force:$Force }',
+    ].join('\n'));
+  } finally {
+    if (existsSync(w.taskLink)) chmodSync(w.taskLink, 0o666); // so the temp folder can be removed
+  }
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /FAILED:/);
+  assert.match(r.out, /restoring .*TaskBar[\\/]AI Operations HQ\.lnk failed: test: the restore copy failed/);
+  assert.ok(r.out.includes(`COULD NOT VERIFY the restore: copy ${taskBackup} back to ${w.taskLink} by hand.`), r.out);
+  assert.match(r.out, /restored and checked: .*Desktop[\\/]AI Operations HQ\.lnk/, 'the next undo step ran');
+  assert.match(r.out, /removed .*Icathos\.lnk/);
+  assert.match(r.out, /removed .*Mission Control \(backup\)\.lnk/);
+  assert.doesNotMatch(r.out, /both shortcuts are restored/);
+  assert.match(r.out, /STOPPED, NOT FULLY UNDONE/);
+  assert.equal(existsSync(path.join(w.desktop, 'Icathos.lnk')), false);
+  assert.equal(existsSync(path.join(w.desktop, 'Mission Control (backup).lnk')), false);
+  assert.equal(hash(w.deskLink), deskHash);
+  assert.deepEqual(readLink(w.taskLink), old, 'never changed, since it could not be written');
+  assert.ok(existsSync(taskBackup), 'the backup is kept');
+});
+
+test('a backup copy that throws stops with a clear message, and no shortcut changes', opts, (t) => {
+  const w = world(t);
+  const before = snapshot(w);
+  const r = runWith(w, 'function Copy-Item { throw "test: the disk is full" }');
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /STOPPED: the backups could not be made and checked: test: the disk is full/);
+  assert.match(r.out, /No shortcut was changed/);
+  assert.deepEqual(snapshot(w), before);
+});
+
+test('refusals for bad names, a bad date and relative Icathos paths, before anything changes', opts, (t) => {
+  const cases: [string, Record<string, string>, RegExp][] = [
+    ['a name with a folder', { NewName: '..\\Icathos' }, /is not a plain file name/],
+    ['a name with ..', { BackupName: 'x..y' }, /is not a plain file name/],
+    ['a name with a slash', { OldName: 'a/b' }, /is not a plain file name/],
+    ['an empty name', { NewName: ' ' }, /is not a plain file name/],
+    ['a relative Icathos target', { IcathosTarget: 'Icathos\\icathos-launcher.cmd' }, /is not a full path/],
+    ['a relative Icathos folder', { IcathosWorkingDirectory: 'Icathos' }, /is not a full path/],
+    ['a date with a folder in it', { Today: '2026-12-02\\..\\x' }, /Today/],
+  ];
+  for (const [why, over, expect] of cases) {
+    const w = world(t);
+    const before = snapshot(w);
+    const r = run(w, ['-IdleConfirmed'], over);
+    assert.equal(r.code, 1, `${why}: ${r.out}`);
+    assert.match(r.out, expect, why);
+    assert.deepEqual(snapshot(w), before, `${why}: nothing changed`);
+  }
 });
 
 test('refusals before anything changes: not Mission Control, targets differ, names taken, no Icathos target or backup folder, not idle', opts, (t) => {

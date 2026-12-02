@@ -125,6 +125,105 @@ for (const [width, height] of [
   });
 }
 
+test('assembled page: the top bar opens the Approvals tray, the Ledger and Sites, each from its source; Back and Escape close them', { skip, timeout: 120_000 }, async () => {
+  const { page, errors } = await open('?clock=manual&feed=fixture', 1366, 768);
+  await page.evaluate(() => window.__icathos!.advance(6000));
+  // a plain string: no named functions inside page.evaluate (tsx would wrap them in a helper the page doesn't have)
+  const READ = `(() => {
+    const q = (s) => document.querySelector(s);
+    const shown = (s) => { const el = q(s); return el !== null && !el.hidden; };
+    return {
+      screen: window.__icathos.panelsScreen ? window.__icathos.panelsScreen() : null,
+      approvals: { disabled: q('.icp-approvals').disabled, badge: q('.icp-approvals .icp-count').textContent, label: q('.icp-approvals').getAttribute('aria-label') },
+      usageRole: q('.icp-usage[data-provider="claude"]').getAttribute('role'),
+      sitesTab: q('.icp-sites-tab') ? q('.icp-sites-tab').textContent : null,
+      tray: shown('.ict-tray') ? q('.ict-h1').textContent : null,
+      ledger: shown('.icl-ledger') ? q('.icl-h1').textContent : null,
+      sites: shown('.ics-sites') ? q('.ics-h1').textContent : null,
+      deploy: q('.ics-sites .ics-btn-gold') ? q('.ics-sites .ics-btn-gold').disabled : null,
+      focus: document.activeElement ? document.activeElement.className : null,
+      mapHidden: getComputedStyle(q('.icp-topbar')).visibility,
+    };
+  })()`;
+  type Read = {
+    screen: string | null;
+    approvals: { disabled: boolean; badge: string; label: string };
+    usageRole: string;
+    sitesTab: string | null;
+    tray: string | null;
+    ledger: string | null;
+    sites: string | null;
+    deploy: boolean | null;
+    focus: string | null;
+    mapHidden: string;
+  };
+  const read = () => page.evaluate(READ) as Promise<Read>;
+  // the ways in: Approvals with the stream's count (the contract's fixture: 4 waiting, 1 held), the usage bars, a Sites tab
+  const start = await read();
+  assert.equal(start.approvals.disabled, false, 'the Approvals button opens the tray');
+  assert.equal(start.approvals.badge, '4', 'its badge is the approvals stream\'s count of waiting items');
+  assert.equal(start.approvals.label, 'Approvals: 4 waiting · 1 held. Opens the Approvals tray.');
+  assert.equal(start.usageRole, 'button', 'a usage bar is the Ledger\'s way in');
+  assert.equal(start.sitesTab, 'Sites');
+  assert.equal(start.screen, null);
+  // the tray, from the feed's approvals stream
+  await page.click('.icp-approvals');
+  const tray = await read();
+  assert.equal(tray.screen, 'approvals');
+  assert.equal(tray.tray, 'Approvals · 4 waiting · 1 held', 'the tray shows the same stream');
+  assert.equal(tray.mapHidden, 'hidden', 'the HUD under it is hidden while it is open');
+  assert.equal(tray.focus, 'ict-back', 'focus moves into the tray');
+  await page.click('.ict-back');
+  const back = await read();
+  assert.deepEqual([back.screen, back.tray, back.focus], [null, null, 'icp-approvals'], 'Back to map closes it and focus returns to the Approvals button');
+  // the Ledger, from a usage bar (the Backend's handler over the fixture ledger)
+  await page.click('.icp-usage[data-provider="claude"]');
+  const ledger = await read();
+  assert.deepEqual([ledger.screen, ledger.ledger], ['ledger', 'Ledger · Today']);
+  await page.keyboard.press('Escape');
+  assert.equal((await read()).screen, null, 'Escape closes it');
+  // and by keyboard: Enter on a focused usage bar
+  await page.focus('.icp-usage[data-provider="codex"]');
+  await page.keyboard.press('Enter');
+  assert.equal((await read()).screen, 'ledger');
+  await page.keyboard.press('Escape');
+  // Sites, read only (Deploy stays off in the app)
+  await page.click('.icp-sites-tab');
+  const sites = await read();
+  assert.deepEqual([sites.screen, sites.sites, sites.deploy], ['sites', 'Sites · 1 site', true]);
+  await page.click('.ics-back');
+  assert.equal((await read()).screen, null);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('assembled page: the team channel shows the track stream\'s messages, the ones the map draws as beams; paused is the mockup\'s grey', { skip, timeout: 120_000 }, async () => {
+  const { page, errors } = await open('?clock=manual&feed=fixture', 1366, 768);
+  await page.evaluate(() => window.__icathos!.advance(17_500));
+  const seen = await page.evaluate(() => ({
+    channel: document.querySelector<HTMLElement>('.icp-channel')!.innerText,
+    beams: window.__icathos!.shown().beams.length,
+  }));
+  assert.match(seen.channel, /Reviewer H → Builder 2: Two findings/, 'the first team message');
+  assert.match(seen.channel, /Codex Chief → Claude Chief: Packages/, 'the latest team message');
+  assert.doesNotMatch(seen.channel, /not in the feed yet/);
+  // the map's paused chip and the card's paused ring are one colour: the mockup's #7f86a3
+  await page.evaluate(() => window.__icathos!.select('fx-paused'));
+  const paused = await page.evaluate(() => {
+    const chip = document.querySelector<HTMLElement>('.ic-chip');
+    return {
+      chip: chip ? getComputedStyle(chip).borderTopColor : null,
+      ring: getComputedStyle(document.querySelector('.icp-unit .icp-pill')!).color,
+      state: document.querySelector<HTMLElement>('.icp-unit')!.dataset.state,
+    };
+  });
+  assert.equal(paused.state, 'paused');
+  assert.equal(paused.ring, 'rgb(127, 134, 163)', 'the card');
+  assert.equal(paused.chip, 'rgb(127, 134, 163)', 'the map');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('assembled page: dispose disconnects everything, twice is safe, and the page mounts again', { skip, timeout: 120_000 }, async () => {
   // the real clock, so the page runs its own animation-frame loop
   const { page, errors } = await open('?feed=fixture', 1366, 768);

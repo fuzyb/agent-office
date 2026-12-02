@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GALEXII } from '../../sites/recipes/galexii.js';
 import { nodeDeps, parseSiteLocal, readSite, type ReadDeps } from '../../sites/read.js';
-import { judgeCheck, parseDeployState, redact, VERSION_UNKNOWN, whereOf } from '../../sites/status.js';
+import { BUNDLE_ONLY_IN_DEPLOY, judgeCheck, parseDeployState, redact, VERSION_UNKNOWN, whereOf } from '../../sites/status.js';
 
 let root = '';
 let site = '';
@@ -115,7 +115,8 @@ test('readSite: the live version, what waits for each part, migrations, packages
   assert.deepEqual(s.health.map((h) => [h.id, h.state, h.detail]), [
     ['api-health', 'up', null],
     ['db-health', 'down', 'The database answered "down".'],
-    ['app', 'up', null],
+    // A bundle check, read without a run: judged as a 200, and it says the bundle is checked only during a deploy.
+    ['app', 'up', 'It answers. Whether it loads the newest bundle is checked only during a deploy.'],
     ['workers-dev', 'unknown', 'No answer in 10 s.'],
   ]);
   assert.deepEqual(s.health.map((h) => h.where), ['ao-hq-001-api.ao-hq-api.workers.dev/health', 'ao-hq-001-api.ao-hq-api.workers.dev/v1/health/db', 'app.galexii.com', 'galexii-web.ao-hq-api.workers.dev']);
@@ -208,6 +209,24 @@ test('judgeCheck: 200 with the expected body is up; anything else is down, with 
   assert.equal(judgeCheck(c('json-db-up'), 200, { db: 'ghp_' + 'A'.repeat(30) }).detail?.includes('ghp_AAAA'), false);
 });
 
+test('judgeCheck for the bundle check: the exact quoted path during a deploy; a 200 with that said without one', () => {
+  const c = { id: 'app', label: 'App', part: 'web', url: 'https://example.com/', expect: 'html-references-bundle' as const };
+  const ref = '/_expo/static/js/web/entry-0123456789abcdef.js';
+  const html = (src: string) => `<html><body><script src="${src}" defer></script></body></html>`;
+  assert.deepEqual(judgeCheck(c, 200, html(ref), ref), { state: 'up', detail: null });
+  assert.equal(judgeCheck(c, 200, `<script src='${ref}'></script>`, ref).state, 'up');
+  // An old bundle, a longer name that merely contains it, the name unquoted in text, no body, a JSON body: not up.
+  for (const body of [html('/_expo/static/js/web/entry-fedcba9876543210.js'), html(`${ref}x`), html(`/cdn${ref}`), `see ${ref} here`, null, { ok: true }]) {
+    const j = judgeCheck(c, 200, body, ref);
+    assert.equal(j.state, 'down', JSON.stringify(body));
+    assert.match(j.detail ?? '', /doesn't load this deploy's bundle \(entry-0123456789abcdef\.js\) yet/);
+  }
+  assert.deepEqual(judgeCheck(c, 503, html(ref), ref), { state: 'down', detail: 'HTTP 503' });
+  // The read-only panel has no run: judged as a 200, never claiming the bundle matches.
+  assert.deepEqual(judgeCheck(c, 200, null), { state: 'up', detail: BUNDLE_ONLY_IN_DEPLOY });
+  assert.equal(judgeCheck(c, 404, null).state, 'down');
+});
+
 test('redact hides tokens, keys, passwords and URL credentials; whereOf drops scheme, query and credentials', () => {
   for (const [input, hidden] of [
     ['use ghp_' + 'A'.repeat(36), 'ghp_'],
@@ -250,7 +269,13 @@ test('nodeDeps().get: GET only, redirects not followed, at most 4 KB of a body',
     assert.equal(r.body, null);
     const big = await get(`http://127.0.0.1:${port}/big`, 5000);
     assert.ok(big.body !== null && big.body.length <= 4096);
-    assert.deepEqual(seen.map((s) => s.split(' ')[0]), ['GET', 'GET', 'GET']);
+    // The deploy's bundle check reads up to 64 KB of a page; a larger one is cut, not failed; nothing asks for more.
+    const page = await get(`http://127.0.0.1:${port}/big`, 5000, 64 * 1024);
+    assert.equal(page.status, 200);
+    assert.equal(page.body?.length, 64 * 1024);
+    const over = await get(`http://127.0.0.1:${port}/big`, 5000, 10_000_000);
+    assert.equal(over.body?.length, 64 * 1024, 'never more than 64 KB, whatever is asked');
+    assert.deepEqual(seen.map((s) => s.split(' ')[0]), ['GET', 'GET', 'GET', 'GET', 'GET']);
     assert.ok(!seen.some((s) => s.includes('/elsewhere')), 'the redirect was not followed');
     assert.ok(seen.every((s) => s.endsWith('cookie= auth=')), 'no cookie or authorization was sent');
   } finally {

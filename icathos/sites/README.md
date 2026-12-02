@@ -18,7 +18,7 @@ Deploy** (or Deploy web only). Merging it needs Sky's OK.
   5. wrangler is signed in to the office's Cloudflare account;
   6. **the rollback point of every part it will deploy, recorded before anything changes** (no point, no deploy);
   7. the recipe's steps in its order: migrations, the API deploy (with `--keep-vars`), its live checks, the web
-     build, the web deploy, its live checks;
+     build and its two build checks (below), the web deploy, its live checks;
   8. the record.
 - **Re-checked at the effect, not just at the click.** A run can last many minutes (an install up to 15, a build up
   to 10), so right before each changing step (the install, the rollback points, the migrations, each build, each
@@ -47,17 +47,71 @@ Deploy** (or Deploy web only). Merging it needs Sky's OK.
 - **The tests use a stub git, npm and wrangler and a stub network only** (`../tests/sites/runner.test.ts`).
   `runner-node.test.ts` exercises the lock and files in a throwaway folder and runs only `git --version`.
 
-**Not wired yet:** nothing calls `deploy()`. The owner route still answers `not-available` for `site.deploy`.
-Wiring it needs `src/` changes (the route, and a password field in `site.deploy`), which come with their own OK.
-When it's wired:
-- `recheck` is built from `ownerGate` and `fromDesktop`, exactly as the route itself asks them;
-- the route builds the `DeployPassword` straight from the request body and keeps no other copy;
-- the request body is never logged or kept. The route's one log line names who asked and the result code, never a
-  value.
+## Wired to Deploy (decision K, fuzyb/ai-operations-hq#26 7351812539)
 
-**Not checked yet:** the recipe's "the built JavaScript points at the production API" (step 12) and "the page
-references the new bundle" (step 15). They need the build's output folder and the production API address in the
-recipe; until then the runner checks the recipe's live URLs only.
+The owner's `site.deploy` on `POST /api/icathos/command` runs the runner. Merging this needs Sky's OK after two
+security reviews.
+- **The route** (`src/server/http/routes/icathos.ts`, `icathos-owner.ts`) checks everything first:
+  - the owner, desktop only with this run's proof, and "<site> <short commit>";
+  - when migrations wait, the sheet's `migrations: { confirm, password }`. `confirm` is
+    "migrate <site> database", and the password comes from the masked field, for this one deploy.
+- **The password** becomes a `OneStepPassword` straight from the request body. It's dropped on any refusal. It
+  never prints, is never logged, and is never in an answer.
+- **The deploy process** (`deploy-child.ts`): the office forks it under tsx with an IPC channel and no shell
+  (`src/server/icathos-deploy.ts`).
+  - src/ can't import icathos/, and a run of many minutes shouldn't run in the office's event loop.
+  - The click, the request's network facts, the presented proof and the password cross **once, over IPC only**:
+    never argv, the environment or a file. The office keeps no copy of the password once it's sent.
+  - The child's environment is the runner's allow-list.
+- **`recheck()` is asked in the child, afresh and synchronously, before every change.** It checks four things:
+  - the IPC channel to the office is still open (a stopped office stops the run before its next change);
+  - the office's `accounts.json`, read again, still passes the route's own `ownerGate` for the account that clicked;
+  - the request came over loopback with no proxy (fixed facts of the request);
+  - the desktop proof file still holds the presented key (a restarted office writes a new one).
+- **The route logs** one line: who asked `site.deploy` and the result code. It never logs a value.
+
+### The site settings file: one per site, on the owner's machine, outside the repository
+
+`<office data folder>/sites/<site>.json`. The office data folder is the `.agent-office` folder of the office's home.
+For Galexii:
+
+```json
+{
+  "repoPath": "<the Galexii folder, absolute>",
+  "stateFile": "<its deploy state file, absolute>",
+  "cloudflareAccountId": "<the office's 32-hex Cloudflare account id>",
+  "database": { "ref": "<project ref>", "pooler": "<pooler host>", "caFile": "<CA file, absolute>" }
+}
+```
+
+- **No secrets.** Exactly these keys: `database` is optional (`null` means migrations refuse), and its own keys are
+  exactly `ref`, `pooler` and `caFile`. Any other key, such as a password or a token, makes the deploy refuse. The
+  database password is typed per deploy and never stored.
+- **Outside the repository.** A settings file inside the app's own folder is refused.
+- It's at most 8 KB, and its values are checked by `parseRunnerLocal`.
+- The run record (`<site>.jsonl`) and the lock (`<site>.lock`) live beside it.
+- Sky writes it by hand. Nothing in Icathos writes it.
+
+**The build's two checks** (decision K: they land before the first real deploy). They come from a part's `build`
+field in the recipe. Galexii's is the web part's: `apps/web-host/public/_expo`, Expo's web export.
+1. **Before the part deploys: the built JavaScript points at the production API** (step 12, as `Update Galexii.ps1`
+   lines 251-253 check it).
+   - Some `*.js` file under the build folder must contain the origin of the recipe's own API check. The address
+     isn't repeated in the recipe.
+   - `scanBuilt` reads only plain files under that folder. It never follows a link, and stops at 5,000 files or
+     100 MB. File contents never leave it.
+   - Not found, or it can't tell: the run stops `failed`, and nothing of that part is deployed. Roll back is offered
+     only for a part this run already deployed.
+   - The build must also hold **exactly one** entry bundle, `entry-<16 to 64 hex>.js`; none or several stop the run
+     the same way.
+2. **After the part deploys: its pages load this run's bundle** (step 15). This is the `html-references-bundle` check
+   kind.
+   - The page must answer 200, and its HTML must load the exact quoted path, `entryUrl` + the entry file. Up to 64 KB
+     of the page is read.
+   - A page still served from a cache is asked again every 5 s within the check's wait (300 s). Then it's
+     `check-failed`, offering Roll back, and nothing rolls back by itself (Decision 19).
+   - The read-only status panel has no run. It judges these checks as a 200 and says the bundle is checked only during
+     a deploy, so it never claims the bundle matches.
 
 ## What reads the status (S4-D1)
 
@@ -65,6 +119,7 @@ recipe; until then the runner checks the recipe's live URLs only.
 | --- | --- |
 | `runner.ts` | The deploy runner (above). |
 | `runner-node.ts` | The runner's real effects (above). |
+| `deploy-child.ts` | The deploy process the office forks for one click (above). |
 | `recipes/recipe.ts` | The recipe type: data plus fixed commands (`{ exe, args, cwd }`), never a shell string. `recipeProblems` refuses unknown programs, arguments that aren't plain text, folders outside the site, URLs with a query or credentials, and secret-shaped or machine-local values. |
 | `recipes/galexii.ts` | Galexii's recipe, mapped step for step from `Update Galexii.ps1` (read only), with each step's lines and how Icathos's runner differs. |
 | `status.ts` | `SiteStatus`, the panel's input; the state-file parser, `judgeCheck`, `redact` and `whereOf`. Pure. |

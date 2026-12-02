@@ -3,6 +3,7 @@ import type { Config } from '../config.js';
 import { Auth } from '../auth.js';
 import { Accounts } from '../accounts.js';
 import { createDesktopProof } from '../desktop-proof.js';
+import { appRootOf, siteDeployer } from '../icathos-deploy.js';
 import { providerCommand } from '../agents.js';
 import type { AgentProvider } from '../../shared/providers.js';
 import { createModelCatalogues } from '../models.js';
@@ -20,6 +21,9 @@ export function createCore(ctx: Ctx, cfg: Config, publicDir: string): Core {
   const accounts = new Accounts(cfg.dataDir);
   // A fresh key every start, so only this machine's desktop shell can claim to be the desktop app.
   const desktopProof = createDesktopProof(cfg.dataDir);
+  // The owner's Deploy runs Icathos's runner as a child process; an install without it answers not-available.
+  const appRoot = appRootOf();
+  const siteDeploys = appRoot ? siteDeployer(appRoot, cfg.dataDir) : null;
   const auth = new Auth(cfg.verifier, cfg.salt, cfg.secret, accounts);
   const clients = new Map<string, Client>();
   // Kept on disk, so a restart doesn't wipe it.
@@ -47,5 +51,5 @@ export function createCore(ctx: Ctx, cfg: Config, publicDir: string): Core {
     if (err) console.error(`agent-office: --projects: ${err}`);
   }
   const floors = new Map<string, Floor>();
-  return { cfg, publicDir, accounts, desktopProof, auth, clients, chat, highScores, arcade, officeName, models, building, floors };
+  return { cfg, publicDir, accounts, desktopProof, siteDeploys, auth, clients, chat, highScores, arcade, officeName, models, building, floors };
 }

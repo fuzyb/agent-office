@@ -29,6 +29,8 @@ export interface Shot {
   click?: string;
   /** Inject an out-of-order event (a gap) through the real store at this many ms, before running on to `at`. */
   gapAt?: number;
+  /** A panels control to press with a real mouse click after advancing (a CSS selector), e.g. the Approvals button. */
+  press?: string;
 }
 
 export const SHOTS: Shot[] = [
@@ -58,6 +60,17 @@ export const SHOTS: Shot[] = [
   { name: 'dawn-1366x768', width: 1366, height: 768, at: 6000, query: 'hour=6.5' },
   { name: 'dusk-1920x1080', width: 1920, height: 1080, at: 6000, query: 'hour=18.5' },
   { name: 'work-landed-1920x1080', width: 1920, height: 1080, at: 28_000, select: 'fx-builder' },
+  // the assembled app's ways into the Stage 4 screens: the top bar's Approvals button opens the tray (the feed's
+  // approvals stream), a usage bar opens the Ledger, the Sites tab opens Sites; and the team channel showing the
+  // track stream's messages, the same ones the map draws as beams
+  { name: 'app-approvals-1920x1080', width: 1920, height: 1080, at: 6000, press: '.icp-approvals' },
+  { name: 'app-approvals-1366x768', width: 1366, height: 768, at: 6000, press: '.icp-approvals' },
+  { name: 'app-ledger-1920x1080', width: 1920, height: 1080, at: 6000, press: '.icp-usage[data-provider="claude"]' },
+  { name: 'app-ledger-1366x768', width: 1366, height: 768, at: 6000, press: '.icp-usage[data-provider="claude"]' },
+  { name: 'app-sites-1920x1080', width: 1920, height: 1080, at: 6000, press: '.icp-sites-tab' },
+  { name: 'app-sites-1366x768', width: 1366, height: 768, at: 6000, press: '.icp-sites-tab' },
+  { name: 'app-team-channel-1920x1080', width: 1920, height: 1080, at: 17_500, select: 'fx-builder' },
+  { name: 'app-team-channel-1366x768', width: 1366, height: 768, at: 17_500, select: 'fx-builder' },
   // stand-ups at the war table (the fixture track reports one running from 19 s to 25 s): walking there, gathered,
   // gathered at night, with reduced motion, walking back; and with no track stream, "not in the feed yet"
   { name: 'standup-walking-1366x768', width: 1366, height: 768, at: 20_600 },
@@ -106,6 +119,12 @@ export async function takeShots(out: string, port: number, shots: Shot[]): Promi
         await page.evaluate(() => window.__icathos!.advance(50));
         clicked = { at, hit, mapSelected: await page.evaluate(() => window.__icathos!.shown().selected), panelsSelected: await page.evaluate(() => window.__icathos!.panelsSelected?.() ?? null) };
       }
+      let pressed: unknown;
+      if (s.press) {
+        await page.click(s.press);
+        await page.evaluate(() => window.__icathos!.advance(50));
+        pressed = await page.evaluate(() => window.__icathos!.panelsScreen?.() ?? null);
+      }
       await assertAppPage(page, app); // refuse to capture anything but the app page
       await page.screenshot({ path: resolve(out, `${s.name}.png`) });
       const panels = await page.evaluate(() => {
@@ -113,7 +132,7 @@ export async function takeShots(out: string, port: number, shots: Shot[]): Promi
         return root ? { status: root.dataset.status ?? null, selected: window.__icathos!.panelsSelected?.() ?? null } : null;
       });
       const daylight = await page.evaluate(() => window.__icathos!.daylight());
-      results[s.name] = { at: s.at, stats: await page.evaluate(() => window.__icathos!.stats()), shown: await page.evaluate(() => window.__icathos!.shown()), daylight, panels, clicked, errors };
+      results[s.name] = { at: s.at, stats: await page.evaluate(() => window.__icathos!.stats()), shown: await page.evaluate(() => window.__icathos!.shown()), daylight, panels, clicked, pressed, errors };
       await page.close();
     }
   } finally {

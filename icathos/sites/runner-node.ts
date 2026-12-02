@@ -15,7 +15,7 @@
 
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { appendFile, mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, open, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Exe } from './recipes/recipe.js';
 import { nodeDeps as readDeps } from './read.js';
@@ -96,11 +96,55 @@ export function nodeRunnerDeps(): RunnerDeps {
     holders(dir) {
       return holdersOf(dir);
     },
+    scanBuilt: (dir, needle) => scanBuilt(dir, needle),
+    async fileNames(dir) {
+      try {
+        return (await readdir(dir, { withFileTypes: true })).filter((e) => e.isFile()).map((e) => e.name);
+      } catch {
+        return null;
+      }
+    },
     get: read.get,
     baseEnv: () => process.env,
     now: () => Date.now(),
     sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)),
   };
+}
+
+/** Check 1's bounds: at most this many `*.js` files, and this many bytes read in all. */
+export const SCAN_MAX_FILES = 5000;
+export const SCAN_MAX_BYTES = 100 * 1024 * 1024;
+
+/**
+ * Whether any `*.js` file under `dir` contains `needle` (check 1, as "Update Galexii.ps1" lines 251-253 search the
+ * build). Read only. Directory entries that are symlinks (or anything but a plain file or folder) are skipped, so
+ * nothing outside `dir` is read. `null` when `dir` can't be read or a bound is passed: unknown, never "found".
+ */
+export async function scanBuilt(dir: string, needle: string, max = { files: SCAN_MAX_FILES, bytes: SCAN_MAX_BYTES }): Promise<{ found: boolean; files: number } | null> {
+  if (!needle) return null;
+  let files = 0;
+  let bytes = 0;
+  const stack = [dir];
+  try {
+    if (!(await stat(dir)).isDirectory()) return null;
+    while (stack.length) {
+      const d = stack.pop()!;
+      for (const e of await readdir(d, { withFileTypes: true })) {
+        const p = join(d, e.name);
+        if (e.isDirectory()) stack.push(p);
+        else if (e.isFile() && e.name.endsWith('.js')) {
+          if (++files > max.files) return null;
+          const s = await stat(p);
+          bytes += s.size;
+          if (bytes > max.bytes) return null;
+          if ((await readFile(p, 'utf8')).includes(needle)) return { found: true, files };
+        }
+      }
+    }
+  } catch {
+    return null;
+  }
+  return { found: false, files };
 }
 
 /**

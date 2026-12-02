@@ -41,6 +41,9 @@ export const GALEXII: SiteRecipe = {
       changedPaths: null,
       versionStatus: wrangler(WEB_DIR, 'deployments', 'status'),
       rollback: wrangler(WEB_DIR, 'rollback', '{versionId}'),
+      // Expo's web export: the script's check (lines 251-253) searches these *.js files for the production API
+      // address, and index.html loads the entry bundle from /_expo/static/js/web/entry-<hash>.js.
+      build: { outDir: `${WEB_DIR}/public/_expo`, mustReferenceOriginOf: 'api-health', entryDir: 'static/js/web', entryUrl: '/_expo/static/js/web/' },
     },
   ],
   migrations: { dir: 'apps/api/src/db/migrations', stateKey: 'lastMigration', digits: 4 },
@@ -51,8 +54,8 @@ export const GALEXII: SiteRecipe = {
   checks: [
     { id: 'api-health', label: 'API', part: 'api', url: 'https://ao-hq-001-api.ao-hq-api.workers.dev/health', expect: 'json-ok' },
     { id: 'db-health', label: 'Database', part: 'api', url: 'https://ao-hq-001-api.ao-hq-api.workers.dev/v1/health/db', expect: 'json-db-up' },
-    { id: 'app', label: 'app.galexii.com', part: 'web', url: 'https://app.galexii.com/', expect: 'http-200' },
-    { id: 'workers-dev', label: 'Web app on workers.dev', part: 'web', url: 'https://galexii-web.ao-hq-api.workers.dev/', expect: 'http-200' },
+    { id: 'app', label: 'app.galexii.com', part: 'web', url: 'https://app.galexii.com/', expect: 'html-references-bundle' },
+    { id: 'workers-dev', label: 'Web app on workers.dev', part: 'web', url: 'https://galexii-web.ao-hq-api.workers.dev/', expect: 'html-references-bundle' },
   ],
   steps: [
     {
@@ -118,7 +121,9 @@ export const GALEXII: SiteRecipe = {
       n: 12, id: 'web-build', kind: 'build', title: 'Build the web app', part: 'web',
       commands: [npm('run', 'build:production', '-w', '@ao-hq/web-host')],
       when: 'When the web app has changes. Refuses unless the built JavaScript points at the production API.',
-      source: lines('243-259'), change: null, secret: null,
+      source: lines('243-259'),
+      change: 'As the script does, the built *.js files must contain the production API address (the origin of the API check); otherwise the web app is not deployed. The runner also reads the build\'s one entry bundle name, for the live check.',
+      secret: null,
     },
     {
       n: 13, id: 'web-rollback-point', kind: 'rollback-point', title: 'Record the web rollback point', part: 'web',
@@ -133,8 +138,8 @@ export const GALEXII: SiteRecipe = {
     },
     {
       n: 15, id: 'web-live-check', kind: 'verify', title: 'Check the web app is live', part: 'web', commands: [],
-      when: 'After the web deploy: app.galexii.com (up to 300 s) and its workers.dev address (up to 120 s) answer 200.',
-      source: lines('243-259'), change: 'Also checks the page references the new bundle. A failed check offers Roll back at once (Decision 19).', secret: null,
+      when: 'After the web deploy: app.galexii.com and its workers.dev address answer 200 and load the new entry bundle (each asked for up to 300 s).',
+      source: lines('243-259'), change: 'Also checks the page loads the bundle this run built (a page still served from a cache is asked again within the wait). A failed check offers Roll back at once (Decision 19).', secret: null,
     },
     {
       n: 16, id: 'record-state', kind: 'record', title: 'Record what is live', part: null, commands: [],
