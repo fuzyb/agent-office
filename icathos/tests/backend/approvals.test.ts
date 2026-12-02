@@ -89,6 +89,24 @@ test('only true records: a PR needs its repository, number, full head and matchi
     [{ kind: 'decision', id: 'd1' }, /no repository, PR or head/],
     [{ kind: 'decision', repo: null, pr: null, headSha: null }, /never starts with pr:/], // so a merge can never target a decision card
     [{ kind: 'nope' as never }, /unknown kind/],
+    // Reviewer D's probe (fuzyb/agent-office#56): each of these was accepted.
+    [{ verdict: { state: 'merged' as never, reviews: [{ reviewer: 'R', provider: 'claude', at: T0 }] } }, /approve or changes-needed/],
+    [{ verdict: { state: 'approve', reviews: [42 as never] } }, /a review is/],
+    [{ verdict: { state: 'approve', reviews: [{ reviewer: '', provider: 'claude', at: T0 }] } }, /a review is/],
+    [{ verdict: { state: 'approve', reviews: [{ reviewer: 'R', provider: 'gemini' as never, at: T0 }] } }, /a review is/],
+    [{ verdict: { state: 'approve', reviews: [{ reviewer: 'R', provider: null, at: 'yesterday' }] } }, /a review is/],
+    [{ verdict: 'approved' as never }, /approve or changes-needed/],
+    [{ checks: 'all-green-trust-me' as never }, /unknown checks state/],
+    [{ heldBy: { by: 7 as never, at: T0, reason: null } }, /who held it and when/],
+    [{ heldBy: { by: 'Sky', at: 'last week', reason: null } }, /who held it and when/],
+    [{ heldBy: { by: 'Sky', at: T0, reason: 5 as never } }, /hold reason/],
+    [{ updatedAt: 'yesterday' }, /updatedAt/],
+    [{ updatedAt: 'Dec 1 2026' }, /updatedAt/],
+    [{ media: [{ evil: true } as never] }, /media/],
+    [{ media: 'fx-media-1' as never }, /media/],
+    [{ media: Array.from({ length: 51 }, (_, i) => `m${i}`) }, /media/],
+    [{ source: 'trust-me' as never }, /unknown source/],
+    [{ risk: 'one reason' as never }, /reasons/],
   ];
   for (const [p, why] of bad) {
     assert.match(approvalProblem(prA(p)) ?? '', why, JSON.stringify(p));
@@ -96,6 +114,12 @@ test('only true records: a PR needs its repository, number, full head and matchi
   }
   assert.equal(approvalProblem(prA()), null);
   assert.equal(approvalProblem(prA({ kind: 'spend', id: 's1', repo: null, pr: null, headSha: null })), null);
+  // The true shapes still pass: every verdict state, a review with no known provider, a hold, media, each source.
+  for (const ok of [
+    { verdict: { state: 'changes-needed' as const, reviews: [{ reviewer: 'R', provider: null, at: '2026-12-01T17:00:00Z' }] } },
+    { heldBy: { by: 'Sky', at: '2026-12-01T17:00:00+01:00', reason: null } },
+    { media: ['fx-media-1', 'fx-media-2'] }, { checks: 'unknown' as const }, { source: 'fixture' as const },
+  ]) assert.equal(approvalProblem(prA(ok)), null, JSON.stringify(ok));
 });
 
 test('the tray: "not in the feed yet" until a source reports approvals; then open and held apart', () => {
@@ -141,9 +165,28 @@ test('the rules, in order: the card exists, PR only, the head has not moved, not
   assert.equal(check({ type: 'approval.hold', approvalId: approvalIdOf('example/fixture', 103) }), 'already-held');
   assert.equal(check({ type: 'approval.release', approvalId: approvalIdOf('example/fixture', 103) }), 'ok');
   assert.equal(check({ type: 'approval.release', approvalId: approvalIdOf('example/fixture', 101) }), 'not-held');
-  assert.equal(check({ type: 'approval.hold', approvalId: 'fx-spend-1', reason: 'Not this week' }), 'ok', 'any card can be held');
+  // Reviewer D's probe (fuzyb/agent-office#56): decision and spend cards are read only in Stage 4 (plan §1.6).
+  for (const id of ['fx-decision-1', 'fx-spend-1']) {
+    assert.equal(check({ type: 'approval.hold', approvalId: id, reason: 'Not this week' }), 'read-only', id);
+    assert.equal(check({ type: 'approval.release', approvalId: id }), 'read-only', id);
+  }
+  assert.equal(check({ type: 'approval.hold', approvalId: approvalIdOf('example/fixture', 101) }), 'ok', 'a PR card can be held');
   assert.equal(check({ type: 'approval.ask-changes', approvalId: 'fx-decision-1', text: 'more detail' }), 'not-mergeable', 'only a PR has an author');
   assert.equal(check({ type: 'approval.ask-changes', approvalId: approvalIdOf('example/fixture', 101), text: 'Rename the test.' }), 'ok');
+});
+
+test('a merge the office would refuse is refused up front: no approving verdict, or checks not passing (not-ready)', () => {
+  const s = createFixtureApprovals();
+  const card = s.approvals.find((a) => a.pr === 101)!;
+  const withCard = (p: Partial<Approval>) => {
+    const next = applyApprovalEvent(s, { epoch: s.epoch, seq: s.seq + 1, at: T0, event: { type: 'approval.upsert', approval: { ...(card as Approval), ...p } } });
+    return checkApprovalCommand(next, parseApprovalCommand(merge())!)?.code ?? 'ok';
+  };
+  assert.equal(withCard({}), 'ok');
+  assert.equal(withCard({ verdict: null }), 'not-ready');
+  assert.equal(withCard({ verdict: { state: 'changes-needed', reviews: [{ reviewer: 'Reviewer D', provider: 'claude', at: T0 }] } }), 'not-ready');
+  for (const checks of ['failing', 'pending', 'none', 'unknown'] as const) assert.equal(withCard({ checks }), 'not-ready', checks);
+  assert.equal(withCard({ headSha: OTHER, verdict: null }), 'head-moved', 'a moved head is said first');
 });
 
 test('nothing executes: the fixtures refuse a broken command with its rule, and answer a valid one not-available', () => {

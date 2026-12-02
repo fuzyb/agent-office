@@ -6,9 +6,11 @@
 // Two layers:
 // - `parseApprovalCommand`: the exact shape (unknown fields dropped, bounded text), for untrusted input.
 // - `checkApprovalCommand`: the same rules the office will apply before acting, against the current
-//   approvals: the card exists, its head has not moved, the method is squash (decision 4), the typed
-//   confirmation is the PR number, an owner-only change carries the second confirmation (M-6), and holds
-//   go held/released in order. A command that passes is still not executed by anything in icathos/.
+//   approvals: the card exists, only a PR card is acted on (decision and spend cards are read only in
+//   Stage 4: no merge, ask, hold or release), its head has not moved, it is approved with passing checks,
+//   the method is squash (decision 4), the typed confirmation is the PR number, an owner-only change
+//   carries the second confirmation (M-6), and holds go held/released in order. A command that passes is
+//   still not executed by anything in icathos/.
 
 import type { ReadonlyApprovalsEnvelope, ReadonlyApprovalsSnapshot } from './approvals.js';
 import { API_V2, REPO, SHA, approvalIdOf } from './approvals.js';
@@ -37,6 +39,10 @@ export type ApprovalErrorCode =
   | 'head-moved'
   /** Only a PR can be merged (decision and spend cards are read only in Stage 4). */
   | 'not-mergeable'
+  /** Decision and spend cards are read only in Stage 4 (plan §1.6): no hold or release either. */
+  | 'read-only'
+  /** The card isn't ready: no approving verdict at its head, or its checks aren't passing (the office would refuse too). */
+  | 'not-ready'
   | 'confirm-mismatch'
   | 'owner-only-confirm'
   | 'held'
@@ -97,6 +103,8 @@ export function checkApprovalCommand(s: ReadonlyApprovalsSnapshot, c: ApprovalCo
       if (a.kind !== 'pr') return { code: 'not-mergeable', message: 'Only a pull request can be merged here.' };
       if (a.headSha !== c.headSha) return { code: 'head-moved', message: 'Changed since you looked: the pull request has a new head. Look again before merging.' };
       if (a.heldBy) return { code: 'held', message: 'It is on hold. Release the hold first.' };
+      if (a.verdict?.state !== 'approve') return { code: 'not-ready', message: 'It has no approving review at this head yet.' };
+      if (a.checks !== 'passing') return { code: 'not-ready', message: `Its required checks are not passing (${a.checks}).` };
       if (c.confirm.trim() !== String(c.pr)) return { code: 'confirm-mismatch', message: `Type the pull request number (${c.pr}) to confirm.` };
       if (a.ownerOnly.length && c.ownerOnlyConfirm !== OWNER_ONLY_CONFIRM) {
         return { code: 'owner-only-confirm', message: `This is an owner-only change (${a.ownerOnly.join('; ')}). Type "${OWNER_ONLY_CONFIRM}" to confirm.` };
@@ -105,8 +113,10 @@ export function checkApprovalCommand(s: ReadonlyApprovalsSnapshot, c: ApprovalCo
     case 'approval.ask-changes':
       return a.kind === 'pr' ? null : { code: 'not-mergeable', message: 'Only a pull request has an author to ask.' };
     case 'approval.hold':
+      if (a.kind !== 'pr') return { code: 'read-only', message: 'Decision and spend cards are read only in Stage 4.' };
       return a.heldBy ? { code: 'already-held', message: `It is already on hold (by ${a.heldBy.by}).` } : null;
     case 'approval.release':
+      if (a.kind !== 'pr') return { code: 'read-only', message: 'Decision and spend cards are read only in Stage 4.' };
       return a.heldBy ? null : { code: 'not-held', message: 'It is not on hold.' };
   }
 }

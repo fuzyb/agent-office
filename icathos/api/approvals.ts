@@ -114,6 +114,21 @@ export const MAX_TITLE = 200;
 export const MAX_SUMMARY = 2000;
 export const MAX_REASON = 300;
 export const MAX_REASONS = 12;
+/** A reviewer's or holder's name, and a media id. */
+export const MAX_NAME = 200;
+export const MAX_REVIEWS = 8;
+export const MAX_MEDIA = 50;
+
+// Every value of the v1 model's unions (a Record, so a value added there must be added here to compile).
+const CHECKS: Record<ChecksState, true> = { passing: true, failing: true, pending: true, none: true, unknown: true };
+const SOURCES: Record<FactSource, true> = { hook: true, command: true, office: true, provider: true, fixture: true };
+const PROVIDERS: Record<Provider, true> = { claude: true, codex: true };
+const VERDICTS: Record<ApprovalVerdict['state'], true> = { approve: true, 'changes-needed': true };
+const oneOf = (set: Record<string, true>, v: unknown): boolean => typeof v === 'string' && Object.prototype.hasOwnProperty.call(set, v);
+const isName = (v: unknown): boolean => typeof v === 'string' && v.trim() !== '' && v.length <= MAX_NAME;
+/** An ISO 8601 time with a zone, as the stream writes them (`2026-12-01T17:00:00.000Z`). */
+export const isIsoTime = (v: unknown): v is Iso =>
+  typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(v) && Number.isFinite(Date.parse(v));
 
 /** The id of a PR's approval. */
 export function approvalIdOf(repo: string, pr: number): string {
@@ -134,11 +149,30 @@ export function approvalProblem(a: DeepReadonly<Approval>): string | null {
   } else if (a.repo !== null || a.pr !== null || a.headSha !== null) return `a ${a.kind} approval has no repository, PR or head`;
   else if (a.id.startsWith('pr:')) return `a ${a.kind} approval's id never starts with pr: (only a PR's does)`;
   for (const list of [a.risk, a.ownerOnly]) {
-    if (list.length > MAX_REASONS || list.some((r) => typeof r !== 'string' || r.trim() === '' || r.length > MAX_REASON)) return 'bad reasons';
+    if (!Array.isArray(list) || list.length > MAX_REASONS || list.some((r) => typeof r !== 'string' || r.trim() === '' || r.length > MAX_REASON)) return 'bad reasons';
   }
-  if (a.verdict && a.verdict.reviews.length === 0) return 'a verdict names the reviews behind it';
+  if (a.verdict !== null) {
+    const v = a.verdict as unknown as Record<string, unknown> | undefined;
+    if (typeof v !== 'object' || v === null || !oneOf(VERDICTS, v.state)) return 'a verdict is approve or changes-needed';
+    if (!Array.isArray(v.reviews) || v.reviews.length === 0) return 'a verdict names the reviews behind it';
+    if (v.reviews.length > MAX_REVIEWS) return 'too many reviews';
+    for (const r of v.reviews as unknown[]) {
+      const x = r as Record<string, unknown> | null;
+      if (typeof x !== 'object' || x === null || !isName(x.reviewer) || !(x.provider === null || oneOf(PROVIDERS, x.provider)) || !isIsoTime(x.at)) {
+        return 'a review is {reviewer, provider (claude, codex or null), at (an ISO time)}';
+      }
+    }
+  }
+  if (!oneOf(CHECKS, a.checks)) return `unknown checks state ${String(a.checks)}`;
   if (a.mergeOrder !== null && (!Number.isSafeInteger(a.mergeOrder) || a.mergeOrder < 1)) return 'merge order counts from 1';
-  if (a.heldBy && a.heldBy.reason !== null && a.heldBy.reason.length > MAX_REASON) return 'hold reason too long';
+  if (a.heldBy !== null) {
+    const h = a.heldBy as unknown as Record<string, unknown> | undefined;
+    if (typeof h !== 'object' || h === null || !isName(h.by) || !isIsoTime(h.at)) return 'a hold names who held it and when (an ISO time)';
+    if (h.reason !== null && (typeof h.reason !== 'string' || h.reason.length > MAX_REASON)) return 'hold reason too long';
+  }
+  if (!Array.isArray(a.media) || a.media.length > MAX_MEDIA || a.media.some((m) => !isName(m))) return 'media are a list of ids';
+  if (!oneOf(SOURCES, a.source)) return `unknown source ${String(a.source)}`;
+  if (!isIsoTime(a.updatedAt)) return 'updatedAt is an ISO time';
   return null;
 }
 

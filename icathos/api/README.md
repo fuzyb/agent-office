@@ -234,7 +234,11 @@ The design is §1.6 of `../docs/stage4-plan.md` (S4-M2), with Sky's approved def
     stream's own messages (`approvals-hello` with `apiVersion: 2`, and so on);
   - the fixtures are in `../server/fixtures.ts`: `createFixtureApprovals()` and `answerFixtureApprovalCommand()`.
 - **Kinds:** `pr` is a pull request whose QA is ready with a review that counts at its exact head. `decision` and
-  `spend` are read only in Stage 4. `inFeed: false` means "not in the feed yet"; never read it as "none".
+  `spend` are read only in Stage 4: no merge, ask, hold or release (`read-only`). `inFeed: false` means "not in
+  the feed yet"; never read it as "none".
+- **Records are true or refused.** `approvalProblem` checks every field: the kind and id; a PR's repository,
+  number and full head; the reason lists; a verdict's state and each review (`reviewer`, `provider`, an ISO `at`);
+  the checks state; the merge order; a hold's `by` and ISO `at`; the media ids; the source; and an ISO `updatedAt`.
 - **The commands are contract and validation only. Nothing in `icathos/` executes them;** the office does, in
   S4-M4. They are:
   - `approval.merge {repo, pr, headSha, method: 'squash', confirm, ownerOnlyConfirm}`;
@@ -243,9 +247,10 @@ The design is §1.6 of `../docs/stage4-plan.md` (S4-M2), with Sky's approved def
   - `approval.release {approvalId}`.
 - **`checkApprovalCommand` applies the office's rules in order:**
   - the card exists;
-  - only a PR can be merged;
+  - only a PR card is acted on (`not-mergeable` for a merge or ask, `read-only` for a hold or release);
   - the head hasn't moved (`head-moved` means "changed since you looked");
   - it isn't on hold;
+  - it has an approving verdict and passing checks (`not-ready`, which the office would refuse too);
   - `confirm` is the PR number as typed;
   - an owner-only card needs `ownerOnlyConfirm` to be exactly `OWNER_ONLY_CONFIRM`;
   - a card is held once and released once.
