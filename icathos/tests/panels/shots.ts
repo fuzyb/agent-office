@@ -314,7 +314,9 @@ export async function run(out: string, port: number): Promise<{ failures: string
     // The side panels: rundown, districts, unit card, chat bar, team channel.
     await sideChecks(browser, (page, query) => open(page, port, query), (page, name) => shoot(page, name), (ok, what) => check(failures, ok, what), results);
 
-    // A short recording (page frames only, through the guard): units are selected in turn (as clicks on the map would), the card follows;
+    // A short recording (page frames only, through the guard): the rundown's detail scrolls through the
+    // briefing, then the Evening switch shows the wrap-up and Morning brings the rundown back; units are
+    // selected in turn (as clicks on the map would), the card follows;
     // a message is typed and sent (the preview refuses it, and says so); Send home asks to confirm;
     // a usage reading arrives; the store goes "Resyncing · not live" and back.
     {
@@ -322,6 +324,14 @@ export async function run(out: string, port: number): Promise<{ failures: string
       await open(page, port);
       const rec = guardedRecorder(page, target, 10);
       await rec.hold(1000);
+      for (const y of [90, 180, 270, 360]) {
+        await page.evaluate((top) => document.querySelector('.icp-rd-detail')!.scrollTo({ top }), y);
+        await rec.hold(500);
+      }
+      await page.click('.icp-kind[data-kind="evening"]');
+      await rec.hold(1500);
+      await page.click('.icp-kind[data-kind="morning"]');
+      await rec.hold(900);
       for (const id of ['fx-codex-chief', 'fx-designer', 'fx-reviewer', 'fx-builder']) {
         await page.evaluate((w) => window.__icathosPanels!.select(w), id);
         await rec.hold(900);

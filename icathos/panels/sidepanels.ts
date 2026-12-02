@@ -71,6 +71,7 @@ export function createLeftColumn(onKind: (kind: RundownKind) => void = () => {})
   const districts = h('section', { class: 'icp-glass icp-district-panel', 'aria-labelledby': 'icp-districts-h' }, h('h2', { class: 'icp-h', id: 'icp-districts-h' }, 'Districts'), list);
   const el = h('aside', { class: 'icp-left icp-interactive', 'aria-label': 'Rundown and districts' }, rundown, districts);
   let detailKey = '';
+  let detailKind: RundownKind | null = null;
 
   function renderRundown(ready: boolean, r: RundownView | null, kind: RundownKind): void {
     setText(title, RUNDOWN_TITLES[kind]);
@@ -88,6 +89,9 @@ export function createLeftColumn(onKind: (kind: RundownKind) => void = () => {})
     const key = r ? JSON.stringify(r) : `none:${ready}:${kind}`;
     if (key === detailKey) return;
     detailKey = key;
+    // Another briefing starts at its top; the same one updated keeps its scroll position.
+    if (kind !== detailKind) detail.scrollTop = 0;
+    detailKind = kind;
     if (!r) {
       detail.replaceChildren(h('p', { class: 'icp-headline' }, ready ? `The ${RUNDOWN_TITLES[kind].toLowerCase()} is ${NOT_IN_FEED}; it appears here when the Stage 3 feed is connected.` : '…'));
       return;
