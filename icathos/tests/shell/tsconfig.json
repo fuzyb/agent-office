@@ -10,5 +10,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["./*.ts", "../../shell/security.ts", "../../shell/protocol.ts", "../../shell/ipc.ts", "../../shell/backend.ts"]
+  "include": ["./*.ts", "../../shell/security.ts", "../../shell/protocol.ts", "../../shell/ipc.ts", "../../shell/backend.ts", "../../shell/office.ts", "../../shell/app-protocol.ts"]
 }
