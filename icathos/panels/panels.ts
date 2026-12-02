@@ -18,7 +18,8 @@ import type { WorkerId } from '../api/model.js';
 import type { Command, CommandResult } from '../api/protocol.js';
 import { districtViews } from './derive.js';
 import { createMediaViewer } from './media.js';
-import type { MediaRef } from './media-shim.js';
+import type { DeepReadonly } from '../api/own.js';
+import type { MediaRef } from '../api/track.js';
 import { mediaFor } from './media-view.js';
 import { h, setText } from './dom.js';
 import { createSyncGuard } from './sync-view.js';
@@ -47,12 +48,11 @@ export interface PanelsOptions {
    */
   onCommand?(command: Command): Promise<CommandResult>;
   /**
-   * TEMPORARY stand-in for the track stream's `media` (fuzyb/agent-office#40) until the panels read it:
-   * every media reference the feed has. Without it, the unit card says screenshots and recordings are
-   * "not in the feed yet". When fuzyb/agent-office#40 merges, the panels read `track.media` and this
-   * option goes.
+   * Every media reference the feed has: the track stream's `media` (icathos/api/track.ts), until the
+   * panels take the whole track stream (fuzyb/agent-office#43's `updateTrack`), when this option goes.
+   * Without it, the unit card says screenshots and recordings are "not in the feed yet".
    */
-  media?(): readonly MediaRef[];
+  media?(): readonly DeepReadonly<MediaRef>[];
 }
 
 export interface Panels {

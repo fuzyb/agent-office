@@ -1,20 +1,18 @@
-// What the panels show of screenshots and recordings (Stage 3 media references, fuzyb/agent-office#40),
+// What the panels show of screenshots and recordings (Stage 3 media references, icathos/api/track.ts),
 // worked out from the references alone. Pure, no DOM, never writes to its input.
 //
-// Rules (icathos/api/README.md in fuzyb/agent-office#40, Media):
+// Rules (icathos/api/README.md, "Stage 3: the track stream", Media):
 // - `url` is `null` (the office doesn't serve the file yet) or a same-origin `/api/icathos/media/<id>`
-//   path. Nothing else is ever loaded: any other value is treated as not served, so a reference can
-//   never make the app fetch from elsewhere. (The same rule as the contract's `MEDIA_URL` /
-//   `isMediaUrl`, which replace `servedUrl` here when fuzyb/agent-office#40 merges.)
+//   path, by the contract's own `isMediaUrl`. Nothing else is ever loaded: any other value is treated
+//   as not served, so a reference can never make the app fetch from elsewhere.
 // - With no file, the title, kind and role are shown, and the panel says the file isn't served yet.
+import type { DeepReadonly } from '../api/own.js';
+import { isMediaUrl, type MediaKind, type MediaRef, type MediaRole } from '../api/track.js';
 import { clockTime } from './format.js';
-import type { MediaKind, MediaRef, MediaRole } from './media-shim.js';
 
-const MEDIA_PATH = /^\/api\/icathos\/media\/[A-Za-z0-9_-]{1,64}$/;
-
-/** The file's same-origin path when the reference may be loaded, else `null` (shown as "not served yet"). */
-export function servedUrl(url: string | null): string | null {
-  return typeof url === 'string' && MEDIA_PATH.test(url) ? url : null;
+/** The file's same-origin path when the reference may be loaded (the contract's `isMediaUrl`), else `null` ("not served yet"). */
+export function servedUrl(url: unknown): string | null {
+  return typeof url === 'string' && isMediaUrl(url) ? url : null;
 }
 
 const KIND: Record<MediaKind, string> = { image: 'screenshot', video: 'recording' };
@@ -34,7 +32,7 @@ export interface MediaItemView {
  * The media for one unit: references on its current task or made by it, oldest first (so "before"
  * comes ahead of "after"), each once.
  */
-export function mediaFor(refs: readonly MediaRef[], workerId: string | null, taskId: string | null, timeZone: string): MediaItemView[] {
+export function mediaFor(refs: readonly DeepReadonly<MediaRef>[], workerId: string | null, taskId: string | null, timeZone: string): MediaItemView[] {
   return refs
     .filter((m) => (workerId !== null && m.workerId === workerId) || (taskId !== null && m.taskId === taskId))
     .slice()

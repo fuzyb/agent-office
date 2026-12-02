@@ -1,7 +1,7 @@
 // The owner's rule: the panels consume icathos/api/ and never redefine it. #21 is on main, so the
 // temporary shim (panels/contract.ts) is gone and the panels import the contract's own types. These
 // tests hold that: no shim, no panel type that redeclares an API name, and nothing from the API but
-// its types and its two display helpers.
+// its types, its two display helpers and its media-URL rule (`isMediaUrl`).
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -42,7 +42,7 @@ test('no panel redeclares a type the API exports', () => {
   assert.deepEqual(clashes, []);
 });
 
-test('from the API the panels take only types, plus describeWindow and describeToday', () => {
+test('from the API the panels take only types, plus describeWindow, describeToday and isMediaUrl', () => {
   const values: string[] = [];
   for (const f of sources(panels)) {
     for (const m of code(f).matchAll(/^import (?!type )\{([^}]*)\} from '((?:\.\.\/)+api\/[\w-]+\.js)'/gm)) {
@@ -50,5 +50,6 @@ test('from the API the panels take only types, plus describeWindow and describeT
       for (const n of names) values.push(`${rel(f)}: ${n} from ${m[2]}`);
     }
   }
-  assert.deepEqual(values.sort(), ['panels/usage-view.ts: describeToday from ../api/usage.js', 'panels/usage-view.ts: describeWindow from ../api/usage.js']);
+  // isMediaUrl: the contract's own rule for which media files may be loaded (only same-origin media paths).
+  assert.deepEqual(values.sort(), ['panels/media-view.ts: isMediaUrl from ../api/track.js', 'panels/usage-view.ts: describeToday from ../api/usage.js', 'panels/usage-view.ts: describeWindow from ../api/usage.js']);
 });

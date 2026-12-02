@@ -1,20 +1,21 @@
 // Stage 3 media (handoff item 6) and progress (item 5): which files a unit's card shows, that nothing
 // is ever loaded from outside the app's origin, the viewer's zoom steps, the definition-of-done wording
-// and the districts' progress items; and the temporary mirror of MediaRef is minimal, read-only,
-// marked and logic-free.
+// and the districts' progress items. Media references are the contract's own (icathos/api/track.ts),
+// read from the backend's own track fixture: no mirror and no copied fixture.
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { FIXTURE_SNAPSHOT } from '../../panels/fixture-snapshot.js';
 import { deepFreeze } from '../../panels/freeze.js';
-import { MEDIA_FIXTURE } from '../../panels/media-fixture.js';
-import type { MediaRef } from '../../panels/media-shim.js';
+import type { DeepReadonly } from '../../api/own.js';
+import { isMediaUrl, type MediaRef } from '../../api/track.js';
+import { createFixtureTrackBackend } from '../../server/track-fixtures.js';
 import { mediaFor, nextZoom, servedUrl, ZOOM_STEPS } from '../../panels/media-view.js';
 import { districtRows, unitView } from '../../panels/side-view.js';
 
 const TZ = 'America/New_York';
-const M = deepFreeze(structuredClone(MEDIA_FIXTURE));
+const M = createFixtureTrackBackend().trackSnapshot().media;
 const S = FIXTURE_SNAPSHOT;
 
 test("a unit's media: on its task or made by it, oldest first, with role, kind and time", () => {
@@ -33,7 +34,7 @@ test('nothing is loaded from outside the app: only a same-origin /api/icathos/me
   for (const bad of [null, 'https://example.com/x.png', '//example.com/api/icathos/media/x', '/api/icathos/media/../../secret', '/api/icathos/media/', 'javascript:alert(1)', 'data:image/png;base64,AAAA', '/api/icathos/media/a b', `/api/icathos/media/${'x'.repeat(65)}`]) {
     assert.equal(servedUrl(bad), null, String(bad));
   }
-  const odd: MediaRef = { ...M[0], id: 'x', url: 'https://example.com/x.png' };
+  const odd = deepFreeze({ ...structuredClone(M[0]), id: 'x', url: 'https://example.com/x.png' }) as DeepReadonly<MediaRef>;
   assert.equal(mediaFor([odd], 'fx-builder', null, TZ)[0].url, null);
 });
 
@@ -58,34 +59,18 @@ test("each district's progress items: task progress summed over its tasks that r
   ]);
 });
 
-// ── The temporary mirror of fuzyb/agent-office#40's MediaRef ─────────────────
+// ── On the contract: no mirror, and the contract's own URL rule ─────────────
 
 const panels = path.resolve(import.meta.dirname, '../../panels');
-const shim = readFileSync(path.join(panels, 'media-shim.ts'), 'utf8').replace(/\r\n/g, '\n');
-const code = shim.replace(/\/\/.*$/gm, '');
 
-test('the media mirror is marked TEMPORARY, names fuzyb/agent-office#40 and its head, and holds no logic or values', () => {
-  assert.equal(shim.split('\n')[0], '// TEMPORARY read-only mirror of MediaRef in icathos/api/track.ts (fuzyb/agent-office#40) at c9478ef; deleted when it merges.');
-  assert.match(shim, /c9478ef1f9832ca2bd247cd4e038d997cbd60cb4/);
-  assert.doesNotMatch(code, /\bfunction\b|=>|\bclass\b|\b(const|let|var|enum)\s/);
-  const fields = [...code.matchAll(/^\s+(readonly\s+)?(\w+)\??:\s/gm)];
-  assert.equal(fields.length, 8, 'the eight fields the panels read');
-  assert.deepEqual(fields.filter((m) => !m[1]).map((m) => m[2]), [], 'every field is readonly');
+test('the temporary media mirror and its copied fixture are gone; the panels use icathos/api/track.ts', () => {
+  assert.ok(!existsSync(path.join(panels, 'media-shim.ts')), 'panels/media-shim.ts is deleted');
+  assert.ok(!existsSync(path.join(panels, 'media-fixture.ts')), 'panels/media-fixture.ts is deleted');
 });
 
-test('the media mirror is minimal: every field it declares is read by the panels', () => {
-  const declared = [...code.matchAll(/readonly (\w+)\??:/g)].map((m) => m[1]);
-  const others = readdirSync(panels)
-    .filter((f) => f.endsWith('.ts') && !['media-shim.ts', 'media-fixture.ts'].includes(f))
-    .map((f) => readFileSync(path.join(panels, f), 'utf8'))
-    .join('\n');
-  assert.deepEqual(declared.filter((f) => !new RegExp(`\\.${f}\\b`).test(others)), []);
-});
-
-test('only the preview and the tests read the temporary media fixture', () => {
-  const users = readdirSync(panels, { recursive: true })
-    .map(String)
-    .filter((f) => f.endsWith('.ts') && f !== 'media-fixture.ts')
-    .filter((f) => /media-fixture\.js/.test(readFileSync(path.join(panels, f), 'utf8')));
-  assert.deepEqual(users.map((f) => f.replace(/\\/g, '/')), ['preview/main.ts']);
+test("servedUrl is exactly the contract's isMediaUrl, minus null", () => {
+  for (const u of ['/api/icathos/media/fx-1', 'https://example.com/x.png', '/api/icathos/media/../x', 'data:image/png;base64,AA', '']) {
+    assert.equal(servedUrl(u) !== null, isMediaUrl(u), u);
+  }
+  assert.equal(servedUrl(null), null);
 });
