@@ -1,7 +1,8 @@
 // The owner's commands on POST /api/icathos/command (Stage 4, S4-M4; icathos/docs/stage4-plan.md §1.4):
 // approval.*, site.* and app.*. AUTHORIZATION AND VALIDATION ONLY: nothing here merges, deploys or
 // updates. Every command that passes every check is answered `not-available` until its executor lands
-// (S4-M3 the owner's merge, S4-M5 the approvals feed, S4-D2 the deploy runner, S4-U2 the update gate).
+// (S4-M3 the owner's merge, S4-M5 the approvals feed, S4-D3 roll back, S4-U2 the update gate). site.deploy
+// is wired (decision K): the route hands it to the deploy runner (../../icathos-deploy.ts).
 //
 // Who may (checked by `ownerGate`, after the route's own gates: same origin, JSON only, `x-icathos: 1`,
 // rate limit, size):
@@ -44,14 +45,67 @@ export type OwnerCommand =
   | { type: 'approval.ask-changes'; approvalId: string; text: string }
   | { type: 'approval.hold'; approvalId: string; reason: string | null }
   | { type: 'approval.release'; approvalId: string }
-  /** Deploy `commit` of a site's main; `scope: 'web'` is "Deploy web only". `confirm`: "<site> <short commit>". */
-  | { type: 'site.deploy'; siteId: string; scope: 'all' | 'web'; commit: string; confirm: string }
+  /**
+   * Deploy `commit` of a site's main; `scope: 'web'` is "Deploy web only". `confirm`: "<site> <short commit>".
+   * `migrations`, only when migrations wait (decision K; Decision 17 (a)): the second typed confirmation
+   * (`migrateConfirmText`) and the database password from the sheet's masked field, for this one deploy.
+   */
+  | { type: 'site.deploy'; siteId: string; scope: 'all' | 'web'; commit: string; confirm: string; migrations: { confirm: string; password: OneStepPassword } | null }
   /** Roll a site back to its recorded rollback point. `confirm`: the site's id. */
   | { type: 'site.rollback'; siteId: string; confirm: string }
   /** Update Icathos to `sha`, restarting when idle or now. `confirm`: the short SHA. */
   | { type: 'app.update'; sha: string; when: 'idle' | 'now'; confirm: string };
 
 export type OwnerRefusalCode = 'not-owner' | 'desktop-only' | 'confirm-mismatch' | 'not-available';
+
+const HIDDEN = '[hidden]';
+
+/**
+ * The database password from one `site.deploy` (decision K; Decision 17 (a)): built straight from the request body,
+ * with no other copy kept. It can be handed on once (`take`, to the deploy process) and is then gone. It never prints:
+ * `String()`, JSON and `util.inspect` all say "[hidden]". The same rules as icathos/sites/runner.ts `DeployPassword`,
+ * which src/ can't import.
+ */
+export class OneStepPassword {
+  #value: string | null;
+
+  constructor(value: string) {
+    this.#value = value;
+  }
+
+  take(): string {
+    const v = this.#value;
+    if (v === null) throw new Error('The database password was already used or dropped.');
+    this.#value = null;
+    return v;
+  }
+
+  drop(): void {
+    this.#value = null;
+  }
+
+  get held(): boolean {
+    return this.#value !== null;
+  }
+
+  toString(): string {
+    return HIDDEN;
+  }
+
+  toJSON(): string {
+    return HIDDEN;
+  }
+
+  [Symbol.for('nodejs.util.inspect.custom')](): string {
+    return `OneStepPassword ${HIDDEN}`;
+  }
+}
+
+/** A password the runner takes: 1 to 200 characters, no control characters (runner.ts `DeployPassword`). */
+const isPassword = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200 && !/[\u0000-\u001f\u007f]/.test(v);
+
+/** What the owner types to confirm that a deploy's migrations change the production database, which no button rolls back. */
+export const migrateConfirmText = (siteId: string) => `migrate ${siteId} database`;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 /**
@@ -100,10 +154,13 @@ export function parseOwnerCommand(v: unknown): OwnerCommand | null {
     }
     case 'approval.release':
       return keysAre(v, ['type', 'approvalId']) && isApprovalId(v.approvalId) ? { type: 'approval.release', approvalId: v.approvalId } : null;
-    case 'site.deploy':
-      if (!keysAre(v, ['type', 'siteId', 'scope', 'commit', 'confirm']) || !isSlug(v.siteId) || (v.scope !== 'all' && v.scope !== 'web')) return null;
+    case 'site.deploy': {
+      if (!keysAre(v, ['type', 'siteId', 'scope', 'commit', 'confirm'], ['migrations']) || !isSlug(v.siteId) || (v.scope !== 'all' && v.scope !== 'web')) return null;
       if (typeof v.commit !== 'string' || !COMMIT.test(v.commit) || !isText(v.confirm, 120)) return null;
-      return { type: 'site.deploy', siteId: v.siteId, scope: v.scope, commit: v.commit, confirm: v.confirm };
+      const m = v.migrations ?? null;
+      if (m !== null && (!isObj(m) || !keysAre(m, ['confirm', 'password']) || !isText(m.confirm, 120) || !isPassword(m.password))) return null;
+      return { type: 'site.deploy', siteId: v.siteId, scope: v.scope, commit: v.commit, confirm: v.confirm, migrations: m === null ? null : { confirm: m.confirm as string, password: new OneStepPassword(m.password as string) } };
+    }
     case 'site.rollback':
       return keysAre(v, ['type', 'siteId', 'confirm']) && isSlug(v.siteId) && isText(v.confirm, 120) ? { type: 'site.rollback', siteId: v.siteId, confirm: v.confirm } : null;
     case 'app.update':
@@ -122,10 +179,17 @@ export const PROXY_HEADERS = ['forwarded', 'x-forwarded-for', 'x-real-ip', 'cf-c
  * the office and none on the request, a loopback peer, and this run's desktop proof.
  */
 export function fromDesktop(req: http.IncomingMessage, trustProxy: boolean, proof: { matches(presented: unknown): boolean }): boolean {
+  return desktopNetwork(req, trustProxy) && proof.matches(req.headers['x-icathos-desktop-proof']);
+}
+
+/**
+ * The network half of `fromDesktop`: no proxy in front of the office or on the request, and a loopback peer. These
+ * are facts of the request, fixed once it arrived, so a deploy keeps them from the click and asks the proof afresh.
+ */
+export function desktopNetwork(req: http.IncomingMessage, trustProxy: boolean): boolean {
   if (trustProxy) return false;
   if (PROXY_HEADERS.some((h) => req.headers[h] !== undefined)) return false;
-  if (!LOOPBACK.test(req.socket?.remoteAddress ?? '')) return false;
-  return proof.matches(req.headers['x-icathos-desktop-proof']);
+  return LOOPBACK.test(req.socket?.remoteAddress ?? '');
 }
 
 export type Refusal = { status: number; code: OwnerRefusalCode; message: string };
@@ -164,7 +228,11 @@ export function confirmRefusal(c: OwnerCommand): Refusal | null {
       if (c.ownerOnlyConfirm !== null && c.ownerOnlyConfirm.trim() !== OWNER_ONLY_CONFIRM) return no(`For an owner-only change, type "${OWNER_ONLY_CONFIRM}".`);
       return null;
     case 'site.deploy':
-      return same(c.confirm, `${c.siteId} ${c.commit.slice(0, 7)}`) ? null : no(`Type "${c.siteId} ${c.commit.slice(0, 7)}" (the site and the commit going live) to confirm.`);
+      if (!same(c.confirm, `${c.siteId} ${c.commit.slice(0, 7)}`)) return no(`Type "${c.siteId} ${c.commit.slice(0, 7)}" (the site and the commit going live) to confirm.`);
+      if (c.migrations && !same(c.migrations.confirm, migrateConfirmText(c.siteId))) {
+        return no(`The migrations change the production database, and no button rolls them back. Type "${migrateConfirmText(c.siteId)}" to confirm that.`);
+      }
+      return null;
     case 'site.rollback':
       return same(c.confirm, c.siteId) ? null : no(`Type "${c.siteId}" to confirm the rollback.`);
     case 'app.update':
@@ -174,13 +242,16 @@ export function confirmRefusal(c: OwnerCommand): Refusal | null {
   }
 }
 
-/** What each command answers once it passes every check: nothing runs it in this build. */
+/**
+ * What each command answers once it passes every check, when nothing runs it in this build. `site.deploy` runs
+ * through the deploy runner (decision K, icathos-deploy.ts) and answers this only when the office has no runner.
+ */
 export const NOT_WIRED: Record<OwnerCommandType, string> = {
   'approval.merge': "Checked and confirmed, but the owner's merge isn't built yet (S4-M3). Nothing was merged.",
   'approval.ask-changes': "Approvals aren't in the office's feed yet (S4-M5), so there's no author to ask. Nothing was sent.",
   'approval.hold': "Approvals aren't in the office's feed yet (S4-M5). Nothing was held.",
   'approval.release': "Approvals aren't in the office's feed yet (S4-M5). Nothing was released.",
-  'site.deploy': "Checked and confirmed, but the deploy runner isn't built yet (S4-D2). Nothing was deployed.",
+  'site.deploy': "Checked and confirmed, but this office can't start the deploy runner. Nothing was deployed.",
   'site.rollback': "Checked and confirmed, but the deploy runner isn't built yet (S4-D2). Nothing was rolled back.",
   'app.update': "Checked and confirmed, but Update & Restart isn't built yet (S4-U2). Nothing was updated.",
 };

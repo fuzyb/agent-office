@@ -92,7 +92,7 @@ panels.select(workerId);
   shown in Stage 2" instead. Districts count and order by those three only.
 - **Stage 3 lifts that rule for `paused` only, on the unit card** (Pause and Resume, Sky's decision B,
   fuzyb/ai-operations-hq#26 7331868919). When the feed reports a worker `paused` (the live adapter does
-  once a held worker is at rest, with the source `command`), its card reads **Paused**: a violet ring, a
+  once a held worker is at rest, with the source `command`), its card reads **Paused**: the mockup's paused grey ring (`#7f86a3`, as on the map), a
   pause mark in the pill, the avatar and task bar dimmed, the note "Paused by the owner: it takes no new
   turn until it is resumed.", and its last message shown. **"Paused" comes from the feed only:** pressing
   Pause draws nothing (the status line says "Pause accepted for …"), and the card stays Paused after
@@ -130,7 +130,8 @@ panels.select(workerId);
 | Usage bars, reset times | `snapshot.usage[]` session and weekly windows, by the `describeWindow` rule, in the reading's time zone |
 | Today's share | `usage[].today` (`usedPctOfWeekly`, `throughObservedAt`, `partial`, `dayStart`), by the `describeToday` rule |
 | Districts | the `district` ids on workers and tasks, most workers in a Stage 2 state first; names and milestones are "not in the feed yet" (tooltips and accessible names say so) |
-| Approvals count | "not in the feed yet" (no count is derived) |
+| Approvals count | the host's approvals stream (`approvals` option, icathos/api/approvals.ts): the number waiting, as the stream reports it ("4 waiting · 1 held" in its label); "not in the feed yet" when the office's feed has no approvals list, or when no stream is given (the button is then off) |
+| The Stage 4 screens | the top bar opens them over the map, each only with the host's source: **Approvals** opens the Approvals tray (`approvals`), a **usage bar** opens the Ledger (`ledger`; the bars are buttons then, by click or Enter), the **Sites** tab opens Sites (`sites`, read only). Back to map or Escape closes them, and focus returns to where they opened from. The preview gives none, so it keeps "not in the feed yet" and display-only bars |
 | Rundown | the contract's `composeRundown` on the v1 snapshot and the track stream, as is. Without the track stream (or its `shipped` feed), what shipped is "—" (never 0) and the briefing's own unknowns say why. The Morning / Evening switch picks the briefing; until it's pressed, the morning rundown shows before 3 PM in the owner's zone, the evening wrap-up after. The tiles count `shipped`, `inProgress`, `blocked` and `needsYou`. The detail lists what needs you, what's blocked and why, each task in progress with its progress bar ("No progress reported" for none, never 0%), what shipped (≈ for an approximate merge time), the usage left (a window with no fresh or stale reading is "unknown", never 100% left), and the briefing's `unknowns` as written. An empty list is said ("Nothing is blocked."). Before the first snapshot: no figures |
 | Districts panel | "tasks done / total" per district (task completion); no milestone is claimed. Below it, **progress items done / planned**: `task.progress` summed over the district's tasks that report any, with how many do ("5 of 5 tasks report progress"). For live tasks, that progress is each worker's definition-of-done checklist (Sky's decision F: items ticked ÷ total). A district where no task reports progress has no items bar, never an empty 0% |
 | Task progress | `task.progress`. When its label is `Definition of done` (the office's checklist), it reads "4 of 6 definition-of-done items ticked"; otherwise "3 of 5 steps done · Lighting"; none is "No progress reported", never 0% |

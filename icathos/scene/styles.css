@@ -122,16 +122,17 @@ body {
   padding: 7px 10px;
 }
 
-/* Stage 3: the pause chips, only while Pause is in the feed. Paused: amber, filled; pausing (mid-turn): dashed. */
+/* Stage 3: the pause chips, only while Pause is in the feed. In the mockup's paused grey (#7f86a3, its README's status
+   palette; the unit card uses the same). Paused: filled; pausing (mid-turn): dashed. */
 .ic-chip {
   position: absolute;
   left: 0;
   top: 0;
   padding: 3px 8px;
   border-radius: 999px;
-  background: rgba(242, 166, 78, 0.18);
-  border: 1px solid rgba(242, 166, 78, 0.85);
-  color: #f6c98a;
+  background: rgba(127, 134, 163, 0.22);
+  border: 1px solid #7f86a3;
+  color: #c9cde0;
   font: 600 10px/1.2 var(--ic-font-body);
   letter-spacing: 0.03em;
   white-space: nowrap;
@@ -144,7 +145,7 @@ body {
 }
 
 .ic-label--paused {
-  color: #f6c98a;
+  color: #c9cde0;
 }
 
 /* Stand-ups: the war table's caption. Lit while a stand-up the track stream reports is gathered there; quiet and

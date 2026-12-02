@@ -9,8 +9,24 @@
 // from their folder, and never changes them. The wiring between the two is connect.ts. A unit picked in a panel
 // comes back to the map as an `icathos:select-request`, which the map honours only for a unit on the map and not
 // leaving. `dispose()` takes the whole page down again, so it can be mounted afresh.
-import { mountPanels, type Panels } from '../panels/index.js';
+//
+// The Stage 4 screens get their sources here, all of them already merged, none of them new data:
+//   - the Approvals tray: the feed's approvals stream (feed/source.ts `approvals`: the contract's fixture, or the
+//     office's own from the observer, icathos/server/live-approvals.ts), and the office's command route for its
+//     buttons (the panels' approvalChannel; in the desktop app the shell forwards it);
+//   - the Ledger: the Backend desk's ledger handler (icathos/server/ledger.ts) over the fixture ledger, or, live, over
+//     the feed's own v1 usage with no per-turn records (the office doesn't serve them to the app yet, so the panel
+//     says "not in the feed yet" and shows only the plan figures);
+//   - Sites: the fixture site readings, or, live, none ("not read yet": the sites are read on the office's machine,
+//     and no route gives them to the app yet). Read only: Deploy stays off in the app.
+import { approvalChannel, mountPanels, type ApprovalsSource, type LedgerSource, type LedgerState, type Panels, type SitesSource } from '../panels/index.js';
+import { ledgerGet, type LedgerPeriod } from '../api/usage.js';
+import { handleLedgerMessage, type LedgerSource as LedgerFacts } from '../server/ledger.js';
+import { createFixtureLedgerSource } from '../server/ledger-fixtures.js';
+import { LIVE_ORIGIN } from '../server/live-adapter.js';
+import { FIXTURE_GALEXII } from '../sites/fixture.js';
 import { connectPanels } from './connect.js';
+import type { FeedSource } from './feed/source.js';
 import { mountScene, type MountOptions, type SceneHandle } from './mount.js';
 import { requestSelection } from './selection.js';
 
@@ -26,6 +42,43 @@ export interface AppHandle {
   readonly disposed: boolean;
 }
 
+/** The tray's source: the feed's approvals stream, and the office's command route for its buttons. */
+export function approvalsSource(feed: FeedSource): ApprovalsSource {
+  return {
+    state: () => feed.approvals.state,
+    subscribe: (fn) => feed.approvals.subscribe(() => fn()),
+    channel: approvalChannel((url, init) => fetch(url, init)),
+  };
+}
+
+/** The Ledger's facts: the fixture ledger with the fixture feed; live, the feed's own v1 usage and no per-turn records. */
+export function ledgerFacts(feed: FeedSource): LedgerFacts {
+  if (feed.mode === 'fixture') return createFixtureLedgerSource();
+  return {
+    now: () => feed.now(),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    origin: LIVE_ORIGIN,
+    records: () => null,
+    usage: () => feed.state?.usage ?? [],
+  };
+}
+
+/** The Ledger's answers, through the Backend desk's own handler (the same `ledger-get` → `ledger-view` as the office). */
+export function ledgerSource(facts: LedgerFacts): LedgerSource {
+  return {
+    ask(period: LedgerPeriod): LedgerState {
+      const [answer] = handleLedgerMessage(facts, ledgerGet(`app-${period}`, period));
+      if (answer?.type === 'ledger-view') return { kind: 'view', view: answer.view };
+      return { kind: 'unavailable', reason: answer?.type === 'ledger-error' ? answer.message : 'The ledger did not answer.' };
+    },
+  };
+}
+
+/** Sites: the fixture readings with the fixture feed; live, none read (the app has no route to them yet). */
+export function sitesSource(feed: FeedSource): SitesSource {
+  return { state: () => (feed.mode === 'fixture' ? [FIXTURE_GALEXII] : null) };
+}
+
 /** Mount the whole page in `container`: the map, then the panels over it, wired together. */
 export function mountApp(container: HTMLElement, opts: Omit<MountOptions, 'fixtureTag'> = {}): AppHandle {
   // the panels show the feed's origin label under their top bar, so the scene's own copy stays off
@@ -35,10 +88,19 @@ export function mountApp(container: HTMLElement, opts: Omit<MountOptions, 'fixtu
     tickMs: 0, // refreshed by the feed's clock instead (connect.ts)
     onSelectWorker: (id) => requestSelection(container, id),
     reducedMotion: scene.motion.reduced,
+    approvals: approvalsSource(scene.feed),
+    ledger: ledgerSource(ledgerFacts(scene.feed)),
+    sites: sitesSource(scene.feed),
   });
   const disconnect = connectPanels(container, scene, panels);
   const hooks = opts.testHooks ? window.__icathos : undefined;
-  if (hooks) hooks.panelsSelected = () => panels.selected;
+  if (hooks) {
+    hooks.panelsSelected = () => panels.selected;
+    hooks.panelsScreen = (screen) => {
+      if (screen !== undefined) panels.showScreen(screen);
+      return panels.screen;
+    };
+  }
 
   let disposed = false;
   return {

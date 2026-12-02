@@ -147,13 +147,25 @@ export function parseDeployState(text: string, recipe: SiteRecipe): Fact<{ state
 
 // ── Live checks ──────────────────────────────────────────────────────────────
 
-/** What a live check's answer means, from its status and (for JSON checks) its parsed body. Pure. */
-export function judgeCheck(check: LiveCheck, status: number, body: unknown): { state: HealthState; detail: string | null } {
+export const BUNDLE_ONLY_IN_DEPLOY = 'It answers. Whether it loads the newest bundle is checked only during a deploy.';
+
+/**
+ * What a live check's answer means, from its status and (for JSON checks) its parsed body. Pure.
+ * For `html-references-bundle`, `bundleRef` is the path this run's page must load (`entryUrl` + the entry file) and
+ * `body` the page's text. Without a `bundleRef` (the read-only panel), it is judged as `http-200`, and says so.
+ */
+export function judgeCheck(check: LiveCheck, status: number, body: unknown, bundleRef: string | null = null): { state: HealthState; detail: string | null } {
   if (status !== 200) return { state: 'down', detail: status >= 300 && status < 400 ? `It redirects (HTTP ${status}); redirects are not followed.` : `HTTP ${status}` };
   const o = typeof body === 'object' && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
   switch (check.expect) {
     case 'http-200':
       return { state: 'up', detail: null };
+    case 'html-references-bundle':
+      if (bundleRef === null) return { state: 'up', detail: BUNDLE_ONLY_IN_DEPLOY };
+      // The exact path in a src or href attribute: quoted, so a longer name that merely contains it doesn't count.
+      return typeof body === 'string' && (body.includes(`"${bundleRef}"`) || body.includes(`'${bundleRef}'`))
+        ? { state: 'up', detail: null }
+        : { state: 'down', detail: `It answers, but the page doesn't load this deploy's bundle (${redact(bundleRef.split('/').pop() ?? '', 80)}) yet.` };
     case 'json-ok':
       return o?.ok === true ? { state: 'up', detail: null } : { state: 'down', detail: 'It answered, but not {"ok":true}.' };
     case 'json-db-up':
