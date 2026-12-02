@@ -15,6 +15,7 @@ import { resolve } from 'node:path';
 import { chromium, type Page } from 'playwright-core';
 import { preview } from 'vite';
 import { CaptureRefused, guardedRecorder, guardedScreenshot, type CaptureTarget } from './capture-guard.js';
+import { mediaChecks } from './media-checks.js';
 import { NEW_TEAM_MESSAGE, sideChecks } from './side-checks.js';
 import { talkChecks } from './talk-checks.js';
 
@@ -266,8 +267,8 @@ export async function run(out: string, port: number): Promise<{ failures: string
       await page.close();
     }
 
-    // Keyboard: Tab reaches the districts, the Task board tab, both usage groups, then the unit card's available commands,
-    // with a visible focus ring. Disabled commands (Approvals, Update, Assign, Pause) are skipped: they
+    // Keyboard: Tab reaches the districts, the Task board tab, both usage groups, then the unit card's media tiles (before,
+    // after), with a visible focus ring. Disabled commands (Approvals, Update, Assign, Pause, Resume) are skipped: they
     // can't be clicked or focused, and their reasons are shown as text.
     {
       const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
@@ -278,11 +279,11 @@ export async function run(out: string, port: number): Promise<{ failures: string
         order.push(await page.evaluate(() => {
           const a = document.activeElement as HTMLElement;
           const ring = getComputedStyle(a).outlineStyle !== 'none';
-          return `${a.dataset.district ?? a.dataset.provider ?? a.dataset.action ?? a.className}${ring ? '' : ' (no ring)'}`;
+          return `${a.dataset.district ?? a.dataset.provider ?? a.dataset.mediaId ?? a.dataset.action ?? a.className}${ring ? '' : ' (no ring)'}`;
         }));
       }
       results.keyboard = order;
-      check(failures, JSON.stringify(order) === JSON.stringify(['icathos', 'galexii', 'icp-board-tab', 'claude', 'codex', 'talk', 'home']), `tab order ${JSON.stringify(order)}`);
+      check(failures, JSON.stringify(order) === JSON.stringify(['icathos', 'galexii', 'icp-board-tab', 'claude', 'codex', 'fx-media-1', 'fx-media-2']), `tab order ${JSON.stringify(order)}`);
       // Back to the Codex usage group for the focus picture and the focus-survives-updates check.
       for (let i = 0; i < 2; i++) await page.keyboard.press('Shift+Tab');
       await shoot(page, 'panels-main-1366x768-keyboard-focus', { x: 0, y: 0, width: 1366, height: 120 });
@@ -315,13 +316,42 @@ export async function run(out: string, port: number): Promise<{ failures: string
     // The side panels: rundown, districts, unit card, chat bar, team channel.
     await sideChecks(browser, (page, query) => open(page, port, query), (page, name) => shoot(page, name), (ok, what) => check(failures, ok, what), results);
 
+    // Inline media and the media viewer (Stage 3).
+    await mediaChecks(browser, (page, query) => open(page, port, query), (page, name) => shoot(page, name), (page) => guardedScreenshot(page, target, { type: 'png' }), (ok, what) => check(failures, ok, what), results);
+
+    // A short recording of the viewer's zoom (page frames only, through the guard), on one test file:
+    // a page-only PNG of this preview, served to this page alone at a same-origin media path and
+    // labelled as a FIXTURE test image. Fit, zoom in twice, 100%, zoom out, Fit, close.
+    {
+      const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+      await open(page, port);
+      const png = await guardedScreenshot(page, target, { type: 'png' });
+      await page.route('**/api/icathos/media/fx-test-shot', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: png }));
+      await page.evaluate(`window.__icathosPanels.addMedia({ id: 'fx-test-shot', kind: 'image', title: 'FIXTURE test image (this preview)', taskId: 'fx-t2', workerId: 'fx-builder', role: 'evidence', url: '/api/icathos/media/fx-test-shot', at: '2026-12-01T17:25:00.000Z' })`);
+      await page.waitForFunction(() => (document.querySelector('.icp-tile img') as HTMLImageElement | null)?.complete === true);
+      const rec = guardedRecorder(page, target, 10);
+      await rec.hold(800);
+      await page.click('.icp-tile[data-media-id="fx-test-shot"]');
+      await page.waitForFunction(() => !(document.querySelector('.icp-zoom-in') as HTMLButtonElement).disabled);
+      await rec.hold(1100);
+      for (const b of ['.icp-zoom-in', '.icp-zoom-in', '.icp-zoom-100', '.icp-zoom-out', '.icp-zoom-fit']) {
+        await page.click(b);
+        await rec.hold(900);
+      }
+      await page.keyboard.press('Escape');
+      await rec.hold(700);
+      results.zoomRecordingFrames = await rec.save(browser, resolve(out, 'media-zoom-recording.webm'));
+      await page.close();
+    }
+
     // Live Talk: the chat bar's Send through the office's command route, answered here as the route answers.
     await talkChecks(browser, (page, query) => open(page, port, query), (page, name) => shoot(page, name), (page) => guardedRecorder(page, target, 10), (name) => resolve(out, name), (ok, what) => check(failures, ok, what), results);
 
-    // A short recording (page frames only, through the guard): units are selected in turn (as clicks on the map would), the card follows;
-    // the chat bar shows the owner's thread with the Chief, the district and the unit (live sends are
-    // in talk-recording.webm); a team message arrives in the team channel; Send home
-    // asks to confirm; a usage reading arrives; the store goes "Resyncing · not live" and back.
+    // A short recording (page frames only, through the guard): units are selected in turn (as clicks on the map would), the card follows
+    // with its media; Builder 2's "before" file opens in the viewer (not served yet, so zoom is disabled with its reason), Next shows
+    // "after", Escape closes it; the chat bar shows the owner's thread with the Chief, the district and the unit (live sends are
+    // in talk-recording.webm); a team message arrives in the team channel; Send home asks to confirm;
+    // a usage reading arrives; the store goes "Resyncing · not live" and back.
     {
       const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
       await open(page, port);
@@ -331,6 +361,12 @@ export async function run(out: string, port: number): Promise<{ failures: string
         await page.evaluate((w) => window.__icathosPanels!.select(w), id);
         await rec.hold(900);
       }
+      await page.click('.icp-tile[data-media-id="fx-media-1"]');
+      await rec.hold(1300);
+      await page.click('.icp-vnext');
+      await rec.hold(1100);
+      await page.keyboard.press('Escape');
+      await rec.hold(600);
       await page.click('.icp-target[data-target="chief"]');
       await rec.hold(1600);
       await page.click('.icp-target[data-target="district"]');

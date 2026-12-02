@@ -53,6 +53,7 @@ const NOT_A_WORKERS_ROLE: Record<string, string> = {
   'meetings.ts': "a seat's part in a meeting (Advocate, Skeptic…), not a worker's role",
   'opencode.ts': "a chat message's author ('assistant')",
   'pi.ts': "a chat message's author ('assistant')",
+  'workers/last-message.ts': "a transcript message's author ('assistant'), for a worker's last reply (Icathos)",
 };
 
 test("every line of server code that mentions a worker's role has been looked at, and nothing else mentions one", () => {

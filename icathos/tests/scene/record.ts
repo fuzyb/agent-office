@@ -1,7 +1,7 @@
 // A short recording of the built renderer: units walking and states changing.
 //
 //   npx vite build --config icathos/scene/vite.config.ts
-//   node --import tsx icathos/tests/scene/record.ts <out.webm> [port] [seconds] [query]
+//   node --import tsx icathos/tests/scene/record.ts <out.webm> [port] [seconds] [query] [hours, e.g. 6-30]
 //
 // Deterministic and page-only: it serves the build with `vite preview` on a unique port (default 4793),
 // steps the manual clock 1/15 s at a time, and takes a screenshot of the page at each step (nothing outside
@@ -13,6 +13,7 @@ import { resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 import { preview } from 'vite';
 import { assertAppPage, assertBlankRecorderPage, launchForCapture, openAppPage, openBlankRecorderPage } from './capture-guard.js';
+import { parseHours } from './hours-arg.js';
 
 const CHROME = process.env.ICATHOS_CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const FPS = 15;
@@ -91,7 +92,7 @@ export async function record(out: string, port: number, seconds: number, query =
 if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {
   const out = process.argv[2];
   if (!out) throw new Error('usage: node --import tsx icathos/tests/scene/record.ts <out.webm> [port] [seconds] [query] [hours, e.g. 12-36]');
-  const sweep = /^(d+(?:.d+)?)-(d+(?:.d+)?)$/.exec(process.argv[6] ?? '');
+  const hours = parseHours(process.argv[6]); // throws on a malformed sweep instead of silently recording a plain day
   const n = await record(
     resolve(out),
     Number(process.argv[3] ?? 4793),
@@ -103,7 +104,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename
       { at: 7.5, id: 'fx-reviewer' },
       { at: 21.5, id: 'fx-reviewer-k' },
     ],
-    sweep ? [Number(sweep[1]), Number(sweep[2])] : undefined,
+    hours,
   );
   console.log(`wrote ${out} (${(n / 1e6).toFixed(1)} MB)`);
 }
