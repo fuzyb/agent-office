@@ -1,0 +1,207 @@
+// Icathos commands: POST /api/icathos/command (owner decision C, fuzyb/ai-operations-hq#26 7331868919).
+// The first writes Icathos makes, and the ONLY ones: talk to a worker or a district, pause a worker,
+// resume it. Nothing else is accepted: no assign, send home, hire, merge, review, deploy or setting.
+//
+// Who may: a signed-in session (the router's existing check; no new credential). Against other sites:
+//   1. the request's Origin must be this office's own (sameOrigin, as the WebSocket upgrade checks);
+//   2. the body must be JSON (`content-type: application/json`), which a form can't send;
+//   3. it must carry `x-icathos: 1`, a header no other site can add without a preflight this route
+//      never answers (it sends no CORS headers).
+// Then a fixed allowlist of command shapes (unknown fields refused), a small body, and a per-session
+// rate limit.
+//
+// What talk types, and where: only to an AGENT (a shell would run it as a command), only when it is
+// idle or done (never mid-turn, never into an open permission prompt that the text could answer, never
+// while starting), never to a paused worker, and never by waking a stopped one. Through the office's
+// own delivery (WorkerManager.prompt), exactly the text given. Delivered messages go to the talk log.
+
+import type { Ctx } from '../../office/context.js';
+import type { WorkerInfo } from '../../../shared/protocol.js';
+import { talkLog, type TalkLog } from '../../icathos-talk.js';
+import type { Route, RouteRequest } from '../router.js';
+import type { Session } from '../../auth.js';
+import { readBody, sameOrigin, send } from '../util.js';
+
+export const ICATHOS_COMMAND_PATH = '/api/icathos/command';
+export const MAX_BODY = 8 * 1024;
+export const MAX_TEXT = 4000;
+export const MAX_ID = 64;
+export const RATE_PER_MINUTE = 20;
+
+/** The only commands this route takes. */
+export const ALLOWED = ['worker.talk', 'talk.send', 'worker.pause', 'worker.resume'] as const;
+
+export type IcathosCommand =
+  | { type: 'worker.talk'; workerId: string; text: string }
+  | { type: 'talk.send'; target: { kind: 'worker'; workerId: string } | { kind: 'district'; districtId: string }; text: string }
+  | { type: 'worker.pause'; workerId: string }
+  | { type: 'worker.resume'; workerId: string };
+
+export type RefusalCode = 'invalid' | 'unknown-worker' | 'unknown-district' | 'invalid-transition' | 'busy' | 'not-available';
+
+export type CommandAnswer =
+  | { ok: true; delivered: string[]; refused: { workerId: string; code: RefusalCode; message: string }[] }
+  | { ok: false; code: RefusalCode; message: string };
+
+/** What the route uses of a floor's workers. `pause` and `unpause` arrive with the pause change. */
+export interface CommandWorkers {
+  get(id: string): WorkerInfo | undefined;
+  list(): WorkerInfo[];
+  prompt(id: string, text: string, by?: string): string | undefined;
+  pause?(id: string, by: string): string | undefined;
+  unpause?(id: string): string | undefined;
+}
+
+export interface CommandFloor {
+  id: string;
+  workers: CommandWorkers;
+}
+
+/** What the route reads from the office: no more. */
+export interface IcathosCtx {
+  cfg: Ctx['cfg'];
+  workerFloor(id: string): CommandFloor | undefined;
+  floors: { get(id: string): CommandFloor | undefined };
+}
+
+// ── Validation ─────────────────────────────────────────────────────────────────
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= MAX_ID && /^[\w.:-]+$/.test(v);
+const keysAre = (o: Record<string, unknown>, keys: string[]) => Object.keys(o).length === keys.length && keys.every((k) => Object.hasOwn(o, k));
+
+/** The text as it will be typed: line breaks normalised, control characters other than \n and \t removed. */
+export function cleanText(v: unknown): string | null {
+  if (typeof v !== 'string' || v.length > MAX_TEXT) return null;
+  const t = v.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').trim();
+  return t ? t : null;
+}
+
+/** An allowed command, exactly; null for anything else (another type, a missing or extra field, a bad id or text). */
+export function parseIcathosCommand(v: unknown): IcathosCommand | null {
+  if (!isObj(v) || typeof v.type !== 'string' || !(ALLOWED as readonly string[]).includes(v.type)) return null;
+  switch (v.type) {
+    case 'worker.pause':
+    case 'worker.resume':
+      return keysAre(v, ['type', 'workerId']) && isId(v.workerId) ? { type: v.type, workerId: v.workerId } : null;
+    case 'worker.talk': {
+      const text = cleanText(v.text);
+      return keysAre(v, ['type', 'workerId', 'text']) && isId(v.workerId) && text ? { type: 'worker.talk', workerId: v.workerId, text } : null;
+    }
+    default: {
+      const text = cleanText(v.text);
+      const t = v.target;
+      if (!keysAre(v, ['type', 'target', 'text']) || !text || !isObj(t)) return null;
+      if (t.kind === 'worker' && keysAre(t, ['kind', 'workerId']) && isId(t.workerId)) return { type: 'talk.send', target: { kind: 'worker', workerId: t.workerId }, text };
+      if (t.kind === 'district' && keysAre(t, ['kind', 'districtId']) && isId(t.districtId)) return { type: 'talk.send', target: { kind: 'district', districtId: t.districtId }, text };
+      return null;
+    }
+  }
+}
+
+// ── What may be typed, to whom ─────────────────────────────────────────────────
+
+/** Why a message is not typed to this worker now; null when it may be. */
+export function talkRefusal(w: WorkerInfo): { code: RefusalCode; message: string } | null {
+  if (w.kind !== 'agent') return { code: 'invalid', message: `${w.name} is a shell, not an agent; nothing is typed into it.` };
+  // `paused` arrives with the pause change; until then no worker has it. (prompt() refuses one too.)
+  if ((w as WorkerInfo & { paused?: unknown }).paused) return { code: 'invalid-transition', message: `${w.name} is paused; resume it first.` };
+  switch (w.status) {
+    case 'idle':
+    case 'done':
+      return null;
+    case 'working':
+      return { code: 'busy', message: `${w.name} is mid-turn; the message was not sent.` };
+    case 'needs_input':
+      return { code: 'busy', message: `${w.name} is waiting on an answer in its terminal; answer there first. The message was not sent.` };
+    case 'starting':
+      return { code: 'busy', message: `${w.name} is still starting; the message was not sent.` };
+    default:
+      return { code: 'not-available', message: `${w.name} is not running; Icathos does not wake it.` };
+  }
+}
+
+/** Runs one allowed command. Never throws for a bad request. */
+export function runIcathosCommand(ctx: IcathosCtx, c: IcathosCommand, by: string, log: TalkLog = talkLog): CommandAnswer {
+  const owner = { kind: 'owner' as const, name: by };
+  const talkTo = (floor: CommandFloor, w: WorkerInfo, text: string): { workerId: string; code: RefusalCode; message: string } | null => {
+    const no = talkRefusal(w);
+    if (no) return { workerId: w.id, ...no };
+    const err = floor.workers.prompt(w.id, text, by);
+    return err ? { workerId: w.id, code: 'not-available', message: err } : null;
+  };
+
+  if (c.type === 'worker.pause' || c.type === 'worker.resume') {
+    const floor = ctx.workerFloor(c.workerId);
+    const w = floor?.workers.get(c.workerId);
+    if (!floor || !w) return { ok: false, code: 'unknown-worker', message: `No worker ${c.workerId}.` };
+    const act = c.type === 'worker.pause' ? floor.workers.pause?.bind(floor.workers, c.workerId, by) : floor.workers.unpause?.bind(floor.workers, c.workerId);
+    if (!act) return { ok: false, code: 'not-available', message: 'This office cannot pause workers yet.' };
+    const err = act();
+    if (!err) return { ok: true, delivered: [], refused: [] };
+    return { ok: false, code: /already paused|not paused/.test(err) ? 'invalid-transition' : /shell/.test(err) ? 'invalid' : 'not-available', message: err };
+  }
+
+  const target = c.type === 'worker.talk' ? { kind: 'worker' as const, workerId: c.workerId } : c.target;
+  if (target.kind === 'worker') {
+    const floor = ctx.workerFloor(target.workerId);
+    const w = floor?.workers.get(target.workerId);
+    if (!floor || !w) return { ok: false, code: 'unknown-worker', message: `No worker ${target.workerId}.` };
+    const refused = talkTo(floor, w, c.text);
+    if (refused) return { ok: true, delivered: [], refused: [refused] };
+    log.record(owner, { kind: 'worker', workerId: w.id, name: w.name }, c.text);
+    return { ok: true, delivered: [w.id], refused: [] };
+  }
+  const floor = ctx.floors.get(target.districtId);
+  if (!floor) return { ok: false, code: 'unknown-district', message: `No district ${target.districtId}.` };
+  const agents = floor.workers.list().filter((w) => w.kind === 'agent');
+  if (!agents.length) return { ok: false, code: 'not-available', message: 'No units are in that district right now.' };
+  const delivered: string[] = [];
+  const refused: { workerId: string; code: RefusalCode; message: string }[] = [];
+  for (const w of agents) {
+    const no = talkTo(floor, w, c.text);
+    if (no) refused.push(no);
+    else delivered.push(w.id);
+  }
+  if (delivered.length) log.record(owner, { kind: 'district', districtId: floor.id }, c.text);
+  return { ok: true, delivered, refused };
+}
+
+// ── The route ──────────────────────────────────────────────────────────────────
+
+const WINDOW_MS = 60_000;
+/** Commands per session in the current minute (by account; the shared-password sessions share one). */
+const recent = new Map<string, number[]>();
+
+export function rateLimited(key: string, now: number, limit = RATE_PER_MINUTE): boolean {
+  const list = (recent.get(key) ?? []).filter((t) => now - t < WINDOW_MS);
+  if (list.length >= limit) {
+    recent.set(key, list);
+    return true;
+  }
+  list.push(now);
+  recent.set(key, list);
+  return false;
+}
+
+export async function handleIcathosCommand(ctx: IcathosCtx, { req, res, session }: RouteRequest & { session: Session }, now: () => number = Date.now): Promise<void> {
+  if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
+  if (!sameOrigin(req, ctx.cfg)) return send(res, 403, { error: 'Forbidden' });
+  if (!/^application\/json(\s*;|$)/i.test(String(req.headers['content-type'] ?? ''))) return send(res, 415, { error: 'Send JSON' });
+  if (req.headers['x-icathos'] !== '1') return send(res, 403, { error: 'Forbidden' });
+  if (rateLimited(session.account?.id ?? 'shared', now())) return send(res, 429, { error: 'Too many commands; wait a minute' });
+  let body: unknown;
+  try {
+    body = JSON.parse(await readBody(req, MAX_BODY));
+  } catch (err) {
+    return (err as Error).message === 'too large' ? send(res, 413, { error: 'Too large' }) : send(res, 400, { error: 'Send JSON' });
+  }
+  const command = parseIcathosCommand(body);
+  if (!command) return send(res, 400, { error: `Not an allowed command (${ALLOWED.join(', ')})` });
+  const by = session.account?.name ?? 'Icathos';
+  return send(res, 200, runIcathosCommand(ctx, command, by));
+}
+
+export const icathosRoutes = {
+  command: { method: 'POST', path: ICATHOS_COMMAND_PATH, auth: 'session', handle: (ctx: Ctx, r) => handleIcathosCommand(ctx, r) },
+} satisfies Record<string, Route>;
