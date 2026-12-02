@@ -147,6 +147,32 @@ body {
   color: #f6c98a;
 }
 
+/* Stand-ups: the war table's caption. Lit while a stand-up the track stream reports is gathered there; quiet and
+   dim when stand-ups aren't in the feed yet. */
+.ic-table-caption {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: 380px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(14, 17, 32, 0.82);
+  border: 1px solid rgba(62, 230, 255, 0.55);
+  color: #bff3ff;
+  font: 600 11px/1.3 var(--ic-font-body);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.ic-table-caption--off {
+  border-color: rgba(154, 160, 184, 0.35);
+  color: var(--ic-dim);
+  font-weight: 500;
+  font-style: italic;
+}
+
 .ic-sample-tag {
   position: absolute;
   /* clear of the panels' left column (340 px) on narrower windows */

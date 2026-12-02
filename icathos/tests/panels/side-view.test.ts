@@ -26,8 +26,8 @@ test('the agreed labels, word for word', () => {
 
 test('district bars are "tasks done / total", never milestone progress', () => {
   assert.deepEqual(districtRows(S), [
-    { id: 'icathos', name: 'Icathos', value: '0 / 5', label: 'tasks done / total', pct: 0 },
-    { id: 'galexii', name: 'Galexii', value: '0 / 1', label: 'tasks done / total', pct: 0 },
+    { id: 'icathos', name: 'Icathos', value: '0 / 5', label: 'tasks done / total', pct: 0, items: { value: '14 / 22', pct: 64, note: '5 of 5 tasks report progress' } },
+    { id: 'galexii', name: 'Galexii', value: '0 / 1', label: 'tasks done / total', pct: 0, items: null },
   ]);
   const t: Task = { ...(S.tasks.find((x) => x.id === 'fx-t5') as Task), column: 'done' };
   const oneDone = districtRows(snap({ tasks: S.tasks.map((x) => (x.id === 'fx-t5' ? t : x)) }));

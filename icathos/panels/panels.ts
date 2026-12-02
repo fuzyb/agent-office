@@ -23,8 +23,13 @@ import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
 import type { WorkerId } from '../api/model.js';
 import type { Command, CommandResult } from '../api/protocol.js';
 import { districtViews } from './derive.js';
+import { composeRundown, type Rundown, type RundownKind } from '../api/rundown.js';
+import { defaultKind, rundownView } from './rundown-view.js';
+import { createMediaViewer } from './media.js';
+import type { DeepReadonly } from '../api/own.js';
+import type { MediaRef, ReadonlyTrackSnapshot } from '../api/track.js';
+import { mediaFor } from './media-view.js';
 import { titleCase } from './format.js';
-import type { ReadonlyTrackSnapshot } from '../api/track.js';
 import { h, setText } from './dom.js';
 import { createSyncGuard } from './sync-view.js';
 import { createLeftColumn } from './sidepanels.js';
@@ -54,6 +59,12 @@ export interface PanelsOptions {
    * Without it, the panels have no command channel and those buttons say so.
    */
   onCommand?(command: Command): Promise<CommandResult>;
+  /**
+   * Every media reference the feed has: the track stream's `media` (icathos/api/track.ts), until the
+   * panels take the whole track stream (fuzyb/agent-office#43's `updateTrack`), when this option goes.
+   * Without it, the unit card says screenshots and recordings are "not in the feed yet".
+   */
+  media?(): readonly DeepReadonly<MediaRef>[];
 }
 
 export interface Panels {
@@ -105,12 +116,19 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
   });
 
   const send = opts.onCommand ? (c: Command) => opts.onCommand!(c) : undefined;
-  const left = createLeftColumn();
+  // The briefing on show: the morning rundown or the evening wrap-up by the owner's clock, until the
+  // owner picks one with the panel's switch.
+  let kind: RundownKind | null = null;
+  const left = createLeftColumn((k) => {
+    kind = k;
+    render();
+  });
   const chat = createChatBar();
-  const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit') });
+  const viewer = createMediaViewer();
+  const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit'), onMedia: (items, i, opener) => viewer.open(items, i, opener) });
 
   const origin = h('div', { class: 'icp-origin', role: 'note', hidden: true });
-  const root = h('div', { class: 'icp-overlay', 'data-icathos-panels': '' }, topbar.el, origin, left.el, card.el, chat.el);
+  const root = h('div', { class: 'icp-overlay', 'data-icathos-panels': '' }, topbar.el, origin, left.el, card.el, chat.el, viewer.el);
   root.classList.toggle('icp-reduced', Boolean(opts.reducedMotion));
   host.append(root);
 
@@ -167,10 +185,25 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       selectedDistrict: district,
       usage: state ? usageViews(state.usage, t, tz) : null,
     });
-    // The rundown and the Approvals count are "not in the feed yet" (feed-labels.ts).
-    left.update(state !== null, state ? districtRows(state) : []);
+    // The team channel and the Approvals count are "not in the feed yet" (feed-labels.ts).
+    const shownKind = kind ?? defaultKind(t, tz);
+    // The contract's composed briefing, from the v1 snapshot and the track stream. What shipped comes
+    // only from the track stream: without it (or its `shipped` feed) the count is "—", never 0, and the
+    // briefing's own unknowns say why.
+    let composed: Rundown | null = null;
+    if (state) {
+      try {
+        composed = composeRundown({ kind: shownKind, snapshot: state, track, nowMs: t, timeZone: tz });
+      } catch {
+        composed = null; // a time zone the runtime doesn't know: no briefing rather than a wrong one
+      }
+    }
+    const shippedKnown = track !== null && track.feeds.shipped === true;
+    left.update(state !== null, state ? districtRows(state) : [], composed ? rundownView(composed, shippedKnown) : null, shownKind);
     const unit = state ? unitView(state, selected, t, tz) : null;
-    card.update(unit);
+    // The unit's screenshots and recordings: on its current task or made by it.
+    const w = unit && state ? state.workers.find((x) => x.id === unit.id) : undefined;
+    card.update(unit, unit && opts.media ? mediaFor(opts.media(), unit.id, w?.taskId ?? null, tz) : null);
     const chief = state ? chiefOf(state) : null;
     // The track stream: never "live" during its own gap either (the same guard, on its own positions).
     const trackShown = trackGuard.shown(track, trackStatus);
@@ -184,9 +217,13 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       trackLive: trackShown === 'live',
       timeZone: tz,
     });
-    // Fixture data must say so on screen (api/README.md), from either stream.
-    // (The track's messages show only once there is a v1 snapshot, so its label does too.)
-    const labels = [state?.origin.kind === 'fixture' ? state.origin.label : null, state && track?.origin.kind === 'fixture' ? track.origin.label : null];
+    // Fixture data must say so on screen (api/README.md), from the snapshot, the track stream or the
+    // rundown. (The track's messages show only once there is a v1 snapshot, so its label does too.)
+    const labels = [
+      state?.origin.kind === 'fixture' ? state.origin.label : null,
+      state && track?.origin.kind === 'fixture' ? track.origin.label : null,
+      composed?.origin.kind === 'fixture' ? composed.origin.label : null,
+    ];
     const said = [...new Set(labels.filter((l): l is string => l !== null))];
     origin.hidden = said.length === 0;
     setText(origin, said.join(' · '));
@@ -225,6 +262,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       board.setReducedMotion(reduced);
     },
     destroy() {
+      viewer.close();
       if (timer) clearInterval(timer);
       board.destroy();
       root.remove();
