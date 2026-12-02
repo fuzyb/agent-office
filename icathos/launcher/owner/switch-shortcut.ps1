@@ -19,8 +19,10 @@
     5. "Icathos" on the desktop, pointing at -IcathosTarget. Then the old desktop shortcut is removed.
     6. The taskbar's "AI Operations HQ" shortcut is repointed at Icathos IN PLACE, keeping its file name, so
        Windows keeps the pin (renaming the file can break it). Re-pin it by hand if the icon or name looks old.
-  If any step after the backups fails, everything this run changed is undone: what it created is removed and
-  both shortcuts are restored from the backups and checked. Then it stops.
+  If any step after the backups fails, everything this run changed is undone, newest first: both shortcuts are
+  restored from the backups and checked, and what it created is removed. Each undo step runs on its own, so
+  one that fails doesn't stop the others; anything not restored and checked is named with its backup, to copy
+  back by hand. Then it stops.
 
   It never starts, stops or touches a running program, and never reads or writes anything of Mission Control's
   except the two shortcut files it was pointed at. It reads shortcuts through WScript.Shell, which opens nothing.
@@ -51,7 +53,7 @@ param(
   [string]$BackupName = 'Mission Control (backup)',
   [switch]$IdleConfirmed,
   # For the tests only: the date in the backup names.
-  [string]$Today = (Get-Date).ToString('yyyy-MM-dd')
+  [ValidatePattern('^\d{4}-\d{2}-\d{2}$')] [string]$Today = (Get-Date).ToString('yyyy-MM-dd')
 )
 
 Set-StrictMode -Version 3
@@ -84,6 +86,13 @@ function Write-Link([string]$Path, $From) {
   $l.Save()
 }
 
+function Same-File([string]$A, [string]$B) {
+  (Get-FileHash -LiteralPath $A -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $B -Algorithm SHA256).Hash
+}
+
+# A full path: a drive and a backslash, or a \\server share. A shortcut never gets a relative one.
+function Is-FullPath([string]$P) { ($P -match '^[A-Za-z]:[\\/]') -or ($P -match '^\\\\[^\\]') }
+
 function Same-Link($A, $B) { $A.Target -eq $B.Target -and $A.Arguments -eq $B.Arguments -and $A.Folder -eq $B.Folder }
 
 function Is-MissionControl($L) {
@@ -100,6 +109,16 @@ function Free-BackupPath([string]$Prefix) {
 }
 
 # ---- 1. Read-only checks ------------------------------------------------------------------------------------
+# The names are plain file names: no folder, no "..", nothing Windows doesn't allow in a file name.
+$badChars = [IO.Path]::GetInvalidFileNameChars()
+foreach ($n in @($OldName, $NewName, $BackupName)) {
+  if ($n.Trim() -eq '' -or $n.IndexOfAny($badChars) -ge 0 -or $n.Contains('..')) {
+    Stop-Switch "the name '$n' is not a plain file name (no folder, no '..')."
+  }
+}
+foreach ($p in @($IcathosTarget, $IcathosWorkingDirectory)) {
+  if (-not (Is-FullPath $p)) { Stop-Switch "$p is not a full path (like C:\...); a shortcut needs one." }
+}
 $desktopLink = Join-Path $Desktop "$OldName.lnk"
 $taskbarLink = Join-Path $TaskbarDir "$OldName.lnk"
 $backupLink = Join-Path $Desktop "$BackupName.lnk"
@@ -145,16 +164,18 @@ if (-not $IdleConfirmed) {
 }
 
 # ---- 3. Backups first --------------------------------------------------------------------------------------
-Copy-Item -LiteralPath $desktopLink -Destination $deskBackup
-Copy-Item -LiteralPath $taskbarLink -Destination $taskBackup
-foreach ($pair in @(@($desktopLink, $deskBackup), @($taskbarLink, $taskBackup))) {
-  $a = (Get-FileHash -LiteralPath $pair[0] -Algorithm SHA256).Hash
-  $b = (Get-FileHash -LiteralPath $pair[1] -Algorithm SHA256).Hash
-  if ($a -ne $b -or -not (Same-Link (Read-Link $pair[0]) (Read-Link $pair[1]))) {
-    Write-Output "STOPPED: the backup $($pair[1]) does not match $($pair[0])."
-    Write-Output 'No shortcut was changed. The backup copies are left where they are.'
-    exit 1
+try {
+  Copy-Item -LiteralPath $desktopLink -Destination $deskBackup
+  Copy-Item -LiteralPath $taskbarLink -Destination $taskBackup
+  foreach ($pair in @(@($desktopLink, $deskBackup), @($taskbarLink, $taskBackup))) {
+    if (-not (Same-File $pair[0] $pair[1]) -or -not (Same-Link (Read-Link $pair[0]) (Read-Link $pair[1]))) {
+      throw "the backup $($pair[1]) does not match $($pair[0])."
+    }
   }
+} catch {
+  Write-Output "STOPPED: the backups could not be made and checked: $($_.Exception.Message)"
+  Write-Output 'No shortcut was changed. Any backup copy made is left where it is.'
+  exit 1
 }
 Say "backed up and checked: $deskBackup, $taskBackup"
 
@@ -163,8 +184,11 @@ $created = @()
 try {
   Write-Link $backupLink $old
   $created += $backupLink
-  if (-not (Same-Link (Read-Link $backupLink) $old)) { throw "$backupLink did not come out as the old shortcut." }
+  $made = Read-Link $backupLink
+  if (-not (Same-Link $made $old)) { throw "$backupLink did not come out as the old shortcut." }
   Say "created $backupLink"
+  # The icon is cosmetic: a difference is reported, never a reason to undo.
+  if ($made.Icon -ne $old.Icon) { Say "note: its icon came out as '$($made.Icon)', not '$($old.Icon)'. Set it by hand if you like." }
 
   Write-Link $newLink $icathos
   $created += $newLink
@@ -180,16 +204,30 @@ try {
 } catch {
   $why = $_.Exception.Message
   Write-Output "FAILED: $why"
-  Write-Output 'Undoing this run:'
-  foreach ($p in $created) {
-    if (Test-Path -LiteralPath $p -PathType Leaf) { Remove-Item -LiteralPath $p; Say "removed $p" }
+  Write-Output 'Undoing this run, newest change first. Each step runs even if one before it failed:'
+  # Each step has its own try, so one that throws never stops the rest.
+  $notRestored = @()
+  foreach ($r in @(@($taskbarLink, $taskBackup), @($desktopLink, $deskBackup))) {
+    $ok = $false
+    try {
+      Copy-Item -LiteralPath $r[1] -Destination $r[0] -Force
+      $ok = (Same-File $r[0] $r[1]) -and (Same-Link (Read-Link $r[0]) $old)
+    } catch { Say "restoring $($r[0]) failed: $($_.Exception.Message)" }
+    if ($ok) { Say "restored and checked: $($r[0])" }
+    else { $notRestored += , $r; Say "COULD NOT VERIFY the restore: copy $($r[1]) back to $($r[0]) by hand." }
   }
-  Copy-Item -LiteralPath $deskBackup -Destination $desktopLink -Force
-  Copy-Item -LiteralPath $taskBackup -Destination $taskbarLink -Force
-  $ok = (Same-Link (Read-Link $desktopLink) $old) -and (Same-Link (Read-Link $taskbarLink) $old)
-  if ($ok) { Say 'both shortcuts are restored from the backups and checked.' }
-  else { Say "COULD NOT VERIFY the restore: copy $deskBackup and $taskBackup back by hand." }
-  Write-Output 'STOPPED.'
+  $left = @()
+  [array]::Reverse($created)
+  foreach ($p in $created) {
+    try {
+      if (Test-Path -LiteralPath $p -PathType Leaf) { Remove-Item -LiteralPath $p }
+      Say "removed $p"
+    } catch { $left += $p; Say "COULD NOT REMOVE $p ($($_.Exception.Message)): delete it by hand." }
+  }
+  if ($notRestored.Count -eq 0) { Say 'both shortcuts are restored from the backups and checked.' }
+  Say "The backups are kept: $deskBackup, $taskBackup"
+  if ($notRestored.Count -gt 0 -or $left.Count -gt 0) { Write-Output 'STOPPED, NOT FULLY UNDONE: do the steps above marked COULD NOT by hand.' }
+  else { Write-Output 'STOPPED.' }
   exit 1
 }
 
