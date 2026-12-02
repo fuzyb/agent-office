@@ -1,12 +1,12 @@
 // The Task board: every card is a task from the feed; unknowns are said plainly; the agreed labels;
-// never live during a gap; the board's temporary shim is minimal, read-only, marked and logic-free;
-// and the board imports nothing outside icathos/board/ but Vite and Node.
+// never live during a gap; the board's temporary shim is gone, so it reads the contract's own types and
+// the backend's own fixture; and from outside icathos/board/ it imports only those, Vite and Node.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import type { BoardSnapshot, Task } from '../../board/contract.js';
-import { BOARD_FIXTURE } from '../../board/fixture.js';
+import type { ReadonlySnapshot } from '../../api/events.js';
+import { createFixtureBackend } from '../../server/fixtures.js';
 import { CHECKS, COLUMNS, DISTRICT_BAR_LABEL, MOVE_UNAVAILABLE, NOT_IN_FEED } from '../../board/labels.js';
 import { createSyncGuard } from '../../board/sync.js';
 import { ALL, boardTabs, boardView } from '../../board/view.js';
@@ -19,8 +19,10 @@ function deepFreeze<T>(v: T): T {
   return v;
 }
 
-const S: BoardSnapshot = deepFreeze(structuredClone(BOARD_FIXTURE));
-const snap = (p: Partial<BoardSnapshot>): BoardSnapshot => deepFreeze({ ...structuredClone(BOARD_FIXTURE), ...p });
+type Task = ReadonlySnapshot['tasks'][number];
+// The backend's own fixture snapshot, the one the preview shows (already detached and deep-frozen).
+const S: ReadonlySnapshot = createFixtureBackend().snapshot();
+const snap = (p: Partial<ReadonlySnapshot>): ReadonlySnapshot => deepFreeze({ ...structuredClone(S), ...structuredClone(p) }) as ReadonlySnapshot;
 const task = (id: string): Task => S.tasks.find((t) => t.id === id) as Task;
 
 test('the five columns, in the mockup\'s order', () => {
@@ -100,7 +102,8 @@ test('task completion: "tasks done / total", never milestone; no tasks is "no ta
 });
 
 test('the board never writes to a snapshot', () => {
-  const before = JSON.stringify(BOARD_FIXTURE);
+  assert.ok(Object.isFrozen(S) && Object.isFrozen(S.tasks[0]), 'the fixture snapshot is deep-frozen, so a write would throw');
+  const before = JSON.stringify(S);
   assert.doesNotThrow(() => {
     for (const tab of ['icathos', 'galexii', ALL]) boardView(S, tab);
   });
@@ -109,7 +112,7 @@ test('the board never writes to a snapshot', () => {
 
 test('never live during a gap: exactly "live", a snapshot, and no going backwards within an epoch', () => {
   const g = createSyncGuard();
-  const at = (epoch: string, seq: number): BoardSnapshot => ({ ...S, epoch, seq });
+  const at = (epoch: string, seq: number): ReadonlySnapshot => ({ ...S, epoch, seq });
   assert.equal(g.shown(null, 'live'), 'connecting');
   assert.equal(g.shown(at('e1', 3), 'resyncing'), 'resyncing');
   assert.equal(g.shown(at('e1', 3), 'gap'), 'resyncing');
@@ -119,12 +122,13 @@ test('never live during a gap: exactly "live", a snapshot, and no going backward
   assert.equal(g.shown(at('e2', 1), 'live'), 'live', 'a new epoch restarts the sequence');
 });
 
-// ── The board's temporary shim and its boundary ──────────────────────────────
+// ── No shim: the contract's own types, and the board's boundary ──────────────
 
 const board = path.resolve(import.meta.dirname, '../../board');
 const icathos = path.resolve(board, '..');
-const shim = readFileSync(path.join(board, 'contract.ts'), 'utf8').replace(/\r\n/g, '\n');
-const code = shim.replace(/\/\/.*$/gm, '');
+const api = path.join(icathos, 'api');
+const read = (f: string) => readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
+const rel = (f: string) => path.relative(icathos, f).split(path.sep).join('/');
 
 function sources(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -135,37 +139,48 @@ function sources(dir: string): string[] {
   });
 }
 
-test('the board shim is a marked, read-only, logic-free mirror of #21 at 69b7fa2', () => {
-  assert.equal(shim.split('\n')[0], '// TEMPORARY read-only mirror of icathos/api (#21) at 69b7fa2; deleted when #21 merges.');
-  assert.match(shim, /69b7fa297977616f89eee5c889dcc723858b7728/);
-  assert.doesNotMatch(code, /\bfunction\b|=>|\bclass\b|\b(const|let|var)\s/);
-  const members = code.split('\n').filter((l) => /^\s+\w+\??:/.test(l) || /^\s+readonly\s/.test(l));
-  assert.ok(members.length > 15);
-  assert.deepEqual(members.filter((l) => !/^\s+readonly\s/.test(l)), []);
-  for (const m of code.matchAll(/\{([^{}]*)\}/g)) {
-    for (const f of m[1].split(';').map((s) => s.trim()).filter((s) => /^\w+\??:/.test(s))) assert.fail(`inline field not readonly: ${f}`);
-  }
+const IMPORT = /\b(?:import|export)\s+(type\s+)?(?:[^'"()]*?\sfrom\s*)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|<script[^>]*\ssrc=["']([^"']+)["']/g;
+
+test('the temporary shim and the copied fixture are gone', () => {
+  assert.ok(!existsSync(path.join(board, 'contract.ts')), 'board/contract.ts is deleted');
+  assert.ok(!existsSync(path.join(board, 'fixture.ts')), 'board/fixture.ts is deleted');
+  assert.deepEqual(sources(board).filter((f) => /contract\.js|fixture\.js/.test(read(f))).map(rel), []);
 });
 
-test('the board shim is minimal: every field it declares is read by the board', () => {
-  const fields = [...new Set([...code.matchAll(/^\s+readonly (\w+)\??:/gm), ...code.matchAll(/readonly (\w+):/g)].map((m) => m[1]))];
-  const others = readdirSync(board).filter((f) => f.endsWith('.ts') && f !== 'contract.ts' && f !== 'fixture.ts').map((f) => readFileSync(path.join(board, f), 'utf8')).join('\n');
-  assert.deepEqual(fields.filter((f) => !new RegExp(`\\.${f}\\b|\\b${f}:`).test(others)), []);
+test('no board type redeclares a name the API exports', () => {
+  const apiNames = new Set(sources(api).flatMap((f) => [...read(f).matchAll(/^export (?:type|interface|class) (\w+)/gm)].map((m) => m[1])));
+  assert.ok(apiNames.has('Snapshot') && apiNames.has('Task') && apiNames.has('SyncStatus'), 'found the API names');
+  const code = (f: string) => read(f).replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  const clashes = sources(board).filter((f) => f.endsWith('.ts')).flatMap((f) => [...code(f).matchAll(/^\s*(?:export\s+)?(?:type|interface) (\w+)\b/gm)].filter((m) => apiNames.has(m[1])).map((m) => `${rel(f)}: ${m[1]}`));
+  assert.deepEqual(clashes, []);
 });
 
-test('the board imports nothing outside icathos/board/ (not even the panels) but Vite and Node; no innerHTML', () => {
+test('outside icathos/board/ the board imports only the API (types only), Vite and Node; the preview also the backend fixture; no innerHTML', () => {
   const files = sources(board);
   assert.ok(files.length >= 10);
   const bad: string[] = [];
   for (const f of files) {
-    const src = readFileSync(f, 'utf8');
-    for (const m of src.matchAll(/\b(?:import|export)\s+(?:type\s+)?(?:[^'"()]*?\sfrom\s*)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|<script[^>]*\ssrc=["']([^"']+)["']/g)) {
-      const s = m[1] ?? m[2] ?? m[3];
-      if (s.startsWith('.')) {
-        if (!path.resolve(path.dirname(f), s).startsWith(board + path.sep)) bad.push(`${path.relative(icathos, f)} -> ${s}`);
-      } else if (!/^(vite|node:.*)$/.test(s)) bad.push(`${path.relative(icathos, f)} -> ${s}`);
+    const src = read(f);
+    const preview = rel(f).startsWith('board/preview/');
+    for (const m of src.matchAll(IMPORT)) {
+      const typeOnly = Boolean(m[1]);
+      const s = m[2] ?? m[3] ?? m[4];
+      if (!s.startsWith('.')) {
+        if (!/^(vite|node:.*)$/.test(s)) bad.push(`${rel(f)} -> ${s}`);
+        continue;
+      }
+      const target = path.resolve(path.dirname(f), s);
+      if (target.startsWith(board + path.sep)) continue;
+      if (target.startsWith(api + path.sep) && typeOnly) continue;
+      if (preview && rel(target) === 'server/fixtures.js') continue;
+      bad.push(`${rel(f)} -> ${s}${target.startsWith(api + path.sep) ? ' (values from the API)' : ''}`);
     }
-    if (f.endsWith('.ts') && /\.(innerHTML|outerHTML)\s*=|insertAdjacentHTML/.test(src)) bad.push(`${path.relative(icathos, f)} uses innerHTML`);
+    if (f.endsWith('.ts') && /\.(innerHTML|outerHTML)\s*=|insertAdjacentHTML/.test(src)) bad.push(`${rel(f)} uses innerHTML`);
   }
   assert.deepEqual(bad, []);
+});
+
+test('the boundary check itself catches a value import from the API and a panels import', () => {
+  const seen = [...`import { applyEvent } from '../api/events.js';\nimport type { Task } from '../api/model.js';\nimport { h } from '../panels/dom.js';`.matchAll(IMPORT)].map((m) => [Boolean(m[1]), m[2]]);
+  assert.deepEqual(seen, [[false, '../api/events.js'], [true, '../api/model.js'], [false, '../panels/dom.js']]);
 });
