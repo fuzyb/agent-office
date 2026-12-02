@@ -33,7 +33,7 @@ test('districts order by workers in working / needs you / done, never by "paused
 test('the shown states are working, needs you and done; Pause and Resume are unavailable with their reason', () => {
   assert.deepEqual([...STAGE2_STATES], ['working', 'needs-you', 'done']);
   assert.deepEqual(['working', 'needs-you', 'done', 'paused', 'idle', 'starting', 'unknown'].map((s) => isStage2State(s as WorkerState)), [true, true, true, false, false, false, false]);
-  assert.equal(PAUSE_UNAVAILABLE, "Pause and Resume wait for the office's Pause, which Backend is building.");
+  assert.equal(PAUSE_UNAVAILABLE, "Pause and Resume aren't connected to the office here.");
 });
 
 test("the fixture's Approvals count is 1: the Codex Chief's package OK, counted once", () => {
