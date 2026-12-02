@@ -8,7 +8,7 @@ import { stationBrief } from '../stations.js';
 import type { PromptSource } from '../prompts.js';
 import type { GhAs } from '../signins.js';
 import type { ServiceOwner } from '../services.js';
-import { addUsage, newTracker, scanTracker, trackerUsage, zeroUsage, type Ledger } from '../usage.js';
+import { newTracker, scanSession, type Ledger } from '../usage.js';
 import { PtyHost, SCROLLBACK, type Adopted, type Pty } from '../ptys.js';
 import { configuredProvider, providerCommand, validateWorkerEffort, validateWorkerModel } from '../agents.js';
 import { ScrollbackStore, searchTerminal, terminalTail } from '../history.js';
@@ -888,15 +888,7 @@ export class WorkerManager {
       return;
     }
     if (!usage?.transcript || !w.tracker.transcript || this.workers.get(w.info.id) !== w) return;
-    try {
-      if (!scanTracker(w.tracker)) return;
-    } catch {
-      return; // an unreadable transcript is retried on the next scan
-    }
-    const before = w.info.usage ?? zeroUsage();
-    const after = trackerUsage(w.tracker);
-    w.info.usage = after;
-    this.ledger.add(addUsage(after, before, -1));
+    if (!scanSession(w.info, w.tracker, this.ledger)) return; // see usage.ts
     this.emitUpdate(w);
     this.persist();
   }
@@ -911,6 +903,7 @@ export class WorkerManager {
 
   private setStatus(w: Worker, status: WorkerStatus) {
     if (w.info.status === status) return;
+    this.ledger.turns.status(w, status); // a turn starts or ends here (usage-turns.ts); the old status is still on w
     if (w.info.status === 'needs_input') w.leftNeedsInputAt = Date.now();
     clockWork(w.info, status);
     w.info.status = status;

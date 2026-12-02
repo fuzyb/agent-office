@@ -1,6 +1,7 @@
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Usage, UsageState } from '../shared/protocol.js';
+import { PlanReadings, TurnLedger } from './usage-turns.js';
 
 /*
  * Where a worker's numbers come from
@@ -139,6 +140,24 @@ function subagentFiles(transcript: string): string[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * A worker's Claude session scanned into its record (moved here from the manager): reads what was appended
+ * to its transcripts, puts the new totals on `info.usage` and books the difference in the office ledger.
+ * True when the totals changed (the caller then tells the floor and saves). An unreadable transcript is
+ * retried on the next scan.
+ */
+export function scanSession(info: { usage?: Usage }, t: UsageTracker, ledger: Pick<Ledger, 'add'>): boolean {
+  try {
+    if (!scanTracker(t)) return false;
+  } catch {
+    return false;
+  }
+  const before = info.usage ?? zeroUsage();
+  info.usage = trackerUsage(t);
+  ledger.add(addUsage(info.usage, before, -1));
+  return true;
 }
 
 /** Reads whatever was appended to the session's transcripts. True when the totals changed. */
@@ -280,6 +299,10 @@ export class Ledger {
   private saveTimer: NodeJS.Timeout | null = null;
   private emitTimer: NodeJS.Timeout | null = null;
   private tick: NodeJS.Timeout;
+  /** The plan-limit readings, kept on disk (usage-turns.ts): "today" and the week survive a restart. */
+  readonly readings: PlanReadings;
+  /** One record per finished worker turn, with its usage, task and plan readings (usage-turns.ts). */
+  readonly turns: TurnLedger;
 
   constructor(
     dataDir: string,
@@ -288,6 +311,8 @@ export class Ledger {
     private toast: (text: string, level: 'info' | 'warn') => void,
   ) {
     this.file = path.join(dataDir, 'usage.json');
+    this.readings = new PlanReadings(dataDir);
+    this.turns = new TurnLedger(dataDir, this.readings);
     this.load();
     this.shownDay = localDay();
     // Midnight: "today" starts over and a paused office hires again.
