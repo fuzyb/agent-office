@@ -321,6 +321,7 @@ export class TurnLedger {
       startedAt: at, usage: w.info.usage ? { ...w.info.usage } : w.newSession ? { ...FRESH_START } : null,
       plan: provider ? this.readings.latest(provider, account) : null,
     };
+    w.newSession = false; // the known 0 is its first turn's only: a later session switch (Codex, OpenCode) may resume one with totals
     this.open.set(w.info.id, t);
     this.workers.set(w.info.id, w);
     this.saveOpen();

@@ -182,6 +182,27 @@ test("C's probe 1: a newly hired worker's first turn is measured from 0, not unk
   assert.equal(records(dir)[2].tokens?.input, 100);
 });
 
+test("the Scene desk's re-review probe: the known 0 is used once; after a session switch clears the totals, the next turn is unknown, not 5,000", (t) => {
+  const dir = tmp(t);
+  const { turns } = office(dir, { t: T0 });
+  // Hired in this run, on Codex.
+  const w: TurnWorker = { info: { id: 'cx', kind: 'agent', provider: 'codex', status: 'starting', usage: undefined }, newSession: true };
+  go(turns, w, 'working');
+  w.info.usage = usage({ output: 20, costKnown: false }); // its first turn spends 20, from a known 0
+  go(turns, w, 'done');
+  // Its session switches (providers/codex.ts onSessionSwitch, providers/opencode.ts): the totals are cleared.
+  w.info.usage = undefined;
+  go(turns, w, 'working');
+  w.info.usage = usage({ output: 5_000, costKnown: false }); // an existing session's 4,980, plus this turn's 20
+  go(turns, w, 'done');
+  assert.deepEqual(records(dir).map((r) => r.tokens?.output ?? null), [20, null], 'unknown, never measured from a 0 it does not have (the probe recorded 5,000)');
+  assert.equal(w.newSession, false, 'the known 0 is spent on the first turn');
+  // Even a first turn that starts with totals already scanned uses the mark up, so it can never apply later.
+  const v: TurnWorker = { info: { id: 'v', kind: 'agent', provider: 'claude', status: 'starting', usage: usage({ output: 3 }) }, newSession: true };
+  go(turns, v, 'working');
+  assert.equal(v.newSession, false);
+});
+
 test('only a hire is a new session: newWorker marks it when asked; the manager asks on hiring, workers.json never does', () => {
   const info = { id: 'w', kind: 'agent', provider: 'claude', status: 'starting' } as WorkerInfo;
   assert.equal(newWorker(info, newTracker(), 'token', true).newSession, true);
