@@ -144,10 +144,12 @@ test('the shell loads no host-native module: it imports only electron, node: bui
   }
 });
 
-test('the preload exposes one function and passes only the four command kinds', () => {
+test('the preload exposes one object with two functions: command (the four command kinds) and appReady (no payload)', () => {
   const src = readFileSync(path.join(shellDir, 'preload.cts'), 'utf8');
   assert.equal([...src.matchAll(/exposeInMainWorld\(/g)].length, 1);
   assert.match(src, /ICATHOS_KINDS = \['talk', 'assign', 'pause', 'send-home'\]/);
   assert.doesNotMatch(src, /ipcRenderer\.(send|on|sendSync)\b|exposeInMainWorld\('ipcRenderer'/);
   assert.match(src, /ICATHOS_CHANNEL = 'icathos:command'/);
+  // exactly two invokes: the command channel (validated payload) and app-ready (nothing)
+  assert.deepEqual([...src.matchAll(/ipcRenderer\.invoke\(([^)]*)\)/g)].map((m) => m[1]), ['ICATHOS_CHANNEL, cmd', 'ICATHOS_READY_CHANNEL']);
 });
