@@ -59,6 +59,9 @@ export function createLeftColumn(onKind: (kind: RundownKind) => void = () => {})
   const stats = TILES.map((l, i) => stat(l, `icp-stat-${i}`));
   const tiles = h('div', { class: 'icp-stats' }, ...stats.map((s) => s.el));
   const detail = h('div', { class: 'icp-rd-detail', tabindex: 0, 'aria-label': 'Briefing detail' });
+  // A fade at the bottom edge while more of the briefing is below the fold (short windows).
+  const moreCue = () => detail.classList.toggle('icp-more', detail.scrollTop + detail.clientHeight < detail.scrollHeight - 2);
+  detail.addEventListener('scroll', moreCue, { passive: true });
   const rundown = h(
     'section',
     { class: 'icp-glass icp-rundown', 'aria-labelledby': 'icp-rundown-h' },
@@ -108,6 +111,7 @@ export function createLeftColumn(onKind: (kind: RundownKind) => void = () => {})
     // An empty list is said as such, never left blank.
     const none = [r.needsYou.length ? null : 'Nothing needs you.', r.blocked.length ? null : 'Nothing is blocked.', r.counts.shipped !== 0 ? null : 'Nothing shipped in this window.'].filter((x): x is string => x !== null);
     detail.replaceChildren(...(none.length ? [h('div', { class: 'icp-rd-none' }, none.join(' '))] : []), ...parts);
+    moreCue();
   }
 
   return {

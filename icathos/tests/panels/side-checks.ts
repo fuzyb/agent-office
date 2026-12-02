@@ -289,6 +289,10 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     check(ev.rundown.startsWith('Evening wrap-up Morning Evening From the feeds · 12:30 PM · since Tue 12:00 AM 1 shipped today 5 in progress 0 blocked 1 need you'), `evening wrap-up: ${ev.rundown.slice(0, 160)}`);
     check(/SHIPPED TODAY PR #102 \(example\/fixture\): Task board columns from live states · ≈8:40 AM USAGE LEFT/.test(ev.rundown), `evening shipped: ${ev.rundown}`);
     await shoot(page, 'panels-main-1366x768-evening');
+    // On a short window the briefing detail has more below the fold: its bottom edge fades, and the fade
+    // clears once it is scrolled to the end (the Scene desk's review, finding 1).
+    const cue = (await page.evaluate("(() => { const d = document.querySelector('.icp-rd-detail'); const before = d.classList.contains('icp-more') && d.scrollHeight > d.clientHeight; d.scrollTop = d.scrollHeight; d.dispatchEvent(new Event('scroll')); const after = d.classList.contains('icp-more'); d.scrollTop = 0; d.dispatchEvent(new Event('scroll')); return { before, after, back: d.classList.contains('icp-more') }; })()")) as { before: boolean; after: boolean; back: boolean };
+    check(cue.before && !cue.after && cue.back, `the briefing's fade shows while there's more below, and clears at the end (${JSON.stringify(cue)})`);
     await page.focus('.icp-kind[data-kind="morning"]');
     await page.keyboard.press('Enter');
     await page.evaluate(() => window.__icathosPanels!.advance(60_000));

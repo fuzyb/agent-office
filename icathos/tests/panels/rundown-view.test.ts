@@ -69,6 +69,14 @@ test('unknowns stay unknown: no progress is never 0%, no reading is never 100% l
   assert.deepEqual(v.needsYou, ["Codex Chief: what it needs wasn't reported"]);
 });
 
+test('a definition-of-done checklist reads as items ticked, the same words as the unit card', () => {
+  const v = rundownView(
+    morning({ inProgress: [{ taskId: 'q', title: 'Queue task', district: null, column: 'in-progress', ownerWorkerId: null, ownerName: 'B', progress: { done: 4, planned: 6, label: 'Definition of done' } }] }),
+    true,
+  );
+  assert.deepEqual([v.inProgress[0].steps, v.inProgress[0].pct], ['4 of 6 definition-of-done items ticked', 67]);
+});
+
 test("the briefing opens on the morning rundown until 3 PM in the owner's zone, then the evening wrap-up", () => {
   assert.equal(defaultKind(at('2026-12-01T17:30:00.000Z'), TZ), 'morning'); // 12:30 PM
   assert.equal(defaultKind(at('2026-12-01T19:59:00.000Z'), TZ), 'morning'); // 2:59 PM

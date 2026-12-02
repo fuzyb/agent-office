@@ -117,6 +117,12 @@
 }
 
 /* The briefing's detail scrolls inside the panel, so the left column keeps its height. */
+/* More below the fold: the bottom edge fades, so a short window shows there's more to scroll to. */
+.icp-rd-detail.icp-more {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent);
+}
+
 .icp-rd-detail {
   margin-top: 10px;
   max-height: 210px;

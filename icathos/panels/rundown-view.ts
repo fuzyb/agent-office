@@ -36,6 +36,9 @@ export interface RundownView {
   unknowns: string[];
 }
 
+/** The label the office puts on a task's progress when it is its definition-of-done checklist. */
+export const DOD_LABEL = 'Definition of done';
+
 export const RUNDOWN_TITLES: Record<RundownKind, string> = { morning: 'Morning rundown', evening: 'Evening wrap-up' };
 
 /** Which briefing the panel opens on: the morning rundown until 3 PM in the owner's zone, then the evening wrap-up. */
@@ -83,7 +86,8 @@ export function rundownView(r: DeepReadonly<Rundown>, shippedKnown: boolean): Ru
         id: t.taskId,
         title: t.title,
         owner: t.ownerName ?? 'No owner',
-        steps: ok ? `${p.done} of ${p.planned} steps${p.label ? ` · ${p.label}` : ''}` : 'No progress reported',
+        // A definition-of-done checklist (Sky's decision F) is said as items ticked, as on the unit card.
+        steps: !ok ? 'No progress reported' : p.label === DOD_LABEL ? `${p.done} of ${p.planned} definition-of-done items ticked` : `${p.done} of ${p.planned} steps${p.label ? ` · ${p.label}` : ''}`,
         pct: ok ? Math.max(0, Math.min(100, Math.round((p.done / p.planned) * 100))) : null,
       };
     }),
