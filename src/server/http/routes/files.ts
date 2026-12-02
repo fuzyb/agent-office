@@ -5,6 +5,7 @@ import { WB_MAX_FILE_BYTES } from '../../../shared/whiteboard.js';
 import { DROP_MAX_BYTES } from '../../../shared/drops.js';
 import type { Ctx } from '../../office/context.js';
 import { repoOf, str } from '../../office/input.js';
+import { shellRefusal } from '../../office/shell-access.js';
 import { readBody, readBytes, sameOrigin, send } from '../util.js';
 import type { Route } from '../router.js';
 
@@ -60,14 +61,18 @@ export const fileRoutes = {
   termDrop: {
     path: '/api/term/drop',
     auth: 'session',
-    async handle(ctx, { req, res, url }) {
+    async handle(ctx, { req, res, url, session }) {
       const floor = floorParam(ctx, url);
       // A file dropped or pasted into a worker's terminal, kept on this machine for the terminal to type its path.
       if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' });
       if (!sameOrigin(req, ctx.cfg)) return send(res, 403, { error: 'Forbidden' });
       if (!floor) return send(res, 404, { error: 'No such floor' });
       const workerId = str(url.searchParams.get('worker'), 32);
-      if (!floor.workers.get(workerId)) return send(res, 404, { error: 'No such worker' });
+      const w = floor.workers.get(workerId);
+      if (!w) return send(res, 404, { error: 'No such worker' });
+      // A shell worker is the named owner's alone (office/shell-access.ts).
+      const noShell = w.kind === 'shell' ? shellRefusal(ctx.accounts.owner, session.account?.id) : null;
+      if (noShell) return send(res, 403, { error: noShell });
       const tooBig = `That file is too big to drop into a terminal (${DROP_MAX_BYTES / 1024 / 1024} MB at most)`;
       if (Number(req.headers['content-length']) > DROP_MAX_BYTES) return send(res, 413, { error: tooBig });
       let body: Buffer;
@@ -76,6 +81,12 @@ export const fileRoutes = {
       } catch (err) {
         return (err as Error).message === 'too large' ? send(res, 413, { error: tooBig }) : send(res, 400, { error: 'Bad request' });
       }
+      // Checked again after the upload, which can be slow: whether this person may use the shell can change
+      // meanwhile. Refused here, the body was only ever in memory: nothing is kept on disk, no path goes back.
+      const now = floor.workers.get(workerId);
+      if (!now) return send(res, 404, { error: 'No such worker' });
+      const noShellNow = now.kind === 'shell' ? shellRefusal(ctx.accounts.owner, session.account?.id) : null;
+      if (noShellNow) return send(res, 403, { error: noShellNow });
       const file = floor.workers.drop(workerId, str(url.searchParams.get('name'), 256), str(req.headers['content-type'], 128), body);
       return file ? send(res, 200, { path: file }) : send(res, 500, { error: 'The office could not keep that file' });
     },

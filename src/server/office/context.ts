@@ -28,6 +28,7 @@ import type { OfficePrompts } from '../prompts.js';
 import type { LeaveOnMerge } from '../leave-on-merge.js';
 import type { ChatLog } from '../history.js';
 import type { Arcade, HighScores } from '../cabinet.js';
+import type { DesktopProof } from '../desktop-proof.js';
 import type { AgentProvider, FloorInfo, Me, ServerMsg, ServiceInfo, ServicesState, SignInKind } from '../../shared/protocol.js';
 import type { Client } from './client.js';
 import type { Spot } from './input.js';
@@ -40,6 +41,8 @@ export interface Core {
   /** The client bundle the office serves. */
   publicDir: string;
   accounts: Accounts;
+  /** The desktop proof for this run: Icathos's desktop-only commands need it (desktop-proof.ts). */
+  desktopProof: DesktopProof;
   auth: Auth;
   /** Everyone in the office, by connection. */
   clients: Map<string, Client>;
@@ -142,8 +145,10 @@ export interface People {
   stillIn(c: Client): boolean;
   signOut(c: Client): void;
   onlineAccounts(): Set<string>;
-  /** Tells each admin what the accounts are now, and everyone whether they're (still) an admin. */
+  /** Tells each admin what the accounts are now, and everyone whether they're (still) an admin or the owner. */
   accountsChanged(): void;
+  /** Detaches everyone who may no longer use the shell workers they're attached to (office/shell-access.ts); how many. */
+  sweepShellViewers(): number;
 }
 
 /** Going between floors (office/navigation.ts). */

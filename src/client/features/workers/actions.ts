@@ -89,7 +89,11 @@ export function installWorkerActions(ctx: Ctx, core: CoreState, parts: WorkerAct
     }
   }
 
+  /** Shell workers are the named owner's alone (the server checks; this only says so first). */
+  const SHELL_OWNER_ONLY = '🔒 Shell workers are the owner\'s only: a shell is a terminal on the office machine';
+
   function openShell(deskId: string) {
+    if (!store.me.owner) return toast(SHELL_OWNER_ONLY, 'warn');
     if (officeIsFull()) return;
     net.send({ t: 'worker.spawn', deskId, kind: 'shell' });
   }
@@ -468,6 +472,7 @@ export function installWorkerActions(ctx: Ctx, core: CoreState, parts: WorkerAct
       if (!w && plan().byId.get(it.deskId)?.room) return key === 'E' ? parts.meeting.showMeeting() : undefined;
       if (key === 'B' && !w) return openShell(it.deskId);
       if (key === 'P') return promptAtDesk(it.deskId);
+      if (key === 'E' && w?.kind === 'shell' && !store.me.owner) return toast(SHELL_OWNER_ONLY, 'warn');
       if (key === 'E') return w ? openWorkerTerminal(w.id) : hireAtDesk(it.deskId);
       if (key === 'C' && w) return openWorkerChanges(w.id);
       if (key === 'R' && w && isAsleep(w.status)) return resumeWorker(w);

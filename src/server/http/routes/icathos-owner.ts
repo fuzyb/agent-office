@@ -1,0 +1,186 @@
+// The owner's commands on POST /api/icathos/command (Stage 4, S4-M4; icathos/docs/stage4-plan.md §1.4):
+// approval.*, site.* and app.*. AUTHORIZATION AND VALIDATION ONLY: nothing here merges, deploys or
+// updates. Every command that passes every check is answered `not-available` until its executor lands
+// (S4-M3 the owner's merge, S4-M5 the approvals feed, S4-D2 the deploy runner, S4-U2 the update gate).
+//
+// Who may (checked by `ownerGate`, after the route's own gates: same origin, JSON only, `x-icathos: 1`,
+// rate limit, size):
+// - OWNER: the one account named as the owner (`ownerAccountId` in accounts.json, set only from the
+//   office's own machine with `agent-office accounts owner <name>`). A shared-password guest counts as
+//   an admin elsewhere and is refused here. With no owner set, these commands are refused for everyone.
+// - DESKTOP ONLY for merge, deploy, roll back and update (Decision 3), all of:
+//   - the office is not behind a proxy (`--trust-proxy` off), and the request carries no Forwarded,
+//     X-Forwarded-For, X-Real-IP or CF-Connecting-IP header;
+//   - it arrives over loopback;
+//   - it carries this office run's desktop proof (`x-icathos-desktop-proof`, desktop-proof.ts): a
+//     random key in a file only the office machine's user can read, which the Icathos shell sends
+//     from its main process. An SSH tunnel also arrives over loopback; it is the key that tells the
+//     two apart.
+//   Hold, release and ask-for-changes are allowed from the owner's phone or browser too.
+//   Known limit (plan §1.7): a program running as the owner's user on the office machine can read the
+//   key, as it can borrow the owner's session.
+// - TYPED CONFIRMATION for merge, deploy, roll back and update (`confirmRefusal`).
+// Workers can't reach any of it: worker hooks use /hooks/* with per-worker tokens and have no session.
+
+import type http from 'node:http';
+import type { OwnerState } from '../../accounts.js';
+
+export const OWNER_ONLY_CONFIRM = "I'm merging an owner-only change";
+export const MAX_REASON = 300;
+export const MAX_CHANGES = 4000;
+
+export const OWNER_COMMANDS = [
+  'approval.merge', 'approval.ask-changes', 'approval.hold', 'approval.release',
+  'site.deploy', 'site.rollback', 'app.update',
+] as const;
+export type OwnerCommandType = (typeof OWNER_COMMANDS)[number];
+
+/** The commands only the desktop app may send (plan §1.4, Decision 3). */
+export const DESKTOP_ONLY: readonly OwnerCommandType[] = ['approval.merge', 'site.deploy', 'site.rollback', 'app.update'];
+
+export type OwnerCommand =
+  // The approval shapes are icathos/api's (fuzyb/agent-office#56).
+  | { type: 'approval.merge'; repo: string; pr: number; headSha: string; method: 'squash'; confirm: string; ownerOnlyConfirm: string | null }
+  | { type: 'approval.ask-changes'; approvalId: string; text: string }
+  | { type: 'approval.hold'; approvalId: string; reason: string | null }
+  | { type: 'approval.release'; approvalId: string }
+  /** Deploy `commit` of a site's main; `scope: 'web'` is "Deploy web only". `confirm`: "<site> <short commit>". */
+  | { type: 'site.deploy'; siteId: string; scope: 'all' | 'web'; commit: string; confirm: string }
+  /** Roll a site back to its recorded rollback point. `confirm`: the site's id. */
+  | { type: 'site.rollback'; siteId: string; confirm: string }
+  /** Update Icathos to `sha`, restarting when idle or now. `confirm`: the short SHA. */
+  | { type: 'app.update'; sha: string; when: 'idle' | 'now'; confirm: string };
+
+export type OwnerRefusalCode = 'not-owner' | 'desktop-only' | 'confirm-mismatch' | 'not-available';
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+/**
+ * An approval id: the contract's own rule, copied because src/ can't import icathos/ (icathos/api/
+ * approvals-protocol.ts `isId`, MAX_ID 200). A PR card's id is `pr:<owner>/<repo>:<n>` (`approvalIdOf`).
+ * The id is an opaque key: it is only compared, never used in a path, a command or a file name.
+ */
+export const APPROVAL_ID_MAX = 200;
+const isApprovalId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= APPROVAL_ID_MAX;
+const isSlug = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,62}$/.test(v);
+const REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
+const SHA40 = /^[0-9a-f]{40}$/;
+const COMMIT = /^[0-9a-f]{7,40}$/;
+const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= max;
+/** Exactly these keys, plus any of `optional`; nothing else. */
+const keysAre = (o: Record<string, unknown>, keys: string[], optional: string[] = []) =>
+  keys.every((k) => Object.hasOwn(o, k)) && Object.keys(o).every((k) => keys.includes(k) || optional.includes(k));
+const clean = (v: string) => v.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').trim();
+
+export function isOwnerCommandType(t: unknown): t is OwnerCommandType {
+  return typeof t === 'string' && (OWNER_COMMANDS as readonly string[]).includes(t);
+}
+
+/** An allowed owner command, exactly; `null` for anything else (a missing or extra field, a bad value). */
+export function parseOwnerCommand(v: unknown): OwnerCommand | null {
+  if (!isObj(v) || !isOwnerCommandType(v.type)) return null;
+  switch (v.type) {
+    case 'approval.merge': {
+      if (!keysAre(v, ['type', 'repo', 'pr', 'headSha', 'method', 'confirm'], ['ownerOnlyConfirm'])) return null;
+      if (typeof v.repo !== 'string' || !REPO.test(v.repo) || !Number.isSafeInteger(v.pr) || (v.pr as number) <= 0) return null;
+      if (typeof v.headSha !== 'string' || !SHA40.test(v.headSha) || v.method !== 'squash' || !isText(v.confirm, 20)) return null;
+      const second = v.ownerOnlyConfirm ?? null;
+      if (second !== null && !isText(second, 100)) return null;
+      return { type: 'approval.merge', repo: v.repo, pr: v.pr as number, headSha: v.headSha, method: 'squash', confirm: v.confirm, ownerOnlyConfirm: second };
+    }
+    case 'approval.ask-changes': {
+      if (!keysAre(v, ['type', 'approvalId', 'text']) || !isApprovalId(v.approvalId) || !isText(v.text, MAX_CHANGES)) return null;
+      const text = clean(v.text);
+      return text ? { type: 'approval.ask-changes', approvalId: v.approvalId, text } : null;
+    }
+    case 'approval.hold': {
+      if (!keysAre(v, ['type', 'approvalId'], ['reason']) || !isApprovalId(v.approvalId)) return null;
+      const reason = v.reason ?? null;
+      if (reason !== null && !isText(reason, MAX_REASON)) return null;
+      return { type: 'approval.hold', approvalId: v.approvalId, reason: reason === null ? null : clean(reason) };
+    }
+    case 'approval.release':
+      return keysAre(v, ['type', 'approvalId']) && isApprovalId(v.approvalId) ? { type: 'approval.release', approvalId: v.approvalId } : null;
+    case 'site.deploy':
+      if (!keysAre(v, ['type', 'siteId', 'scope', 'commit', 'confirm']) || !isSlug(v.siteId) || (v.scope !== 'all' && v.scope !== 'web')) return null;
+      if (typeof v.commit !== 'string' || !COMMIT.test(v.commit) || !isText(v.confirm, 120)) return null;
+      return { type: 'site.deploy', siteId: v.siteId, scope: v.scope, commit: v.commit, confirm: v.confirm };
+    case 'site.rollback':
+      return keysAre(v, ['type', 'siteId', 'confirm']) && isSlug(v.siteId) && isText(v.confirm, 120) ? { type: 'site.rollback', siteId: v.siteId, confirm: v.confirm } : null;
+    case 'app.update':
+      if (!keysAre(v, ['type', 'sha', 'when', 'confirm']) || typeof v.sha !== 'string' || !SHA40.test(v.sha) || (v.when !== 'idle' && v.when !== 'now') || !isText(v.confirm, 60)) return null;
+      return { type: 'app.update', sha: v.sha, when: v.when, confirm: v.confirm };
+  }
+}
+
+const LOOPBACK = /^(127\.\d{1,3}\.\d{1,3}\.\d{1,3}|::1|::ffff:127\.\d{1,3}\.\d{1,3}\.\d{1,3})$/;
+
+/** Headers a proxy adds; any of them means the request may come from another machine. */
+export const PROXY_HEADERS = ['forwarded', 'x-forwarded-for', 'x-real-ip', 'cf-connecting-ip'] as const;
+
+/**
+ * Whether the request is the Icathos desktop shell's on the office's own machine: no proxy in front of
+ * the office and none on the request, a loopback peer, and this run's desktop proof.
+ */
+export function fromDesktop(req: http.IncomingMessage, trustProxy: boolean, proof: { matches(presented: unknown): boolean }): boolean {
+  if (trustProxy) return false;
+  if (PROXY_HEADERS.some((h) => req.headers[h] !== undefined)) return false;
+  if (!LOOPBACK.test(req.socket?.remoteAddress ?? '')) return false;
+  return proof.matches(req.headers['x-icathos-desktop-proof']);
+}
+
+export type Refusal = { status: number; code: OwnerRefusalCode; message: string };
+
+export const OWNER_MISSING = "The owner's account was revoked, so this is refused until someone at the office machine runs `agent-office accounts owner <name>` or `agent-office accounts owner none`.";
+
+/**
+ * Who may send this command, from where. `owner` is the terminal's designation (none, named, or named but
+ * its account gone); `accountId` the session's (undefined for a shared-password guest).
+ */
+export function ownerGate(type: OwnerCommandType | 'worker.pause' | 'worker.resume', owner: OwnerState, accountId: string | undefined, desktop: boolean): Refusal | null {
+  // A named owner whose account is gone: everything owner-only, pause and resume included, fails closed.
+  if (owner.kind === 'missing') return { status: 403, code: 'not-owner', message: OWNER_MISSING };
+  if (type === 'worker.pause' || type === 'worker.resume') {
+    // Sky's decision G(b) (fuzyb/ai-operations-hq#26 7337531957): fail closed. With no owner named, nobody pauses or resumes.
+    if (owner.kind === 'none') return { status: 403, code: 'not-owner', message: 'No owner account is set, so nobody can pause or resume workers. On the office\'s own machine run: agent-office accounts owner <name>.' };
+    if (accountId === owner.id) return null;
+    return { status: 403, code: 'not-owner', message: 'Only the owner can pause or resume workers.' };
+  }
+  const ownerId = owner.kind === 'named' ? owner.id : undefined;
+  if (ownerId === undefined) return { status: 403, code: 'not-owner', message: 'No owner account is set. On the office\'s own machine run: agent-office accounts owner <name>.' };
+  if (accountId !== ownerId) return { status: 403, code: 'not-owner', message: accountId ? 'Only the owner can do this.' : 'Only the owner can do this; the shared office password is not the owner. Sign in with the owner\'s own account.' };
+  if (DESKTOP_ONLY.includes(type) && !desktop) return { status: 403, code: 'desktop-only', message: "This is done from the Icathos desktop app on the office's own machine only: not a browser, a phone, a proxy or a tunnel." };
+  return null;
+}
+
+const same = (a: string, b: string) => a.trim().replace(/\s+/g, ' ').toLowerCase() === b.toLowerCase();
+
+/** Why what was typed doesn't confirm the command; `null` when it does (or the command needs no typing). */
+export function confirmRefusal(c: OwnerCommand): Refusal | null {
+  const no = (message: string): Refusal => ({ status: 200, code: 'confirm-mismatch', message });
+  switch (c.type) {
+    case 'approval.merge':
+      // Exactly the contract's rule (icathos/api/approvals-protocol.ts): the number as typed, and nothing else (no "#").
+      if (c.confirm.trim() !== String(c.pr)) return no(`Type the pull request number (${c.pr}) to confirm.`);
+      if (c.ownerOnlyConfirm !== null && c.ownerOnlyConfirm.trim() !== OWNER_ONLY_CONFIRM) return no(`For an owner-only change, type "${OWNER_ONLY_CONFIRM}".`);
+      return null;
+    case 'site.deploy':
+      return same(c.confirm, `${c.siteId} ${c.commit.slice(0, 7)}`) ? null : no(`Type "${c.siteId} ${c.commit.slice(0, 7)}" (the site and the commit going live) to confirm.`);
+    case 'site.rollback':
+      return same(c.confirm, c.siteId) ? null : no(`Type "${c.siteId}" to confirm the rollback.`);
+    case 'app.update':
+      return same(c.confirm, c.sha.slice(0, 7)) ? null : no(`Type "${c.sha.slice(0, 7)}" (the version going live) to confirm.`);
+    default:
+      return null;
+  }
+}
+
+/** What each command answers once it passes every check: nothing runs it in this build. */
+export const NOT_WIRED: Record<OwnerCommandType, string> = {
+  'approval.merge': "Checked and confirmed, but the owner's merge isn't built yet (S4-M3). Nothing was merged.",
+  'approval.ask-changes': "Approvals aren't in the office's feed yet (S4-M5), so there's no author to ask. Nothing was sent.",
+  'approval.hold': "Approvals aren't in the office's feed yet (S4-M5). Nothing was held.",
+  'approval.release': "Approvals aren't in the office's feed yet (S4-M5). Nothing was released.",
+  'site.deploy': "Checked and confirmed, but the deploy runner isn't built yet (S4-D2). Nothing was deployed.",
+  'site.rollback': "Checked and confirmed, but the deploy runner isn't built yet (S4-D2). Nothing was rolled back.",
+  'app.update': "Checked and confirmed, but Update & Restart isn't built yet (S4-U2). Nothing was updated.",
+};

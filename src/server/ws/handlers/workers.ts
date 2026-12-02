@@ -6,7 +6,19 @@ import { isAgentEffort, isAgentProvider, type WorkerClientMsg } from '../../../s
 import { issueNumber, num, str } from '../../office/input.js';
 import { given, roleLabel } from '../../../shared/worker-identity.js';
 import { here, workerOf } from './common.js';
+import { shellRefusal } from '../../office/shell-access.js';
+import type { Ctx } from '../../office/context.js';
+import type { Client } from '../../office/client.js';
 import type { FeatureHooks, HandlerMap, ViewPieces } from './types.js';
+
+/**
+ * Why `c` may not use worker `workerId` here: only for a shell worker, which is the named owner's alone
+ * (office/shell-access.ts); `null` for an agent, a missing worker, or the owner's own session.
+ */
+function shellNo(ctx: Ctx, c: Client, workerId: string): string | null {
+  const w = ctx.workerFloor(workerId)?.workers.get(workerId);
+  return w?.kind === 'shell' ? shellRefusal(ctx.accounts.owner, c.accountId) : null;
+}
 
 const CLEANUPS = new Set(['keep', 'worktree', 'all']);
 
@@ -22,6 +34,9 @@ export const workerHandlers = {
     const floor = here(ctx, c);
     if (!floor) return;
     const kind = msg.kind === 'shell' ? 'shell' : 'agent';
+    // A shell is a terminal on the office machine: the named owner's alone, and nobody's while none is named.
+    const noShell = kind === 'shell' ? shellRefusal(ctx.accounts.owner, c.accountId) : null;
+    if (noShell) return ctx.warn(c, noShell);
     if (kind === 'agent' && msg.provider !== undefined && (!isAgentProvider(msg.provider) || !floor.project.agentProviders.includes(msg.provider))) {
       ctx.warn(c, 'Unknown agent provider');
       return;
@@ -37,6 +52,10 @@ export const workerHandlers = {
     }
     // A shell is theirs too: `claude auth login` or `gh auth login` typed there signs them in.
     const hire = () => {
+      // Checked again at the moment it would start: the sign-in and the fresh base above can wait, and
+      // whether this person may open a shell can change meanwhile. Refused here, nothing is started.
+      const noShellNow = kind === 'shell' ? shellRefusal(ctx.accounts.owner, c.accountId) : null;
+      if (noShellNow) return ctx.warn(c, noShellNow);
       const r = floor.workers.spawn(str(msg.deskId, 32), who, str(msg.prompt, 20000) || undefined, msg.worktree === true, kind, msg.provider, model, effort, undefined, c.accountId, repos, msg.via === 'herald' ? 'herald' : undefined, { name: given(msg.name), role: given(msg.role) });
       const issue = kind === 'agent' ? issueNumber(msg.issue) : undefined;
       const across = repos.length ? ` across ${[floor.def.name, ...repos.map((x) => x.name)].join(' + ')}` : '';
@@ -63,6 +82,8 @@ export const workerHandlers = {
   },
   'worker.resume'(ctx, c, msg) {
     const w = workerOf(ctx, msg.workerId);
+    const no = w ? shellNo(ctx, c, w.wid) : null;
+    if (no) return ctx.warn(c, no);
     ctx.warn(c, w ? w.floor.workers.resume(w.wid) : 'No such worker');
   },
   'worker.kill'(ctx, c, msg) {
@@ -115,6 +136,8 @@ export const workerHandlers = {
   'worker.attach'(ctx, c, msg) {
     const who = c.peer.name;
     const w = workerOf(ctx, msg.workerId);
+    const no = w ? shellNo(ctx, c, w.wid) : null;
+    if (no) return ctx.warn(c, no);
     const snap = w?.floor.workers.attach(w.wid, c.id, who);
     if (w && snap) {
       c.attached.add(w.wid);
@@ -130,6 +153,9 @@ export const workerHandlers = {
   'worker.prompt'(ctx, c, msg) {
     const who = c.peer.name;
     const w = workerOf(ctx, msg.workerId);
+    // prompt() types text and Enter into any terminal, a shell's too.
+    const no = w ? shellNo(ctx, c, w.wid) : null;
+    if (no) return ctx.warn(c, no);
     const err = w ? w.floor.workers.prompt(w.wid, str(msg.prompt, 20000), who) : 'No such worker';
     ctx.warn(c, err);
     const issue = w?.info.kind === 'agent' ? issueNumber(msg.issue) : undefined;
@@ -181,7 +207,10 @@ export const workerHandlers = {
   },
   'term.input'(ctx, c, msg) {
     const who = c.peer.name;
-    if (c.attached.has(msg.workerId)) ctx.workerFloor(msg.workerId)?.workers.write(msg.workerId, str(msg.data, 64 * 1024), who);
+    if (!c.attached.has(msg.workerId)) return;
+    // Checked on every keystroke, not only at attach: who may use a shell can change while attached.
+    if (shellNo(ctx, c, msg.workerId)) return;
+    ctx.workerFloor(msg.workerId)?.workers.write(msg.workerId, str(msg.data, 64 * 1024), who);
   },
   'term.typing'(ctx, c, msg) {
     // Everyone else in that terminal sees who's typing. A typist says so about once a second.
@@ -195,7 +224,7 @@ export const workerHandlers = {
     }
   },
   'term.resize'(ctx, c, msg) {
-    if (c.attached.has(msg.workerId)) ctx.workerFloor(msg.workerId)?.workers.resize(msg.workerId, num(msg.cols), num(msg.rows));
+    if (c.attached.has(msg.workerId) && !shellNo(ctx, c, msg.workerId)) ctx.workerFloor(msg.workerId)?.workers.resize(msg.workerId, num(msg.cols), num(msg.rows));
   },
 } satisfies HandlerMap<WorkerClientMsg>;
 
