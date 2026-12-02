@@ -16,6 +16,15 @@ import { usageViews } from './usage-view.js';
 
 // ── Districts panel ─────────────────────────────────────────────────────────
 
+/**
+ * The label the office puts on a task's progress when it is its worker's definition-of-done checklist
+ * (Sky's decision F, fuzyb/ai-operations-hq#26 7331868919: progress = items ticked ÷ total).
+ */
+export const DOD_LABEL = 'Definition of done';
+
+/** The district's progress items: task progress summed over its tasks that report any. */
+export const ITEMS_BAR_LABEL = 'progress items done / planned';
+
 export interface DistrictRow {
   id: string;
   name: string;
@@ -25,6 +34,27 @@ export interface DistrictRow {
   label: string;
   /** 0..100, or null when the district has no tasks (an empty, hatched bar). */
   pct: number | null;
+  /**
+   * Progress items across the district's tasks (for live tasks, their definition-of-done checklists):
+   * "7 / 12", with how many tasks report progress. `null` when no task in it reports any.
+   */
+  items: { value: string; pct: number; note: string } | null;
+}
+
+function districtItems(s: Snapshot, id: string): DistrictRow['items'] {
+  const tasks = s.tasks.filter((t) => t.district === id);
+  let done = 0;
+  let planned = 0;
+  let reporting = 0;
+  for (const t of tasks) {
+    const p = t.progress;
+    if (!p || !Number.isFinite(p.done) || !Number.isFinite(p.planned) || p.planned <= 0) continue;
+    reporting++;
+    done += Math.max(0, Math.min(p.done, p.planned));
+    planned += p.planned;
+  }
+  if (reporting === 0) return null;
+  return { value: `${done} / ${planned}`, pct: Math.round((done / planned) * 100), note: `${reporting} of ${tasks.length} task${tasks.length === 1 ? '' : 's'} report progress` };
 }
 
 /** Tasks done out of all tasks, per district. Task completion only: no milestone is claimed. */
@@ -35,6 +65,7 @@ export function districtRows(s: Snapshot): DistrictRow[] {
     value: d.tasksTotal ? `${d.tasksDone} / ${d.tasksTotal}` : 'no tasks yet',
     label: DISTRICT_BAR_LABEL,
     pct: d.tasksTotal ? Math.round((d.tasksDone / d.tasksTotal) * 100) : null,
+    items: districtItems(s, d.id),
   }));
 }
 
@@ -93,8 +124,11 @@ export const NO_MESSAGE = 'No message reported yet.';
 function steps(t: DeepReadonly<Task>): { steps: string; pct: number | null } {
   const p = t.progress;
   if (!p || !Number.isFinite(p.done) || !Number.isFinite(p.planned) || p.planned <= 0) return { steps: 'No progress reported', pct: null };
+  const pct = Math.max(0, Math.min(100, Math.round((p.done / p.planned) * 100)));
+  // A definition-of-done checklist is said as such: items ticked, not steps.
+  if (p.label === DOD_LABEL) return { steps: `${p.done} of ${p.planned} definition-of-done items ticked`, pct };
   const label = p.label ? ` · ${p.label}` : '';
-  return { steps: `${p.done} of ${p.planned} steps done${label}`, pct: Math.max(0, Math.min(100, Math.round((p.done / p.planned) * 100))) };
+  return { steps: `${p.done} of ${p.planned} steps done${label}`, pct };
 }
 
 export function unitView(s: Snapshot, id: WorkerId | null, nowMs: number, timeZone: string): UnitView | null {
