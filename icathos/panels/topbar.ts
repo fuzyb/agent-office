@@ -23,14 +23,16 @@ export interface TopBarOptions {
   onDistrict(id: string): void;
   /** Why the Approvals button is disabled: approvals aren't in the feed yet. */
   approvalsUnavailable: string;
-  /** Why the Task board tab is disabled: the board screen isn't built yet. */
-  boardUnavailable: string;
+  /** The Task board tab was pressed: open the board. */
+  onBoard(): void;
   /** Why Update & restart is disabled; the API has no update command (Stage 4). */
   updateUnavailable: string;
 }
 
 export interface TopBar {
   el: HTMLElement;
+  /** The Task board tab, so focus can come back to it when the board closes. */
+  boardTab: HTMLButtonElement;
   update(m: TopBarModel): void;
 }
 
@@ -117,11 +119,10 @@ export function createTopBar(opts: TopBarOptions): TopBar {
   const update = h('button', { type: 'button', class: 'icp-update' }, 'Update & restart');
   markUnavailable(update, opts.updateUnavailable, updateNote);
 
-  // The mockup's "Task board" tab (idea from the Scene desk's icathos/scene-hud hud.ts). The board screen
-  // isn't built yet, so the tab is disabled with its reason until the Task board PR enables it.
-  const boardNote = h('span', { class: 'icp-sr', id: uid('icp-board-why') });
-  const board = h('button', { type: 'button', class: 'icp-board-tab' }, 'Task board');
-  markUnavailable(board, opts.boardUnavailable, boardNote);
+  // The mockup's "Task board" tab (idea from the Scene desk's icathos/scene-hud hud.ts): it opens the
+  // Task board screen (../board/) over the map; the board's "Back to map" closes it again.
+  const board = h('button', { type: 'button', class: 'icp-board-tab', 'aria-expanded': 'false' }, 'Task board');
+  board.addEventListener('click', () => opts.onBoard());
 
   const conn = h('span', { class: 'icp-conn', role: 'status', tabindex: 0 });
   const usageGroup = h('div', { class: 'icp-usage-group', role: 'group' }, usage.claude.el, usage.codex.el);
@@ -132,7 +133,6 @@ export function createTopBar(opts: TopBarOptions): TopBar {
     h('div', { class: 'icp-brand' }, brandMark(), h('span', { class: 'icp-wordmark' }, 'ICATHOS')),
     nav,
     board,
-    boardNote,
     h('div', { class: 'icp-spacer' }),
     conn,
     usageGroup,
@@ -147,6 +147,7 @@ export function createTopBar(opts: TopBarOptions): TopBar {
 
   return {
     el,
+    boardTab: board,
     update(m) {
       // Fail closed: only exactly `live` drops the badge. Anything else is said plainly; the figures
       // below are then the last synced ones (or none).

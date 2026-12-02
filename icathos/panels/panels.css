@@ -307,6 +307,22 @@
   color: #5d6380;
 }
 
+.icp-board-tab:hover,
+.icp-board-tab[aria-expanded='true'] {
+  color: var(--icp-text);
+  background: rgba(62, 230, 255, 0.1);
+}
+
+/* The Task board screen (../board/) opens over the map and the HUD. While it is open, the HUD behind it
+   is hidden from the eye, the pointer, Tab and screen readers. */
+.icp-overlay .icb-board {
+  pointer-events: auto;
+}
+
+.icp-overlay.icp-board-open > :not(.icb-board) {
+  visibility: hidden;
+}
+
 /* Narrower windows (up to 1400px): tighter top-bar gaps, so the bar stays on one row even with the
    "Resyncing · not live" badge. Adapted from the Scene desk's icathos/scene-hud hud.css
    (max-width: 1400px rule). */
