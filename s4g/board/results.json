@@ -1,0 +1,334 @@
+{
+  "failures": [],
+  "guardSelfTest": {
+    "blank-page": "refused",
+    "other-origin-with-marker": "refused",
+    "preview-without-the-app": "refused",
+    "not-a-headless-browser": "refused"
+  },
+  "board-1920x1080": {
+    "title": "Task board",
+    "tabs": [
+      "Icathos [on]",
+      "Galexii",
+      "All"
+    ],
+    "scope": "Icathos · tasks done / total 0 / 5",
+    "conn": "",
+    "status": "live",
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "columns": [
+      {
+        "name": "To do",
+        "count": "0",
+        "cards": []
+      },
+      {
+        "name": "In progress",
+        "count": "3",
+        "cards": [
+          "Plan Icathos stage 2 desks Claude Chief 2 of 5 steps done · Drafting handoffs 40% No PR yet Checks unknown",
+          "World scene: citadel tiles and ruins Builder 2 3 of 5 steps done · Lighting 60% No PR yet Checks running",
+          "Package approval Codex Chief Needs your OK on a package 4 of 5 steps done · Waiting on owner 80% No PR yet Checks unknown"
+        ]
+      },
+      {
+        "name": "In review",
+        "count": "2",
+        "cards": [
+          "Review the scene skeleton PR Reviewer H 1 of 3 steps done · Reading diff 33% PR #1 · example/fixture Checks passed",
+          "Unit card art pass Designer 4 of 4 steps done 100% No PR yet Checks unknown"
+        ]
+      },
+      {
+        "name": "Ready to merge",
+        "count": "0",
+        "cards": []
+      },
+      {
+        "name": "Done",
+        "count": "0",
+        "cards": []
+      }
+    ],
+    "foot": "FIXTURE: sample data, not live workers Moving cards and reprioritising are not in the feed yet: the API has no command for them.",
+    "hscroll": false,
+    "errors": []
+  },
+  "board-1366x768": {
+    "title": "Task board",
+    "tabs": [
+      "Icathos [on]",
+      "Galexii",
+      "All"
+    ],
+    "scope": "Icathos · tasks done / total 0 / 5",
+    "conn": "",
+    "status": "live",
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "columns": [
+      {
+        "name": "To do",
+        "count": "0",
+        "cards": []
+      },
+      {
+        "name": "In progress",
+        "count": "3",
+        "cards": [
+          "Plan Icathos stage 2 desks Claude Chief 2 of 5 steps done · Drafting handoffs 40% No PR yet Checks unknown",
+          "World scene: citadel tiles and ruins Builder 2 3 of 5 steps done · Lighting 60% No PR yet Checks running",
+          "Package approval Codex Chief Needs your OK on a package 4 of 5 steps done · Waiting on owner 80% No PR yet Checks unknown"
+        ]
+      },
+      {
+        "name": "In review",
+        "count": "2",
+        "cards": [
+          "Review the scene skeleton PR Reviewer H 1 of 3 steps done · Reading diff 33% PR #1 · example/fixture Checks passed",
+          "Unit card art pass Designer 4 of 4 steps done 100% No PR yet Checks unknown"
+        ]
+      },
+      {
+        "name": "Ready to merge",
+        "count": "0",
+        "cards": []
+      },
+      {
+        "name": "Done",
+        "count": "0",
+        "cards": []
+      }
+    ],
+    "foot": "FIXTURE: sample data, not live workers Moving cards and reprioritising are not in the feed yet: the API has no command for them.",
+    "hscroll": false,
+    "errors": []
+  },
+  "board-1440x900": {
+    "title": "Task board",
+    "tabs": [
+      "Icathos [on]",
+      "Galexii",
+      "All"
+    ],
+    "scope": "Icathos · tasks done / total 0 / 5",
+    "conn": "",
+    "status": "live",
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "columns": [
+      {
+        "name": "To do",
+        "count": "0",
+        "cards": []
+      },
+      {
+        "name": "In progress",
+        "count": "3",
+        "cards": [
+          "Plan Icathos stage 2 desks Claude Chief 2 of 5 steps done · Drafting handoffs 40% No PR yet Checks unknown",
+          "World scene: citadel tiles and ruins Builder 2 3 of 5 steps done · Lighting 60% No PR yet Checks running",
+          "Package approval Codex Chief Needs your OK on a package 4 of 5 steps done · Waiting on owner 80% No PR yet Checks unknown"
+        ]
+      },
+      {
+        "name": "In review",
+        "count": "2",
+        "cards": [
+          "Review the scene skeleton PR Reviewer H 1 of 3 steps done · Reading diff 33% PR #1 · example/fixture Checks passed",
+          "Unit card art pass Designer 4 of 4 steps done 100% No PR yet Checks unknown"
+        ]
+      },
+      {
+        "name": "Ready to merge",
+        "count": "0",
+        "cards": []
+      },
+      {
+        "name": "Done",
+        "count": "0",
+        "cards": []
+      }
+    ],
+    "foot": "FIXTURE: sample data, not live workers Moving cards and reprioritising are not in the feed yet: the API has no command for them.",
+    "hscroll": false,
+    "errors": []
+  },
+  "board-1366x768-galexii": {
+    "title": "Task board",
+    "tabs": [
+      "Icathos",
+      "Galexii [on]",
+      "All"
+    ],
+    "scope": "Galexii · tasks done / total 0 / 1",
+    "conn": "",
+    "status": "live",
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "columns": [
+      {
+        "name": "To do",
+        "count": "1",
+        "cards": [
+          "Galexii glass cards, option B No owner No progress reported No PR yet Checks unknown"
+        ]
+      },
+      {
+        "name": "In progress",
+        "count": "0",
+        "cards": []
+      },
+      {
+        "name": "In review",
+        "count": "0",
+        "cards": []
+      },
+      {
+        "name": "Ready to merge",
+        "count": "0",
+        "cards": []
+      },
+      {
+        "name": "Done",
+        "count": "0",
+        "cards": []
+      }
+    ],
+    "foot": "FIXTURE: sample data, not live workers Moving cards and reprioritising are not in the feed yet: the API has no command for them.",
+    "hscroll": false,
+    "errors": []
+  },
+  "board-1366x768-all": {
+    "title": "Task board",
+    "tabs": [
+      "Icathos",
+      "Galexii",
+      "All [on]"
+    ],
+    "scope": "All districts · tasks done / total 0 / 6",
+    "conn": "",
+    "status": "live",
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "columns": [
+      {
+        "name": "To do",
+        "count": "1",
+        "cards": [
+          "Galexii glass cards, option B No owner No progress reported No PR yet Checks unknown"
+        ]
+      },
+      {
+        "name": "In progress",
+        "count": "3",
+        "cards": [
+          "Plan Icathos stage 2 desks Claude Chief 2 of 5 steps done · Drafting handoffs 40% No PR yet Checks unknown",
+          "World scene: citadel tiles and ruins Builder 2 3 of 5 steps done · Lighting 60% No PR yet Checks running",
+          "Package approval Codex Chief Needs your OK on a package 4 of 5 steps done · Waiting on owner 80% No PR yet Checks unknown"
+        ]
+      },
+      {
+        "name": "In review",
+        "count": "2",
+        "cards": [
+          "Review the scene skeleton PR Reviewer H 1 of 3 steps done · Reading diff 33% PR #1 · example/fixture Checks passed",
+          "Unit card art pass Designer 4 of 4 steps done 100% No PR yet Checks unknown"
+        ]
+      },
+      {
+        "name": "Ready to merge",
+        "count": "0",
+        "cards": []
+      },
+      {
+        "name": "Done",
+        "count": "0",
+        "cards": []
+      }
+    ],
+    "foot": "FIXTURE: sample data, not live workers Moving cards and reprioritising are not in the feed yet: the API has no command for them.",
+    "hscroll": false,
+    "errors": []
+  },
+  "board-1366x768-resyncing": {
+    "title": "Task board",
+    "tabs": [
+      "Icathos [on]",
+      "Galexii",
+      "All"
+    ],
+    "scope": "Icathos · tasks done / total 0 / 5",
+    "conn": "Resyncing · not live",
+    "status": "resyncing",
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "columns": [
+      {
+        "name": "To do",
+        "count": "0",
+        "cards": []
+      },
+      {
+        "name": "In progress",
+        "count": "3",
+        "cards": [
+          "Plan Icathos stage 2 desks Claude Chief 2 of 5 steps done · Drafting handoffs 40% No PR yet Checks unknown",
+          "World scene: citadel tiles and ruins Builder 2 3 of 5 steps done · Lighting 60% No PR yet Checks running",
+          "Package approval Codex Chief Needs your OK on a package 4 of 5 steps done · Waiting on owner 80% No PR yet Checks unknown"
+        ]
+      },
+      {
+        "name": "In review",
+        "count": "2",
+        "cards": [
+          "Review the scene skeleton PR Reviewer H 1 of 3 steps done · Reading diff 33% PR #1 · example/fixture Checks passed",
+          "Unit card art pass Designer 4 of 4 steps done 100% No PR yet Checks unknown"
+        ]
+      },
+      {
+        "name": "Ready to merge",
+        "count": "0",
+        "cards": []
+      },
+      {
+        "name": "Done",
+        "count": "0",
+        "cards": []
+      }
+    ],
+    "foot": "FIXTURE: sample data, not live workers Moving cards and reprioritising are not in the feed yet: the API has no command for them.",
+    "hscroll": false,
+    "errors": []
+  },
+  "board-1366x768-connecting": {
+    "title": "Task board",
+    "tabs": [],
+    "scope": "…",
+    "conn": "Connecting… · not live",
+    "status": "connecting",
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "columns": [],
+    "foot": "Moving cards and reprioritising are not in the feed yet: the API has no command for them.",
+    "hscroll": false,
+    "errors": []
+  },
+  "recordingFrames": 95
+}

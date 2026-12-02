@@ -1,0 +1,55 @@
+{
+  "failures": [],
+  "guardSelfTest": {
+    "blank-page": "refused",
+    "other-origin-with-marker": "refused"
+  },
+  "opened": {
+    "open": true,
+    "expanded": "true",
+    "hudHidden": true,
+    "columns": [
+      "To do 0",
+      "In progress 3",
+      "In review 2",
+      "Ready to merge 0",
+      "Done 0"
+    ],
+    "origin": "FIXTURE: sample data, not live workers",
+    "mapSelected": null,
+    "panelsSelected": null,
+    "unitName": "",
+    "selections": [],
+    "focus": "icathos"
+  },
+  "picked": {
+    "open": false,
+    "expanded": "false",
+    "hudHidden": false,
+    "columns": [
+      "To do 0",
+      "In progress 3",
+      "In review 2",
+      "Ready to merge 0",
+      "Done 0"
+    ],
+    "origin": "FIXTURE: sample data, not live workers",
+    "mapSelected": "fx-reviewer",
+    "panelsSelected": "fx-reviewer",
+    "unitName": "Reviewer H",
+    "selections": [
+      {
+        "unitId": "fx-reviewer",
+        "source": "request"
+      }
+    ],
+    "focus": "icp-board-tab"
+  },
+  "closing": {
+    "enter": true,
+    "escape": false,
+    "back": false,
+    "selected": "fx-reviewer"
+  },
+  "recordingFrames": 116
+}

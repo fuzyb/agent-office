@@ -1,0 +1,3184 @@
+{
+  "map-1920x1080": {
+    "at": 6000,
+    "stats": {
+      "drawCalls": 187,
+      "triangles": 9849
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 3.5,
+          "z": 5.9
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 7.7,
+          "z": 4.9
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "needs-you",
+          "sceneDesk": "s4",
+          "x": 8.7,
+          "z": 8.3
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "working",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "working",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": "working"
+        },
+        {
+          "id": "s2",
+          "state": "working"
+        },
+        {
+          "id": "s3",
+          "state": "working"
+        },
+        {
+          "id": "s4",
+          "state": "needs-you"
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": "working"
+        }
+      ],
+      "selected": "fx-builder",
+      "status": "live",
+      "beams": [],
+      "speaking": [],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": null,
+        "caption": null,
+        "placed": [],
+        "atTable": [],
+        "tableLit": false
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0
+    },
+    "panels": {
+      "status": "live",
+      "selected": "fx-builder"
+    },
+    "errors": []
+  },
+  "map-1440x900": {
+    "at": 6000,
+    "stats": {
+      "drawCalls": 187,
+      "triangles": 9849
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 3.5,
+          "z": 5.9
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 7.7,
+          "z": 4.9
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "needs-you",
+          "sceneDesk": "s4",
+          "x": 8.7,
+          "z": 8.3
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "working",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "working",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": "working"
+        },
+        {
+          "id": "s2",
+          "state": "working"
+        },
+        {
+          "id": "s3",
+          "state": "working"
+        },
+        {
+          "id": "s4",
+          "state": "needs-you"
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": "working"
+        }
+      ],
+      "selected": "fx-builder",
+      "status": "live",
+      "beams": [],
+      "speaking": [],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": null,
+        "caption": null,
+        "placed": [],
+        "atTable": [],
+        "tableLit": false
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0
+    },
+    "panels": {
+      "status": "live",
+      "selected": "fx-builder"
+    },
+    "errors": []
+  },
+  "map-1366x768": {
+    "at": 6000,
+    "stats": {
+      "drawCalls": 187,
+      "triangles": 9849
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 3.5,
+          "z": 5.9
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 7.7,
+          "z": 4.9
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "needs-you",
+          "sceneDesk": "s4",
+          "x": 8.7,
+          "z": 8.3
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "working",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "working",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": "working"
+        },
+        {
+          "id": "s2",
+          "state": "working"
+        },
+        {
+          "id": "s3",
+          "state": "working"
+        },
+        {
+          "id": "s4",
+          "state": "needs-you"
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": "working"
+        }
+      ],
+      "selected": "fx-builder",
+      "status": "live",
+      "beams": [],
+      "speaking": [],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": null,
+        "caption": null,
+        "placed": [],
+        "atTable": [],
+        "tableLit": false
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0
+    },
+    "panels": {
+      "status": "live",
+      "selected": "fx-builder"
+    },
+    "errors": []
+  },
+  "clicked-1920x1080": {
+    "at": 6000,
+    "stats": {
+      "drawCalls": 187,
+      "triangles": 9849
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 3.5,
+          "z": 5.9
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 7.7,
+          "z": 4.9
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "needs-you",
+          "sceneDesk": "s4",
+          "x": 8.7,
+          "z": 8.3
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "working",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "working",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": "working"
+        },
+        {
+          "id": "s2",
+          "state": "working"
+        },
+        {
+          "id": "s3",
+          "state": "working"
+        },
+        {
+          "id": "s4",
+          "state": "needs-you"
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": "working"
+        }
+      ],
+      "selected": "fx-chief",
+      "status": "live",
+      "beams": [],
+      "speaking": [],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": null,
+        "caption": null,
+        "placed": [],
+        "atTable": [],
+        "tableLit": false
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0
+    },
+    "panels": {
+      "status": "live",
+      "selected": "fx-chief"
+    },
+    "clicked": {
+      "at": {
+        "x": 1086.9333333333338,
+        "y": 534.9333333333336
+      },
+      "hit": "ic-canvas",
+      "mapSelected": "fx-chief",
+      "panelsSelected": "fx-chief"
+    },
+    "errors": []
+  },
+  "paused-selected-1920x1080": {
+    "at": 6000,
+    "stats": {
+      "drawCalls": 187,
+      "triangles": 9785
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 3.5,
+          "z": 5.9
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 7.7,
+          "z": 4.9
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "needs-you",
+          "sceneDesk": "s4",
+          "x": 8.7,
+          "z": 8.3
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "working",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "working",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": "working"
+        },
+        {
+          "id": "s2",
+          "state": "working"
+        },
+        {
+          "id": "s3",
+          "state": "working"
+        },
+        {
+          "id": "s4",
+          "state": "needs-you"
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": "working"
+        }
+      ],
+      "selected": "fx-paused",
+      "status": "live",
+      "beams": [],
+      "speaking": [],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": null,
+        "caption": null,
+        "placed": [],
+        "atTable": [],
+        "tableLit": false
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0
+    },
+    "panels": {
+      "status": "live",
+      "selected": "fx-paused"
+    },
+    "errors": []
+  },
+  "paused-selected-1366x768": {
+    "at": 6000,
+    "stats": {
+      "drawCalls": 187,
+      "triangles": 9785
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 3.5,
+          "z": 5.9
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 7.7,
+          "z": 4.9
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "needs-you",
+          "sceneDesk": "s4",
+          "x": 8.7,
+          "z": 8.3
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "working",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "working",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": "working"
+        },
+        {
+          "id": "s2",
+          "state": "working"
+        },
+        {
+          "id": "s3",
+          "state": "working"
+        },
+        {
+          "id": "s4",
+          "state": "needs-you"
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": "working"
+        }
+      ],
+      "selected": "fx-paused",
+      "status": "live",
+      "beams": [],
+      "speaking": [],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": null,
+        "caption": null,
+        "placed": [],
+        "atTable": [],
+        "tableLit": false
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0
+    },
+    "panels": {
+      "status": "live",
+      "selected": "fx-paused"
+    },
+    "errors": []
+  },
+  "walking-1366x768": {
+    "at": 2600,
+    "stats": {
+      "drawCalls": 182,
+      "triangles": 9449
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 3.5,
+          "z": 5.9
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 7.7,
+          "z": 4.9
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "needs-you",
+          "sceneDesk": "s4",
+          "x": 8.7,
+          "z": 8.3
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "working",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": "working"
+        },
+        {
+          "id": "s2",
+          "state": "working"
+        },
+        {
+          "id": "s3",
+          "state": "working"
+        },
+        {
+          "id": "s4",
+          "state": "needs-you"
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": null
+        }
+      ],
+      "selected": null,
+      "status": "live",
+      "beams": [],
+      "speaking": [],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": null,
+        "caption": null,
+        "placed": [],
+        "atTable": [],
+        "tableLit": false
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0
+    },
+    "panels": {
+      "status": "live",
+      "selected": null
+    },
+    "errors": []
+  },
+  "later-1366x768": {
+    "at": 22500,
+    "stats": {
+      "drawCalls": 171,
+      "triangles": 9565
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 5.6,
+          "z": 4.15
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 6.5,
+          "z": 3.25
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "working",
+          "sceneDesk": "s4",
+          "x": 6.542263217151046,
+          "z": 3.713105737208367
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "needs-you",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "paused",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": null
+        },
+        {
+          "id": "s2",
+          "state": "needs-you"
+        },
+        {
+          "id": "s3",
+          "state": null
+        },
+        {
+          "id": "s4",
+          "state": null
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": null
+        }
+      ],
+      "selected": "fx-reviewer",
+      "status": "live",
+      "beams": [],
+      "speaking": [],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused",
+          "fx-reviewer-k"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": "fx-su-1",
+        "caption": "War table: Morning stand-up: Stage 3 plan · round 1 of 1",
+        "placed": [
+          "fx-chief",
+          "fx-builder",
+          "fx-codex-chief"
+        ],
+        "atTable": [
+          "fx-chief",
+          "fx-builder"
+        ],
+        "tableLit": true
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0.16565054223908077
+    },
+    "panels": {
+      "status": "live",
+      "selected": "fx-reviewer"
+    },
+    "errors": []
+  },
+  "spoke-1366x768": {
+    "at": 7400,
+    "stats": {
+      "drawCalls": 187,
+      "triangles": 9785
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 3.5,
+          "z": 5.9
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 7.7,
+          "z": 4.9
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "needs-you",
+          "sceneDesk": "s4",
+          "x": 8.7,
+          "z": 8.3
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "working",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "working",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": "working"
+        },
+        {
+          "id": "s2",
+          "state": "working"
+        },
+        {
+          "id": "s3",
+          "state": "working"
+        },
+        {
+          "id": "s4",
+          "state": "needs-you"
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": "working"
+        }
+      ],
+      "selected": null,
+      "status": "live",
+      "beams": [],
+      "speaking": [
+        "fx-reviewer"
+      ],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": null,
+        "caption": null,
+        "placed": [],
+        "atTable": [],
+        "tableLit": false
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0
+    },
+    "panels": {
+      "status": "live",
+      "selected": null
+    },
+    "errors": []
+  },
+  "talk-beam-1920x1080": {
+    "at": 9600,
+    "stats": {
+      "drawCalls": 188,
+      "triangles": 10301
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 3.5,
+          "z": 5.9
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 7.7,
+          "z": 4.9
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "needs-you",
+          "sceneDesk": "s4",
+          "x": 8.7,
+          "z": 8.3
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "needs-you",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "working",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": "working"
+        },
+        {
+          "id": "s2",
+          "state": "needs-you"
+        },
+        {
+          "id": "s3",
+          "state": "working"
+        },
+        {
+          "id": "s4",
+          "state": "needs-you"
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": "working"
+        }
+      ],
+      "selected": null,
+      "status": "live",
+      "beams": [
+        {
+          "from": "fx-reviewer",
+          "to": "fx-builder"
+        }
+      ],
+      "speaking": [
+        "fx-reviewer"
+      ],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": null,
+        "caption": null,
+        "placed": [],
+        "atTable": [],
+        "tableLit": false
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0
+    },
+    "panels": {
+      "status": "live",
+      "selected": null
+    },
+    "errors": []
+  },
+  "talk-beam-1366x768": {
+    "at": 17300,
+    "stats": {
+      "drawCalls": 191,
+      "triangles": 10641
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 3.5,
+          "z": 5.9
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 7.7,
+          "z": 4.9
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "working",
+          "sceneDesk": "s4",
+          "x": 8.7,
+          "z": 8.3
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "needs-you",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "working",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": "working"
+        },
+        {
+          "id": "s2",
+          "state": "needs-you"
+        },
+        {
+          "id": "s3",
+          "state": "working"
+        },
+        {
+          "id": "s4",
+          "state": "working"
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": "working"
+        }
+      ],
+      "selected": null,
+      "status": "live",
+      "beams": [
+        {
+          "from": "fx-builder",
+          "to": "fx-reviewer"
+        },
+        {
+          "from": "fx-codex-chief",
+          "to": "fx-chief"
+        }
+      ],
+      "speaking": [
+        "fx-builder"
+      ],
+      "pause": {
+        "shown": true,
+        "pausing": [
+          "fx-reviewer-k"
+        ],
+        "paused": [
+          "fx-paused"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": null,
+        "caption": null,
+        "placed": [],
+        "atTable": [],
+        "tableLit": false
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0
+    },
+    "panels": {
+      "status": "live",
+      "selected": null
+    },
+    "errors": []
+  },
+  "pausing-1366x768": {
+    "at": 11400,
+    "stats": {
+      "drawCalls": 188,
+      "triangles": 10301
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 3.5,
+          "z": 5.9
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 7.7,
+          "z": 4.9
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "needs-you",
+          "sceneDesk": "s4",
+          "x": 8.7,
+          "z": 8.3
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "needs-you",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "working",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": "working"
+        },
+        {
+          "id": "s2",
+          "state": "needs-you"
+        },
+        {
+          "id": "s3",
+          "state": "working"
+        },
+        {
+          "id": "s4",
+          "state": "needs-you"
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": "working"
+        }
+      ],
+      "selected": null,
+      "status": "live",
+      "beams": [
+        {
+          "from": "fx-reviewer",
+          "to": "fx-builder"
+        }
+      ],
+      "speaking": [
+        "fx-reviewer"
+      ],
+      "pause": {
+        "shown": true,
+        "pausing": [
+          "fx-reviewer-k"
+        ],
+        "paused": [
+          "fx-paused"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": null,
+        "caption": null,
+        "placed": [],
+        "atTable": [],
+        "tableLit": false
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0
+    },
+    "panels": {
+      "status": "live",
+      "selected": null
+    },
+    "errors": []
+  },
+  "paused-1920x1080": {
+    "at": 18800,
+    "stats": {
+      "drawCalls": 186,
+      "triangles": 10437
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 3.5,
+          "z": 5.9
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 7.7,
+          "z": 4.9
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "working",
+          "sceneDesk": "s4",
+          "x": 8.7,
+          "z": 8.3
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "needs-you",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "paused",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": "working"
+        },
+        {
+          "id": "s2",
+          "state": "needs-you"
+        },
+        {
+          "id": "s3",
+          "state": "working"
+        },
+        {
+          "id": "s4",
+          "state": "working"
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": null
+        }
+      ],
+      "selected": null,
+      "status": "live",
+      "beams": [
+        {
+          "from": "fx-builder",
+          "to": "fx-reviewer"
+        },
+        {
+          "from": "fx-codex-chief",
+          "to": "fx-chief"
+        }
+      ],
+      "speaking": [
+        "fx-builder"
+      ],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused",
+          "fx-reviewer-k"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": null,
+        "caption": null,
+        "placed": [],
+        "atTable": [],
+        "tableLit": false
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0
+    },
+    "panels": {
+      "status": "live",
+      "selected": null
+    },
+    "errors": []
+  },
+  "night-1920x1080": {
+    "at": 6000,
+    "stats": {
+      "drawCalls": 187,
+      "triangles": 9849
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 3.5,
+          "z": 5.9
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 7.7,
+          "z": 4.9
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "needs-you",
+          "sceneDesk": "s4",
+          "x": 8.7,
+          "z": 8.3
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "working",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "working",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": "working"
+        },
+        {
+          "id": "s2",
+          "state": "working"
+        },
+        {
+          "id": "s3",
+          "state": "working"
+        },
+        {
+          "id": "s4",
+          "state": "needs-you"
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": "working"
+        }
+      ],
+      "selected": "fx-builder",
+      "status": "live",
+      "beams": [],
+      "speaking": [],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": null,
+        "caption": null,
+        "placed": [],
+        "atTable": [],
+        "tableLit": false
+      }
+    },
+    "daylight": {
+      "hour": 2,
+      "phase": "night",
+      "light": 0.58,
+      "energy": 0
+    },
+    "panels": {
+      "status": "live",
+      "selected": "fx-builder"
+    },
+    "errors": []
+  },
+  "night-1366x768": {
+    "at": 6000,
+    "stats": {
+      "drawCalls": 187,
+      "triangles": 9849
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 3.5,
+          "z": 5.9
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 7.7,
+          "z": 4.9
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "needs-you",
+          "sceneDesk": "s4",
+          "x": 8.7,
+          "z": 8.3
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "working",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "working",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": "working"
+        },
+        {
+          "id": "s2",
+          "state": "working"
+        },
+        {
+          "id": "s3",
+          "state": "working"
+        },
+        {
+          "id": "s4",
+          "state": "needs-you"
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": "working"
+        }
+      ],
+      "selected": "fx-builder",
+      "status": "live",
+      "beams": [],
+      "speaking": [],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": null,
+        "caption": null,
+        "placed": [],
+        "atTable": [],
+        "tableLit": false
+      }
+    },
+    "daylight": {
+      "hour": 2,
+      "phase": "night",
+      "light": 0.58,
+      "energy": 0
+    },
+    "panels": {
+      "status": "live",
+      "selected": "fx-builder"
+    },
+    "errors": []
+  },
+  "dawn-1366x768": {
+    "at": 6000,
+    "stats": {
+      "drawCalls": 187,
+      "triangles": 9785
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 3.5,
+          "z": 5.9
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 7.7,
+          "z": 4.9
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "needs-you",
+          "sceneDesk": "s4",
+          "x": 8.7,
+          "z": 8.3
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "working",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "working",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": "working"
+        },
+        {
+          "id": "s2",
+          "state": "working"
+        },
+        {
+          "id": "s3",
+          "state": "working"
+        },
+        {
+          "id": "s4",
+          "state": "needs-you"
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": "working"
+        }
+      ],
+      "selected": null,
+      "status": "live",
+      "beams": [],
+      "speaking": [],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": null,
+        "caption": null,
+        "placed": [],
+        "atTable": [],
+        "tableLit": false
+      }
+    },
+    "daylight": {
+      "hour": 6.5,
+      "phase": "dawn",
+      "light": 0.88,
+      "energy": 0
+    },
+    "panels": {
+      "status": "live",
+      "selected": null
+    },
+    "errors": []
+  },
+  "dusk-1920x1080": {
+    "at": 6000,
+    "stats": {
+      "drawCalls": 187,
+      "triangles": 9785
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 3.5,
+          "z": 5.9
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 7.7,
+          "z": 4.9
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "needs-you",
+          "sceneDesk": "s4",
+          "x": 8.7,
+          "z": 8.3
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "working",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "working",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": "working"
+        },
+        {
+          "id": "s2",
+          "state": "working"
+        },
+        {
+          "id": "s3",
+          "state": "working"
+        },
+        {
+          "id": "s4",
+          "state": "needs-you"
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": "working"
+        }
+      ],
+      "selected": null,
+      "status": "live",
+      "beams": [],
+      "speaking": [],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": null,
+        "caption": null,
+        "placed": [],
+        "atTable": [],
+        "tableLit": false
+      }
+    },
+    "daylight": {
+      "hour": 18.5,
+      "phase": "dusk",
+      "light": 0.9,
+      "energy": 0
+    },
+    "panels": {
+      "status": "live",
+      "selected": null
+    },
+    "errors": []
+  },
+  "work-landed-1920x1080": {
+    "at": 28000,
+    "stats": {
+      "drawCalls": 176,
+      "triangles": 9409
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "done",
+          "sceneDesk": "s1",
+          "x": 3.5,
+          "z": 5.9
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 7.7,
+          "z": 4.9
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "working",
+          "sceneDesk": "s4",
+          "x": 7.62614264102988,
+          "z": 5.8829984872091545
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "working",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "paused",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": "done"
+        },
+        {
+          "id": "s2",
+          "state": "working"
+        },
+        {
+          "id": "s3",
+          "state": "working"
+        },
+        {
+          "id": "s4",
+          "state": null
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": null
+        }
+      ],
+      "selected": "fx-builder",
+      "status": "live",
+      "beams": [],
+      "speaking": [],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused",
+          "fx-reviewer-k"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": null,
+        "caption": null,
+        "placed": [],
+        "atTable": [],
+        "tableLit": false
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0.3258251329344073
+    },
+    "panels": {
+      "status": "live",
+      "selected": "fx-builder"
+    },
+    "errors": []
+  },
+  "standup-walking-1366x768": {
+    "at": 20600,
+    "stats": {
+      "drawCalls": 173,
+      "triangles": 9929
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 5.329623624223952,
+          "z": 4.351049099936035
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 6.5,
+          "z": 3.25
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "working",
+          "sceneDesk": "s4",
+          "x": 7.464597973617987,
+          "z": 6.390035136683168
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "needs-you",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "paused",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": null
+        },
+        {
+          "id": "s2",
+          "state": "needs-you"
+        },
+        {
+          "id": "s3",
+          "state": null
+        },
+        {
+          "id": "s4",
+          "state": null
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": null
+        }
+      ],
+      "selected": null,
+      "status": "live",
+      "beams": [
+        {
+          "from": "fx-codex-chief",
+          "to": "fx-chief"
+        }
+      ],
+      "speaking": [
+        "fx-builder"
+      ],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused",
+          "fx-reviewer-k"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": "fx-su-1",
+        "caption": "War table: Morning stand-up: Stage 3 plan · round 1 of 1",
+        "placed": [
+          "fx-chief",
+          "fx-builder",
+          "fx-codex-chief"
+        ],
+        "atTable": [
+          "fx-chief"
+        ],
+        "tableLit": true
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0.12124470116099872
+    },
+    "panels": {
+      "status": "live",
+      "selected": null
+    },
+    "errors": []
+  },
+  "standup-1920x1080": {
+    "at": 24500,
+    "stats": {
+      "drawCalls": 169,
+      "triangles": 9413
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 5.6,
+          "z": 4.15
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 6.5,
+          "z": 3.25
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "working",
+          "sceneDesk": "s4",
+          "x": 5.6,
+          "z": 2.35
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "working",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "paused",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": null
+        },
+        {
+          "id": "s2",
+          "state": "working"
+        },
+        {
+          "id": "s3",
+          "state": null
+        },
+        {
+          "id": "s4",
+          "state": null
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": null
+        }
+      ],
+      "selected": null,
+      "status": "live",
+      "beams": [],
+      "speaking": [],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused",
+          "fx-reviewer-k"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": "fx-su-1",
+        "caption": "War table: Morning stand-up: Stage 3 plan · round 1 of 1",
+        "placed": [
+          "fx-chief",
+          "fx-builder",
+          "fx-codex-chief"
+        ],
+        "atTable": [
+          "fx-chief",
+          "fx-builder",
+          "fx-codex-chief"
+        ],
+        "tableLit": true
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0.16666666666666666
+    },
+    "panels": {
+      "status": "live",
+      "selected": null
+    },
+    "errors": []
+  },
+  "standup-1366x768": {
+    "at": 24500,
+    "stats": {
+      "drawCalls": 169,
+      "triangles": 9477
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 5.6,
+          "z": 4.15
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 6.5,
+          "z": 3.25
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "working",
+          "sceneDesk": "s4",
+          "x": 5.6,
+          "z": 2.35
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "working",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "paused",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": null
+        },
+        {
+          "id": "s2",
+          "state": "working"
+        },
+        {
+          "id": "s3",
+          "state": null
+        },
+        {
+          "id": "s4",
+          "state": null
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": null
+        }
+      ],
+      "selected": "fx-chief",
+      "status": "live",
+      "beams": [],
+      "speaking": [],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused",
+          "fx-reviewer-k"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": "fx-su-1",
+        "caption": "War table: Morning stand-up: Stage 3 plan · round 1 of 1",
+        "placed": [
+          "fx-chief",
+          "fx-builder",
+          "fx-codex-chief"
+        ],
+        "atTable": [
+          "fx-chief",
+          "fx-builder",
+          "fx-codex-chief"
+        ],
+        "tableLit": true
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0.16666666666666666
+    },
+    "panels": {
+      "status": "live",
+      "selected": "fx-chief"
+    },
+    "errors": []
+  },
+  "standup-night-1920x1080": {
+    "at": 24500,
+    "stats": {
+      "drawCalls": 169,
+      "triangles": 9413
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 5.6,
+          "z": 4.15
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 6.5,
+          "z": 3.25
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "working",
+          "sceneDesk": "s4",
+          "x": 5.6,
+          "z": 2.35
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "working",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "paused",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": null
+        },
+        {
+          "id": "s2",
+          "state": "working"
+        },
+        {
+          "id": "s3",
+          "state": null
+        },
+        {
+          "id": "s4",
+          "state": null
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": null
+        }
+      ],
+      "selected": null,
+      "status": "live",
+      "beams": [],
+      "speaking": [],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused",
+          "fx-reviewer-k"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": "fx-su-1",
+        "caption": "War table: Morning stand-up: Stage 3 plan · round 1 of 1",
+        "placed": [
+          "fx-chief",
+          "fx-builder",
+          "fx-codex-chief"
+        ],
+        "atTable": [
+          "fx-chief",
+          "fx-builder",
+          "fx-codex-chief"
+        ],
+        "tableLit": true
+      }
+    },
+    "daylight": {
+      "hour": 23,
+      "phase": "night",
+      "light": 0.58,
+      "energy": 0.16666666666666666
+    },
+    "panels": {
+      "status": "live",
+      "selected": null
+    },
+    "errors": []
+  },
+  "standup-1366x768-reduced-motion": {
+    "at": 19300,
+    "stats": {
+      "drawCalls": 175,
+      "triangles": 10357
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 5.6,
+          "z": 4.15
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 6.5,
+          "z": 3.25
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "working",
+          "sceneDesk": "s4",
+          "x": 5.6,
+          "z": 2.35
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "needs-you",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "paused",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": null
+        },
+        {
+          "id": "s2",
+          "state": "needs-you"
+        },
+        {
+          "id": "s3",
+          "state": null
+        },
+        {
+          "id": "s4",
+          "state": null
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": null
+        }
+      ],
+      "selected": null,
+      "status": "live",
+      "beams": [
+        {
+          "from": "fx-builder",
+          "to": "fx-reviewer"
+        },
+        {
+          "from": "fx-codex-chief",
+          "to": "fx-chief"
+        }
+      ],
+      "speaking": [
+        "fx-builder"
+      ],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused",
+          "fx-reviewer-k"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": "fx-su-1",
+        "caption": "War table: Morning stand-up: Stage 3 plan · round 1 of 1",
+        "placed": [
+          "fx-chief",
+          "fx-builder",
+          "fx-codex-chief"
+        ],
+        "atTable": [
+          "fx-chief",
+          "fx-builder",
+          "fx-codex-chief"
+        ],
+        "tableLit": true
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0
+    },
+    "panels": {
+      "status": "live",
+      "selected": null
+    },
+    "errors": []
+  },
+  "standup-ended-1366x768": {
+    "at": 26200,
+    "stats": {
+      "drawCalls": 167,
+      "triangles": 9169
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "done",
+          "sceneDesk": "s1",
+          "x": 4.192577747562617,
+          "z": 5.268984718887394
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 7.558709055815098,
+          "z": 4.7057249517457596
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "working",
+          "sceneDesk": "s4",
+          "x": 6.7196092226706865,
+          "z": 3.339905823477923
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "working",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "paused",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": null
+        },
+        {
+          "id": "s2",
+          "state": "working"
+        },
+        {
+          "id": "s3",
+          "state": null
+        },
+        {
+          "id": "s4",
+          "state": null
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": null
+        }
+      ],
+      "selected": null,
+      "status": "live",
+      "beams": [],
+      "speaking": [],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused",
+          "fx-reviewer-k"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": null,
+        "caption": null,
+        "placed": [],
+        "atTable": [],
+        "tableLit": false
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0.16666666666666666
+    },
+    "panels": {
+      "status": "live",
+      "selected": null
+    },
+    "errors": []
+  },
+  "standup-not-in-feed-1366x768": {
+    "at": 22000,
+    "stats": {
+      "drawCalls": 182,
+      "triangles": 9581
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 3.5,
+          "z": 5.9
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 7.7,
+          "z": 4.9
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "working",
+          "sceneDesk": "s4",
+          "x": 8.7,
+          "z": 8.3
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "needs-you",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "paused",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": "working"
+        },
+        {
+          "id": "s2",
+          "state": "needs-you"
+        },
+        {
+          "id": "s3",
+          "state": "working"
+        },
+        {
+          "id": "s4",
+          "state": "working"
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": null
+        }
+      ],
+      "selected": null,
+      "status": "live",
+      "beams": [],
+      "speaking": [],
+      "pause": {
+        "shown": false,
+        "pausing": [],
+        "paused": []
+      },
+      "standup": {
+        "inFeed": false,
+        "id": null,
+        "caption": "Stand-ups: not in the feed yet",
+        "placed": [],
+        "atTable": [],
+        "tableLit": false
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0.1639045540997066
+    },
+    "panels": {
+      "status": "live",
+      "selected": null
+    },
+    "errors": []
+  },
+  "later-1366x768-reduced-motion": {
+    "at": 22500,
+    "stats": {
+      "drawCalls": 171,
+      "triangles": 9565
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 5.6,
+          "z": 4.15
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 6.5,
+          "z": 3.25
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "working",
+          "sceneDesk": "s4",
+          "x": 5.6,
+          "z": 2.35
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "needs-you",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "paused",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": null
+        },
+        {
+          "id": "s2",
+          "state": "needs-you"
+        },
+        {
+          "id": "s3",
+          "state": null
+        },
+        {
+          "id": "s4",
+          "state": null
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": null
+        }
+      ],
+      "selected": "fx-reviewer",
+      "status": "live",
+      "beams": [],
+      "speaking": [],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused",
+          "fx-reviewer-k"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": "fx-su-1",
+        "caption": "War table: Morning stand-up: Stage 3 plan · round 1 of 1",
+        "placed": [
+          "fx-chief",
+          "fx-builder",
+          "fx-codex-chief"
+        ],
+        "atTable": [
+          "fx-chief",
+          "fx-builder",
+          "fx-codex-chief"
+        ],
+        "tableLit": true
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0.16666666666666666
+    },
+    "panels": {
+      "status": "live",
+      "selected": "fx-reviewer"
+    },
+    "errors": []
+  },
+  "resyncing-1366x768": {
+    "at": 6300,
+    "stats": {
+      "drawCalls": 187,
+      "triangles": 9849
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 3.5,
+          "z": 5.9
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 7.7,
+          "z": 4.9
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "needs-you",
+          "sceneDesk": "s4",
+          "x": 8.7,
+          "z": 8.3
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "working",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "working",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": "working"
+        },
+        {
+          "id": "s2",
+          "state": "working"
+        },
+        {
+          "id": "s3",
+          "state": "working"
+        },
+        {
+          "id": "s4",
+          "state": "needs-you"
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": "working"
+        }
+      ],
+      "selected": "fx-builder",
+      "status": "resyncing",
+      "beams": [],
+      "speaking": [],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": null,
+        "caption": null,
+        "placed": [],
+        "atTable": [],
+        "tableLit": false
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0
+    },
+    "panels": {
+      "status": "resyncing",
+      "selected": "fx-builder"
+    },
+    "errors": []
+  },
+  "resynced-1366x768": {
+    "at": 9500,
+    "stats": {
+      "drawCalls": 188,
+      "triangles": 10365
+    },
+    "shown": {
+      "units": [
+        {
+          "id": "fx-builder",
+          "state": "working",
+          "sceneDesk": "s1",
+          "x": 3.5,
+          "z": 5.9
+        },
+        {
+          "id": "fx-chief",
+          "state": "working",
+          "sceneDesk": "s3",
+          "x": 7.7,
+          "z": 4.9
+        },
+        {
+          "id": "fx-codex-chief",
+          "state": "needs-you",
+          "sceneDesk": "s4",
+          "x": 8.7,
+          "z": 8.3
+        },
+        {
+          "id": "fx-paused",
+          "state": "paused",
+          "sceneDesk": "s5",
+          "x": 5.3,
+          "z": 10.5
+        },
+        {
+          "id": "fx-reviewer",
+          "state": "needs-you",
+          "sceneDesk": "s2",
+          "x": 3.5,
+          "z": 8.9
+        },
+        {
+          "id": "fx-reviewer-k",
+          "state": "working",
+          "sceneDesk": "s6",
+          "x": 8.1,
+          "z": 10.3
+        }
+      ],
+      "stations": [
+        {
+          "id": "s1",
+          "state": "working"
+        },
+        {
+          "id": "s2",
+          "state": "needs-you"
+        },
+        {
+          "id": "s3",
+          "state": "working"
+        },
+        {
+          "id": "s4",
+          "state": "needs-you"
+        },
+        {
+          "id": "s5",
+          "state": null
+        },
+        {
+          "id": "s6",
+          "state": "working"
+        }
+      ],
+      "selected": "fx-builder",
+      "status": "live",
+      "beams": [
+        {
+          "from": "fx-reviewer",
+          "to": "fx-builder"
+        }
+      ],
+      "speaking": [
+        "fx-reviewer"
+      ],
+      "pause": {
+        "shown": true,
+        "pausing": [],
+        "paused": [
+          "fx-paused"
+        ]
+      },
+      "standup": {
+        "inFeed": true,
+        "id": null,
+        "caption": null,
+        "placed": [],
+        "atTable": [],
+        "tableLit": false
+      }
+    },
+    "daylight": {
+      "hour": 13,
+      "phase": "day",
+      "light": 1,
+      "energy": 0
+    },
+    "panels": {
+      "status": "live",
+      "selected": "fx-builder"
+    },
+    "errors": []
+  }
+}

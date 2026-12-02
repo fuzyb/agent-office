@@ -1,0 +1,1091 @@
+{
+  "failures": [],
+  "guardSelfTest": {
+    "blank-page": "refused",
+    "other-origin-with-marker": "refused",
+    "preview-without-the-app": "refused",
+    "not-a-headless-browser": "refused"
+  },
+  "tray-1920x1080": {
+    "h1": "Approvals · 4 waiting · 1 held",
+    "conn": "",
+    "views": [
+      "Waiting [on]",
+      "Record"
+    ],
+    "items": [
+      "Merge Waiting Units walk to their stations example/fixture · PR 101 [on]",
+      "Merge Owner only · waiting Record worker-to-worker messages for the team channel example/fixture · PR 102",
+      "Decision Waiting Desk split: does Galexii get 1 to 2 desks? A question recorded by the Chief",
+      "Spending Owner only · waiting Higgsfield 3D batch: 120 credits (quoted) A question recorded by the Chief",
+      "Merge Held Citadel lighting pass example/fixture · PR 103"
+    ],
+    "kind": "Merge · example/fixture · PR 101",
+    "title": "Units walk to their stations",
+    "chips": [
+      "checks: Checks passed",
+      "verdict: Approved by Reviewer H (Codex)",
+      "risk: No risk found",
+      "order: Merge order 1"
+    ],
+    "held": null,
+    "risks": [],
+    "ownerOnly": null,
+    "head": "Head 1f3e5a7 · squash only",
+    "approve": {
+      "label": "Approve and merge",
+      "disabled": false,
+      "title": "",
+      "command": "approval.merge"
+    },
+    "changes": {
+      "label": "Ask for changes",
+      "disabled": false,
+      "title": "",
+      "command": "approval.ask-changes"
+    },
+    "hold": {
+      "label": "Hold",
+      "disabled": false,
+      "title": "",
+      "command": "approval.hold"
+    },
+    "why": "",
+    "result": null,
+    "resultCode": null,
+    "sheet": null,
+    "record": [],
+    "recordShown": false,
+    "empty": null,
+    "nothing": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers FIXTURE: the office's answers are simulated in this preview; nothing reaches an office. Merges are re-checked by the office at the exact head: the required checks, the review at that commit and the merged tree, before anything lands.",
+    "errors": []
+  },
+  "tray-1366x768": {
+    "h1": "Approvals · 4 waiting · 1 held",
+    "conn": "",
+    "views": [
+      "Waiting [on]",
+      "Record"
+    ],
+    "items": [
+      "Merge Waiting Units walk to their stations example/fixture · PR 101 [on]",
+      "Merge Owner only · waiting Record worker-to-worker messages for the team channel example/fixture · PR 102",
+      "Decision Waiting Desk split: does Galexii get 1 to 2 desks? A question recorded by the Chief",
+      "Spending Owner only · waiting Higgsfield 3D batch: 120 credits (quoted) A question recorded by the Chief",
+      "Merge Held Citadel lighting pass example/fixture · PR 103"
+    ],
+    "kind": "Merge · example/fixture · PR 101",
+    "title": "Units walk to their stations",
+    "chips": [
+      "checks: Checks passed",
+      "verdict: Approved by Reviewer H (Codex)",
+      "risk: No risk found",
+      "order: Merge order 1"
+    ],
+    "held": null,
+    "risks": [],
+    "ownerOnly": null,
+    "head": "Head 1f3e5a7 · squash only",
+    "approve": {
+      "label": "Approve and merge",
+      "disabled": false,
+      "title": "",
+      "command": "approval.merge"
+    },
+    "changes": {
+      "label": "Ask for changes",
+      "disabled": false,
+      "title": "",
+      "command": "approval.ask-changes"
+    },
+    "hold": {
+      "label": "Hold",
+      "disabled": false,
+      "title": "",
+      "command": "approval.hold"
+    },
+    "why": "",
+    "result": null,
+    "resultCode": null,
+    "sheet": null,
+    "record": [],
+    "recordShown": false,
+    "empty": null,
+    "nothing": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers FIXTURE: the office's answers are simulated in this preview; nothing reaches an office. Merges are re-checked by the office at the exact head: the required checks, the review at that commit and the merged tree, before anything lands.",
+    "errors": []
+  },
+  "tray-1440x900": {
+    "h1": "Approvals · 4 waiting · 1 held",
+    "conn": "",
+    "views": [
+      "Waiting [on]",
+      "Record"
+    ],
+    "items": [
+      "Merge Waiting Units walk to their stations example/fixture · PR 101 [on]",
+      "Merge Owner only · waiting Record worker-to-worker messages for the team channel example/fixture · PR 102",
+      "Decision Waiting Desk split: does Galexii get 1 to 2 desks? A question recorded by the Chief",
+      "Spending Owner only · waiting Higgsfield 3D batch: 120 credits (quoted) A question recorded by the Chief",
+      "Merge Held Citadel lighting pass example/fixture · PR 103"
+    ],
+    "kind": "Merge · example/fixture · PR 101",
+    "title": "Units walk to their stations",
+    "chips": [
+      "checks: Checks passed",
+      "verdict: Approved by Reviewer H (Codex)",
+      "risk: No risk found",
+      "order: Merge order 1"
+    ],
+    "held": null,
+    "risks": [],
+    "ownerOnly": null,
+    "head": "Head 1f3e5a7 · squash only",
+    "approve": {
+      "label": "Approve and merge",
+      "disabled": false,
+      "title": "",
+      "command": "approval.merge"
+    },
+    "changes": {
+      "label": "Ask for changes",
+      "disabled": false,
+      "title": "",
+      "command": "approval.ask-changes"
+    },
+    "hold": {
+      "label": "Hold",
+      "disabled": false,
+      "title": "",
+      "command": "approval.hold"
+    },
+    "why": "",
+    "result": null,
+    "resultCode": null,
+    "sheet": null,
+    "record": [],
+    "recordShown": false,
+    "empty": null,
+    "nothing": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers FIXTURE: the office's answers are simulated in this preview; nothing reaches an office. Merges are re-checked by the office at the exact head: the required checks, the review at that commit and the merged tree, before anything lands.",
+    "errors": []
+  },
+  "tray-1366x768-owner-only": {
+    "h1": "Approvals · 4 waiting · 1 held",
+    "conn": "",
+    "views": [
+      "Waiting [on]",
+      "Record"
+    ],
+    "items": [
+      "Merge Waiting Units walk to their stations example/fixture · PR 101",
+      "Merge Owner only · waiting Record worker-to-worker messages for the team channel example/fixture · PR 102 [on]",
+      "Decision Waiting Desk split: does Galexii get 1 to 2 desks? A question recorded by the Chief",
+      "Spending Owner only · waiting Higgsfield 3D batch: 120 credits (quoted) A question recorded by the Chief",
+      "Merge Held Citadel lighting pass example/fixture · PR 103"
+    ],
+    "kind": "Merge · example/fixture · PR 102",
+    "title": "Record worker-to-worker messages for the team channel",
+    "chips": [
+      "checks: Checks passed",
+      "verdict: 2 reviews: Reviewer C (Claude) + Reviewer D (Claude)",
+      "risk: 1 risk noted",
+      "order: Merge order 2"
+    ],
+    "held": null,
+    "risks": [
+      "Security-sensitive: a worker-facing route"
+    ],
+    "ownerOnly": "Owner only: a second confirmation is needed Touches a GOVERNANCE path: src/server/hooks/office-workers.ts",
+    "head": "Head 2a4c6e8 · squash only",
+    "approve": {
+      "label": "Approve and merge",
+      "disabled": false,
+      "title": "",
+      "command": "approval.merge"
+    },
+    "changes": {
+      "label": "Ask for changes",
+      "disabled": false,
+      "title": "",
+      "command": "approval.ask-changes"
+    },
+    "hold": {
+      "label": "Hold",
+      "disabled": false,
+      "title": "",
+      "command": "approval.hold"
+    },
+    "why": "",
+    "result": null,
+    "resultCode": null,
+    "sheet": null,
+    "record": [],
+    "recordShown": false,
+    "empty": null,
+    "nothing": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers FIXTURE: the office's answers are simulated in this preview; nothing reaches an office. Merges are re-checked by the office at the exact head: the required checks, the review at that commit and the merged tree, before anything lands.",
+    "errors": []
+  },
+  "tray-1366x768-held": {
+    "h1": "Approvals · 4 waiting · 1 held",
+    "conn": "",
+    "views": [
+      "Waiting [on]",
+      "Record"
+    ],
+    "items": [
+      "Merge Waiting Units walk to their stations example/fixture · PR 101",
+      "Merge Owner only · waiting Record worker-to-worker messages for the team channel example/fixture · PR 102",
+      "Decision Waiting Desk split: does Galexii get 1 to 2 desks? A question recorded by the Chief",
+      "Spending Owner only · waiting Higgsfield 3D batch: 120 credits (quoted) A question recorded by the Chief",
+      "Merge Held Citadel lighting pass example/fixture · PR 103 [on]"
+    ],
+    "kind": "Merge · example/fixture · PR 103",
+    "title": "Citadel lighting pass",
+    "chips": [
+      "checks: Checks running",
+      "verdict: Not reviewed yet",
+      "risk: No risk found"
+    ],
+    "held": "Held by Sky · Dec 1, 12:15 PM: “Wait for the art review”",
+    "risks": [],
+    "ownerOnly": null,
+    "head": "Head 3b5d7f9 · squash only",
+    "approve": {
+      "label": "Approve and merge",
+      "disabled": true,
+      "title": "It is on hold. Release the hold first.",
+      "command": "approval.merge"
+    },
+    "changes": {
+      "label": "Ask for changes",
+      "disabled": false,
+      "title": "",
+      "command": "approval.ask-changes"
+    },
+    "hold": {
+      "label": "Release hold",
+      "disabled": false,
+      "title": "",
+      "command": "approval.release"
+    },
+    "why": "It is on hold. Release the hold first.",
+    "result": null,
+    "resultCode": null,
+    "sheet": null,
+    "record": [],
+    "recordShown": false,
+    "empty": null,
+    "nothing": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers FIXTURE: the office's answers are simulated in this preview; nothing reaches an office. Merges are re-checked by the office at the exact head: the required checks, the review at that commit and the merged tree, before anything lands.",
+    "errors": []
+  },
+  "tray-1366x768-decision": {
+    "h1": "Approvals · 4 waiting · 1 held",
+    "conn": "",
+    "views": [
+      "Waiting [on]",
+      "Record"
+    ],
+    "items": [
+      "Merge Waiting Units walk to their stations example/fixture · PR 101",
+      "Merge Owner only · waiting Record worker-to-worker messages for the team channel example/fixture · PR 102",
+      "Decision Waiting Desk split: does Galexii get 1 to 2 desks? A question recorded by the Chief [on]",
+      "Spending Owner only · waiting Higgsfield 3D batch: 120 credits (quoted) A question recorded by the Chief",
+      "Merge Held Citadel lighting pass example/fixture · PR 103"
+    ],
+    "kind": "Decision · A question recorded by the Chief",
+    "title": "Desk split: does Galexii get 1 to 2 desks?",
+    "chips": [
+      "checks: No checks",
+      "verdict: Not reviewed yet",
+      "risk: No risk found"
+    ],
+    "held": null,
+    "risks": [],
+    "ownerOnly": null,
+    "head": "No pull request: this card only asks.",
+    "approve": {
+      "label": "Approve and merge",
+      "disabled": true,
+      "title": "Decision and spend cards are read only in Stage 4: they show the question and link out.",
+      "command": "approval.merge"
+    },
+    "changes": {
+      "label": "Ask for changes",
+      "disabled": true,
+      "title": "Decision and spend cards are read only in Stage 4: they show the question and link out.",
+      "command": "approval.ask-changes"
+    },
+    "hold": {
+      "label": "Hold",
+      "disabled": true,
+      "title": "Decision and spend cards are read only in Stage 4: they show the question and link out.",
+      "command": "approval.hold"
+    },
+    "why": "Decision and spend cards are read only in Stage 4: they show the question and link out.",
+    "result": null,
+    "resultCode": null,
+    "sheet": null,
+    "record": [],
+    "recordShown": false,
+    "empty": null,
+    "nothing": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers FIXTURE: the office's answers are simulated in this preview; nothing reaches an office. Merges are re-checked by the office at the exact head: the required checks, the review at that commit and the merged tree, before anything lands.",
+    "errors": []
+  },
+  "tray-1366x768-sheet": {
+    "h1": "Approvals · 4 waiting · 1 held",
+    "conn": "",
+    "views": [
+      "Waiting [on]",
+      "Record"
+    ],
+    "items": [
+      "Merge Waiting Units walk to their stations example/fixture · PR 101 [on]",
+      "Merge Owner only · waiting Record worker-to-worker messages for the team channel example/fixture · PR 102",
+      "Decision Waiting Desk split: does Galexii get 1 to 2 desks? A question recorded by the Chief",
+      "Spending Owner only · waiting Higgsfield 3D batch: 120 credits (quoted) A question recorded by the Chief",
+      "Merge Held Citadel lighting pass example/fixture · PR 103"
+    ],
+    "kind": "Merge · example/fixture · PR 101",
+    "title": "Units walk to their stations",
+    "chips": [
+      "checks: Checks passed",
+      "verdict: Approved by Reviewer H (Codex)",
+      "risk: No risk found",
+      "order: Merge order 1"
+    ],
+    "held": null,
+    "risks": [],
+    "ownerOnly": null,
+    "head": "Head 1f3e5a7 · squash only",
+    "approve": {
+      "label": "Approve and merge",
+      "disabled": false,
+      "title": "",
+      "command": "approval.merge"
+    },
+    "changes": {
+      "label": "Ask for changes",
+      "disabled": false,
+      "title": "",
+      "command": "approval.ask-changes"
+    },
+    "hold": {
+      "label": "Hold",
+      "disabled": false,
+      "title": "",
+      "command": "approval.hold"
+    },
+    "why": "",
+    "result": null,
+    "resultCode": null,
+    "sheet": {
+      "title": "Approve and merge PR 101",
+      "lines": "Repository example/fixture Pull request 101 Title Units walk to their stations Exact head 1f3e5a7c9b2d4f6e8a0c1b3d5f7e9a2c4b6d8f0e Method Squash (the only method)",
+      "ok": {
+        "label": "Approve and merge",
+        "disabled": true
+      },
+      "owner": null,
+      "fields": [
+        "confirm"
+      ]
+    },
+    "record": [],
+    "recordShown": false,
+    "empty": null,
+    "nothing": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers FIXTURE: the office's answers are simulated in this preview; nothing reaches an office. Merges are re-checked by the office at the exact head: the required checks, the review at that commit and the merged tree, before anything lands.",
+    "errors": []
+  },
+  "tray-1366x768-sheet-owner-only": {
+    "h1": "Approvals · 4 waiting · 1 held",
+    "conn": "",
+    "views": [
+      "Waiting [on]",
+      "Record"
+    ],
+    "items": [
+      "Merge Waiting Units walk to their stations example/fixture · PR 101",
+      "Merge Owner only · waiting Record worker-to-worker messages for the team channel example/fixture · PR 102 [on]",
+      "Decision Waiting Desk split: does Galexii get 1 to 2 desks? A question recorded by the Chief",
+      "Spending Owner only · waiting Higgsfield 3D batch: 120 credits (quoted) A question recorded by the Chief",
+      "Merge Held Citadel lighting pass example/fixture · PR 103"
+    ],
+    "kind": "Merge · example/fixture · PR 102",
+    "title": "Record worker-to-worker messages for the team channel",
+    "chips": [
+      "checks: Checks passed",
+      "verdict: 2 reviews: Reviewer C (Claude) + Reviewer D (Claude)",
+      "risk: 1 risk noted",
+      "order: Merge order 2"
+    ],
+    "held": null,
+    "risks": [
+      "Security-sensitive: a worker-facing route"
+    ],
+    "ownerOnly": "Owner only: a second confirmation is needed Touches a GOVERNANCE path: src/server/hooks/office-workers.ts",
+    "head": "Head 2a4c6e8 · squash only",
+    "approve": {
+      "label": "Approve and merge",
+      "disabled": false,
+      "title": "",
+      "command": "approval.merge"
+    },
+    "changes": {
+      "label": "Ask for changes",
+      "disabled": false,
+      "title": "",
+      "command": "approval.ask-changes"
+    },
+    "hold": {
+      "label": "Hold",
+      "disabled": false,
+      "title": "",
+      "command": "approval.hold"
+    },
+    "why": "",
+    "result": null,
+    "resultCode": null,
+    "sheet": {
+      "title": "Approve and merge PR 102",
+      "lines": "Repository example/fixture Pull request 102 Title Record worker-to-worker messages for the team channel Exact head 2a4c6e8b0d1f3a5c7e9b2d4f6a8c0e1b3d5f7a9c Method Squash (the only method)",
+      "ok": {
+        "label": "Approve and merge",
+        "disabled": true
+      },
+      "owner": "This is an owner-only change Touches a GOVERNANCE path: src/server/hooks/office-workers.ts",
+      "fields": [
+        "confirm",
+        "owner-only"
+      ]
+    },
+    "record": [],
+    "recordShown": false,
+    "empty": null,
+    "nothing": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers FIXTURE: the office's answers are simulated in this preview; nothing reaches an office. Merges are re-checked by the office at the exact head: the required checks, the review at that commit and the merged tree, before anything lands.",
+    "errors": []
+  },
+  "tray-1366x768-desktop-only": {
+    "h1": "Approvals · 4 waiting · 1 held",
+    "conn": "",
+    "views": [
+      "Waiting [on]",
+      "Record · 1"
+    ],
+    "items": [
+      "Merge Waiting Units walk to their stations example/fixture · PR 101 [on]",
+      "Merge Owner only · waiting Record worker-to-worker messages for the team channel example/fixture · PR 102",
+      "Decision Waiting Desk split: does Galexii get 1 to 2 desks? A question recorded by the Chief",
+      "Spending Owner only · waiting Higgsfield 3D batch: 120 credits (quoted) A question recorded by the Chief",
+      "Merge Held Citadel lighting pass example/fixture · PR 103"
+    ],
+    "kind": "Merge · example/fixture · PR 101",
+    "title": "Units walk to their stations",
+    "chips": [
+      "checks: Checks passed",
+      "verdict: Approved by Reviewer H (Codex)",
+      "risk: No risk found",
+      "order: Merge order 1"
+    ],
+    "held": null,
+    "risks": [],
+    "ownerOnly": null,
+    "head": "Head 1f3e5a7 · squash only",
+    "approve": {
+      "label": "Approve and merge",
+      "disabled": false,
+      "title": "",
+      "command": "approval.merge"
+    },
+    "changes": {
+      "label": "Ask for changes",
+      "disabled": false,
+      "title": "",
+      "command": "approval.ask-changes"
+    },
+    "hold": {
+      "label": "Hold",
+      "disabled": false,
+      "title": "",
+      "command": "approval.hold"
+    },
+    "why": "",
+    "result": "Approve and merge: Desktop app only This is done from the Icathos desktop app on the office's own machine only: not a browser, a phone, a proxy or a tunnel. Nothing was merged, held or sent.",
+    "resultCode": "desktop-only",
+    "sheet": null,
+    "record": [
+      "Dec 2, 10:01 AM | Approve and merge | Units walk to their stations | Desktop app only | This is done from the Icathos desktop app on the office's own machine only: not a browser, a phone, a proxy or a tunnel."
+    ],
+    "recordShown": false,
+    "empty": null,
+    "nothing": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers FIXTURE: the office's answers are simulated in this preview; nothing reaches an office. Merges are re-checked by the office at the exact head: the required checks, the review at that commit and the merged tree, before anything lands.",
+    "errors": []
+  },
+  "tray-1366x768-not-built": {
+    "h1": "Approvals · 4 waiting · 1 held",
+    "conn": "",
+    "views": [
+      "Waiting [on]",
+      "Record · 1"
+    ],
+    "items": [
+      "Merge Waiting Units walk to their stations example/fixture · PR 101 [on]",
+      "Merge Owner only · waiting Record worker-to-worker messages for the team channel example/fixture · PR 102",
+      "Decision Waiting Desk split: does Galexii get 1 to 2 desks? A question recorded by the Chief",
+      "Spending Owner only · waiting Higgsfield 3D batch: 120 credits (quoted) A question recorded by the Chief",
+      "Merge Held Citadel lighting pass example/fixture · PR 103"
+    ],
+    "kind": "Merge · example/fixture · PR 101",
+    "title": "Units walk to their stations",
+    "chips": [
+      "checks: Checks passed",
+      "verdict: Approved by Reviewer H (Codex)",
+      "risk: No risk found",
+      "order: Merge order 1"
+    ],
+    "held": null,
+    "risks": [],
+    "ownerOnly": null,
+    "head": "Head 1f3e5a7 · squash only",
+    "approve": {
+      "label": "Approve and merge",
+      "disabled": false,
+      "title": "",
+      "command": "approval.merge"
+    },
+    "changes": {
+      "label": "Ask for changes",
+      "disabled": false,
+      "title": "",
+      "command": "approval.ask-changes"
+    },
+    "hold": {
+      "label": "Hold",
+      "disabled": false,
+      "title": "",
+      "command": "approval.hold"
+    },
+    "why": "",
+    "result": "Hold: Not built yet Approvals aren't in the office's feed yet (S4-M5). Nothing was held.",
+    "resultCode": "not-available",
+    "sheet": null,
+    "record": [
+      "Dec 2, 10:01 AM | Hold | Units walk to their stations | Not built yet | Approvals aren't in the office's feed yet (S4-M5). Nothing was held."
+    ],
+    "recordShown": false,
+    "empty": null,
+    "nothing": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers FIXTURE: the office's answers are simulated in this preview; nothing reaches an office. Merges are re-checked by the office at the exact head: the required checks, the review at that commit and the merged tree, before anything lands.",
+    "errors": []
+  },
+  "tray-1366x768-main": {
+    "h1": "Approvals · 4 waiting · 1 held",
+    "conn": "",
+    "views": [
+      "Waiting [on]",
+      "Record · 1"
+    ],
+    "items": [
+      "Merge Waiting Units walk to their stations example/fixture · PR 101 [on]",
+      "Merge Owner only · waiting Record worker-to-worker messages for the team channel example/fixture · PR 102",
+      "Decision Waiting Desk split: does Galexii get 1 to 2 desks? A question recorded by the Chief",
+      "Spending Owner only · waiting Higgsfield 3D batch: 120 credits (quoted) A question recorded by the Chief",
+      "Merge Held Citadel lighting pass example/fixture · PR 103"
+    ],
+    "kind": "Merge · example/fixture · PR 101",
+    "title": "Units walk to their stations",
+    "chips": [
+      "checks: Checks passed",
+      "verdict: Approved by Reviewer H (Codex)",
+      "risk: No risk found",
+      "order: Merge order 1"
+    ],
+    "held": null,
+    "risks": [],
+    "ownerOnly": null,
+    "head": "Head 1f3e5a7 · squash only",
+    "approve": {
+      "label": "Approve and merge",
+      "disabled": false,
+      "title": "",
+      "command": "approval.merge"
+    },
+    "changes": {
+      "label": "Ask for changes",
+      "disabled": false,
+      "title": "",
+      "command": "approval.ask-changes"
+    },
+    "hold": {
+      "label": "Hold",
+      "disabled": false,
+      "title": "",
+      "command": "approval.hold"
+    },
+    "why": "",
+    "result": "Hold: The office doesn't take this yet The office refused the request (HTTP 400: Not an allowed command (worker.talk, talk.send, worker.pause, worker.resume)). Nothing was merged, held or sent.",
+    "resultCode": "http-400",
+    "sheet": null,
+    "record": [
+      "Dec 2, 10:01 AM | Hold | Units walk to their stations | The office doesn't take this yet | The office refused the request (HTTP 400: Not an allowed command (worker.talk, talk.send, worker.pause, worker.resume))."
+    ],
+    "recordShown": false,
+    "empty": null,
+    "nothing": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers FIXTURE: the office's answers are simulated in this preview; nothing reaches an office. Merges are re-checked by the office at the exact head: the required checks, the review at that commit and the merged tree, before anything lands.",
+    "errors": []
+  },
+  "tray-1366x768-guest": {
+    "h1": "Approvals · 4 waiting · 1 held",
+    "conn": "",
+    "views": [
+      "Waiting [on]",
+      "Record · 1"
+    ],
+    "items": [
+      "Merge Waiting Units walk to their stations example/fixture · PR 101 [on]",
+      "Merge Owner only · waiting Record worker-to-worker messages for the team channel example/fixture · PR 102",
+      "Decision Waiting Desk split: does Galexii get 1 to 2 desks? A question recorded by the Chief",
+      "Spending Owner only · waiting Higgsfield 3D batch: 120 credits (quoted) A question recorded by the Chief",
+      "Merge Held Citadel lighting pass example/fixture · PR 103"
+    ],
+    "kind": "Merge · example/fixture · PR 101",
+    "title": "Units walk to their stations",
+    "chips": [
+      "checks: Checks passed",
+      "verdict: Approved by Reviewer H (Codex)",
+      "risk: No risk found",
+      "order: Merge order 1"
+    ],
+    "held": null,
+    "risks": [],
+    "ownerOnly": null,
+    "head": "Head 1f3e5a7 · squash only",
+    "approve": {
+      "label": "Approve and merge",
+      "disabled": false,
+      "title": "",
+      "command": "approval.merge"
+    },
+    "changes": {
+      "label": "Ask for changes",
+      "disabled": false,
+      "title": "",
+      "command": "approval.ask-changes"
+    },
+    "hold": {
+      "label": "Hold",
+      "disabled": false,
+      "title": "",
+      "command": "approval.hold"
+    },
+    "why": "",
+    "result": "Hold: Owner only Only the owner can do this; the shared office password is not the owner. Sign in with the owner's own account. Nothing was merged, held or sent.",
+    "resultCode": "not-owner",
+    "sheet": null,
+    "record": [
+      "Dec 2, 10:01 AM | Hold | Units walk to their stations | Owner only | Only the owner can do this; the shared office password is not the owner. Sign in with the owner's own account."
+    ],
+    "recordShown": false,
+    "empty": null,
+    "nothing": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers FIXTURE: the office's answers are simulated in this preview; nothing reaches an office. Merges are re-checked by the office at the exact head: the required checks, the review at that commit and the merged tree, before anything lands.",
+    "errors": []
+  },
+  "tray-1366x768-desktop-app": {
+    "h1": "Approvals · 4 waiting · 1 held",
+    "conn": "",
+    "views": [
+      "Waiting [on]",
+      "Record · 1"
+    ],
+    "items": [
+      "Merge Waiting Units walk to their stations example/fixture · PR 101 [on]",
+      "Merge Owner only · waiting Record worker-to-worker messages for the team channel example/fixture · PR 102",
+      "Decision Waiting Desk split: does Galexii get 1 to 2 desks? A question recorded by the Chief",
+      "Spending Owner only · waiting Higgsfield 3D batch: 120 credits (quoted) A question recorded by the Chief",
+      "Merge Held Citadel lighting pass example/fixture · PR 103"
+    ],
+    "kind": "Merge · example/fixture · PR 101",
+    "title": "Units walk to their stations",
+    "chips": [
+      "checks: Checks passed",
+      "verdict: Approved by Reviewer H (Codex)",
+      "risk: No risk found",
+      "order: Merge order 1"
+    ],
+    "held": null,
+    "risks": [],
+    "ownerOnly": null,
+    "head": "Head 1f3e5a7 · squash only",
+    "approve": {
+      "label": "Approve and merge",
+      "disabled": false,
+      "title": "",
+      "command": "approval.merge"
+    },
+    "changes": {
+      "label": "Ask for changes",
+      "disabled": false,
+      "title": "",
+      "command": "approval.ask-changes"
+    },
+    "hold": {
+      "label": "Hold",
+      "disabled": false,
+      "title": "",
+      "command": "approval.hold"
+    },
+    "why": "",
+    "result": "Hold: Not built yet Approvals aren't in the office's feed yet (S4-M5). Nothing was held.",
+    "resultCode": "not-available",
+    "sheet": null,
+    "record": [
+      "Dec 2, 10:01 AM | Hold | Units walk to their stations | Not built yet | Approvals aren't in the office's feed yet (S4-M5). Nothing was held."
+    ],
+    "recordShown": false,
+    "empty": null,
+    "nothing": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers FIXTURE: the office's answers are simulated in this preview; nothing reaches an office. Merges are re-checked by the office at the exact head: the required checks, the review at that commit and the merged tree, before anything lands.",
+    "errors": []
+  },
+  "tray-1366x768-desktop-proof": {
+    "h1": "Approvals · 4 waiting · 1 held",
+    "conn": "",
+    "views": [
+      "Waiting [on]",
+      "Record · 1"
+    ],
+    "items": [
+      "Merge Waiting Units walk to their stations example/fixture · PR 101 [on]",
+      "Merge Owner only · waiting Record worker-to-worker messages for the team channel example/fixture · PR 102",
+      "Decision Waiting Desk split: does Galexii get 1 to 2 desks? A question recorded by the Chief",
+      "Spending Owner only · waiting Higgsfield 3D batch: 120 credits (quoted) A question recorded by the Chief",
+      "Merge Held Citadel lighting pass example/fixture · PR 103"
+    ],
+    "kind": "Merge · example/fixture · PR 101",
+    "title": "Units walk to their stations",
+    "chips": [
+      "checks: Checks passed",
+      "verdict: Approved by Reviewer H (Codex)",
+      "risk: No risk found",
+      "order: Merge order 1"
+    ],
+    "held": null,
+    "risks": [],
+    "ownerOnly": null,
+    "head": "Head 1f3e5a7 · squash only",
+    "approve": {
+      "label": "Approve and merge",
+      "disabled": false,
+      "title": "",
+      "command": "approval.merge"
+    },
+    "changes": {
+      "label": "Ask for changes",
+      "disabled": false,
+      "title": "",
+      "command": "approval.ask-changes"
+    },
+    "hold": {
+      "label": "Hold",
+      "disabled": false,
+      "title": "",
+      "command": "approval.hold"
+    },
+    "why": "",
+    "result": "Approve and merge: Not built yet Checked and confirmed, but the owner's merge isn't built yet (S4-M3). Nothing was merged.",
+    "resultCode": "not-available",
+    "sheet": null,
+    "record": [
+      "Dec 2, 10:01 AM | Approve and merge | Units walk to their stations | Not built yet | Checked and confirmed, but the owner's merge isn't built yet (S4-M3). Nothing was merged."
+    ],
+    "recordShown": false,
+    "empty": null,
+    "nothing": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers FIXTURE: the office's answers are simulated in this preview; nothing reaches an office. Merges are re-checked by the office at the exact head: the required checks, the review at that commit and the merged tree, before anything lands.",
+    "errors": []
+  },
+  "tray-1366x768-record": {
+    "h1": "Approvals · 4 waiting · 1 held",
+    "conn": "",
+    "views": [
+      "Waiting",
+      "Record · 3 [on]"
+    ],
+    "items": [
+      "null",
+      "null",
+      "null",
+      "null",
+      "null [on]"
+    ],
+    "kind": null,
+    "title": null,
+    "chips": [
+      "checks: Checks running",
+      "verdict: Not reviewed yet",
+      "risk: No risk found"
+    ],
+    "held": null,
+    "risks": [],
+    "ownerOnly": null,
+    "head": null,
+    "approve": {
+      "label": "Approve and merge",
+      "disabled": true,
+      "title": "It is on hold. Release the hold first.",
+      "command": "approval.merge"
+    },
+    "changes": {
+      "label": "Ask for changes",
+      "disabled": false,
+      "title": "",
+      "command": "approval.ask-changes"
+    },
+    "hold": {
+      "label": "Release hold",
+      "disabled": false,
+      "title": "",
+      "command": "approval.release"
+    },
+    "why": null,
+    "result": null,
+    "resultCode": "not-available",
+    "sheet": null,
+    "record": [
+      "Dec 2, 10:03 AM | Ask for changes | Citadel lighting pass | Not built yet | Approvals aren't in the office's feed yet (S4-M5), so there's no author to ask. Nothing was sent.",
+      "Dec 2, 10:02 AM | Hold | Units walk to their stations | Not built yet | Approvals aren't in the office's feed yet (S4-M5). Nothing was held.",
+      "Dec 2, 10:01 AM | Approve and merge | Units walk to their stations | Desktop app only | This is done from the Icathos desktop app on the office's own machine only: not a browser, a phone, a proxy or a tunnel."
+    ],
+    "recordShown": true,
+    "empty": null,
+    "nothing": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers FIXTURE: the office's answers are simulated in this preview; nothing reaches an office. Merges are re-checked by the office at the exact head: the required checks, the review at that commit and the merged tree, before anything lands.",
+    "errors": []
+  },
+  "tray-1366x768-not-in-feed": {
+    "h1": "Approvals · not in the feed yet",
+    "conn": "",
+    "views": [
+      "Waiting [on]",
+      "Record"
+    ],
+    "items": [],
+    "kind": null,
+    "title": null,
+    "chips": [],
+    "held": null,
+    "risks": [],
+    "ownerOnly": null,
+    "head": null,
+    "approve": {
+      "label": "Approve and merge",
+      "disabled": true,
+      "title": "There is no card to act on.",
+      "command": "approval.merge"
+    },
+    "changes": {
+      "label": "Ask for changes",
+      "disabled": true,
+      "title": "There is no card to act on.",
+      "command": "approval.ask-changes"
+    },
+    "hold": {
+      "label": "Hold",
+      "disabled": true,
+      "title": "There is no card to act on.",
+      "command": "approval.hold"
+    },
+    "why": null,
+    "result": null,
+    "resultCode": null,
+    "sheet": null,
+    "record": [],
+    "recordShown": false,
+    "empty": "Approvals are not in the feed yet When the office feeds approvals, everything waiting for you appears here: what changed in plain words, the review verdict at its exact head, the checks and the risk, with Approve and merge, Ask for changes and Hold. Nothing is listed until the office says so: no count is made up from tasks.",
+    "nothing": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: the office's answers are simulated in this preview; nothing reaches an office. Merges are re-checked by the office at the exact head: the required checks, the review at that commit and the merged tree, before anything lands.",
+    "errors": []
+  },
+  "tray-1366x768-nothing": {
+    "h1": "Approvals · nothing waiting",
+    "conn": "",
+    "views": [
+      "Waiting [on]",
+      "Record"
+    ],
+    "items": [],
+    "kind": null,
+    "title": null,
+    "chips": [],
+    "held": null,
+    "risks": [],
+    "ownerOnly": null,
+    "head": null,
+    "approve": {
+      "label": "Approve and merge",
+      "disabled": true,
+      "title": "There is no card to act on.",
+      "command": "approval.merge"
+    },
+    "changes": {
+      "label": "Ask for changes",
+      "disabled": true,
+      "title": "There is no card to act on.",
+      "command": "approval.ask-changes"
+    },
+    "hold": {
+      "label": "Hold",
+      "disabled": true,
+      "title": "There is no card to act on.",
+      "command": "approval.hold"
+    },
+    "why": null,
+    "result": null,
+    "resultCode": null,
+    "sheet": null,
+    "record": [],
+    "recordShown": false,
+    "empty": null,
+    "nothing": "Nothing is waiting for you The office reports no approvals right now.",
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers FIXTURE: the office's answers are simulated in this preview; nothing reaches an office. Merges are re-checked by the office at the exact head: the required checks, the review at that commit and the merged tree, before anything lands.",
+    "errors": []
+  },
+  "tray-1366x768-resyncing": {
+    "h1": "Approvals · 4 waiting · 1 held",
+    "conn": "Resyncing · not live",
+    "views": [
+      "Waiting [on]",
+      "Record"
+    ],
+    "items": [
+      "Merge Waiting Units walk to their stations example/fixture · PR 101 [on]",
+      "Merge Owner only · waiting Record worker-to-worker messages for the team channel example/fixture · PR 102",
+      "Decision Waiting Desk split: does Galexii get 1 to 2 desks? A question recorded by the Chief",
+      "Spending Owner only · waiting Higgsfield 3D batch: 120 credits (quoted) A question recorded by the Chief",
+      "Merge Held Citadel lighting pass example/fixture · PR 103"
+    ],
+    "kind": "Merge · example/fixture · PR 101",
+    "title": "Units walk to their stations",
+    "chips": [
+      "checks: Checks passed",
+      "verdict: Approved by Reviewer H (Codex)",
+      "risk: No risk found",
+      "order: Merge order 1"
+    ],
+    "held": null,
+    "risks": [],
+    "ownerOnly": null,
+    "head": "Head 1f3e5a7 · squash only",
+    "approve": {
+      "label": "Approve and merge",
+      "disabled": false,
+      "title": "",
+      "command": "approval.merge"
+    },
+    "changes": {
+      "label": "Ask for changes",
+      "disabled": false,
+      "title": "",
+      "command": "approval.ask-changes"
+    },
+    "hold": {
+      "label": "Hold",
+      "disabled": false,
+      "title": "",
+      "command": "approval.hold"
+    },
+    "why": "",
+    "result": null,
+    "resultCode": null,
+    "sheet": null,
+    "record": [],
+    "recordShown": false,
+    "empty": null,
+    "nothing": null,
+    "back": {
+      "disabled": true,
+      "title": "There is no map to go back to in this preview."
+    },
+    "foot": "FIXTURE: sample data, not live workers FIXTURE: the office's answers are simulated in this preview; nothing reaches an office. Merges are re-checked by the office at the exact head: the required checks, the review at that commit and the merged tree, before anything lands.",
+    "errors": []
+  },
+  "recordingFrames": 83,
+  "checks": 344
+}

@@ -1,0 +1,483 @@
+{
+  "failures": [],
+  "guardSelfTest": {
+    "blank-page": "refused",
+    "other-origin-with-marker": "refused",
+    "preview-without-the-app": "refused",
+    "not-a-headless-browser": "refused"
+  },
+  "panels-main-1920x1080": {
+    "bar": {
+      "wordmark": "ICATHOS",
+      "districts": [
+        "Icathos [on]",
+        "Galexii"
+      ],
+      "districtNames": [
+        {
+          "title": "district \"icathos\": its name and milestone are not in the feed yet, so this is its id",
+          "label": "Icathos: district \"icathos\": its name and milestone are not in the feed yet, so this is its id"
+        },
+        {
+          "title": "district \"galexii\": its name and milestone are not in the feed yet, so this is its id",
+          "label": "Galexii: district \"galexii\": its name and milestone are not in the feed yet, so this is its id"
+        }
+      ],
+      "claude": {
+        "text": "Claude · session 34% · resets 3:10 PM weekly 16% today 5%",
+        "label": "Claude usage, provider usage, shared by all Claude workers, display only",
+        "title": "Claude usage: provider usage, shared by all Claude workers (display only).\nClaude session: 34% used, resets 3:10 PM. Source: FIXTURE reading.\nClaude weekly: 16% used, resets Fri 10:00 AM. Source: FIXTURE reading.\nClaude today: 5% of the weekly limit used since midnight (America/New_York). Display only.",
+        "session": "fresh",
+        "weekly": "fresh",
+        "today": "fresh",
+        "meterNow": "34"
+      },
+      "codex": {
+        "text": "Codex · session unknown weekly unknown today unknown",
+        "label": "Codex usage, provider usage, shared by all Codex workers, display only",
+        "title": "Codex usage: provider usage, shared by all Codex workers (display only).\nCodex session: unknown, no reading has been reported. Source: Not reported.\nCodex weekly: unknown, no reading has been reported. Source: Not reported.\nCodex today: unknown. No weekly reading has been reported.",
+        "session": "unknown",
+        "weekly": "unknown",
+        "today": "unknown",
+        "meterNow": null
+      },
+      "approvals": "Approvals: not in the feed yet",
+      "approvalsCount": "not in the feed yet",
+      "approvalsDisabled": true,
+      "update": {
+        "disabled": true,
+        "why": "Update & restart is not available yet: the API has no update command until Stage 4."
+      },
+      "board": {
+        "text": "Task board",
+        "disabled": false,
+        "expanded": "false"
+      },
+      "origin": "FIXTURE: sample data, not live workers",
+      "conn": "",
+      "pointerEvents": "none"
+    },
+    "topbarHeight": 74.6875,
+    "errors": []
+  },
+  "panels-main-1366x768": {
+    "bar": {
+      "wordmark": "ICATHOS",
+      "districts": [
+        "Icathos [on]",
+        "Galexii"
+      ],
+      "districtNames": [
+        {
+          "title": "district \"icathos\": its name and milestone are not in the feed yet, so this is its id",
+          "label": "Icathos: district \"icathos\": its name and milestone are not in the feed yet, so this is its id"
+        },
+        {
+          "title": "district \"galexii\": its name and milestone are not in the feed yet, so this is its id",
+          "label": "Galexii: district \"galexii\": its name and milestone are not in the feed yet, so this is its id"
+        }
+      ],
+      "claude": {
+        "text": "Claude · session 34% · resets 3:10 PM weekly 16% today 5%",
+        "label": "Claude usage, provider usage, shared by all Claude workers, display only",
+        "title": "Claude usage: provider usage, shared by all Claude workers (display only).\nClaude session: 34% used, resets 3:10 PM. Source: FIXTURE reading.\nClaude weekly: 16% used, resets Fri 10:00 AM. Source: FIXTURE reading.\nClaude today: 5% of the weekly limit used since midnight (America/New_York). Display only.",
+        "session": "fresh",
+        "weekly": "fresh",
+        "today": "fresh",
+        "meterNow": "34"
+      },
+      "codex": {
+        "text": "Codex · session unknown weekly unknown today unknown",
+        "label": "Codex usage, provider usage, shared by all Codex workers, display only",
+        "title": "Codex usage: provider usage, shared by all Codex workers (display only).\nCodex session: unknown, no reading has been reported. Source: Not reported.\nCodex weekly: unknown, no reading has been reported. Source: Not reported.\nCodex today: unknown. No weekly reading has been reported.",
+        "session": "unknown",
+        "weekly": "unknown",
+        "today": "unknown",
+        "meterNow": null
+      },
+      "approvals": "Approvals: not in the feed yet",
+      "approvalsCount": "not in the feed yet",
+      "approvalsDisabled": true,
+      "update": {
+        "disabled": true,
+        "why": "Update & restart is not available yet: the API has no update command until Stage 4."
+      },
+      "board": {
+        "text": "Task board",
+        "disabled": false,
+        "expanded": "false"
+      },
+      "origin": "FIXTURE: sample data, not live workers",
+      "conn": "",
+      "pointerEvents": "none"
+    },
+    "topbarHeight": 74.6875,
+    "errors": []
+  },
+  "panels-main-1440x900": {
+    "bar": {
+      "wordmark": "ICATHOS",
+      "districts": [
+        "Icathos [on]",
+        "Galexii"
+      ],
+      "districtNames": [
+        {
+          "title": "district \"icathos\": its name and milestone are not in the feed yet, so this is its id",
+          "label": "Icathos: district \"icathos\": its name and milestone are not in the feed yet, so this is its id"
+        },
+        {
+          "title": "district \"galexii\": its name and milestone are not in the feed yet, so this is its id",
+          "label": "Galexii: district \"galexii\": its name and milestone are not in the feed yet, so this is its id"
+        }
+      ],
+      "claude": {
+        "text": "Claude · session 34% · resets 3:10 PM weekly 16% today 5%",
+        "label": "Claude usage, provider usage, shared by all Claude workers, display only",
+        "title": "Claude usage: provider usage, shared by all Claude workers (display only).\nClaude session: 34% used, resets 3:10 PM. Source: FIXTURE reading.\nClaude weekly: 16% used, resets Fri 10:00 AM. Source: FIXTURE reading.\nClaude today: 5% of the weekly limit used since midnight (America/New_York). Display only.",
+        "session": "fresh",
+        "weekly": "fresh",
+        "today": "fresh",
+        "meterNow": "34"
+      },
+      "codex": {
+        "text": "Codex · session unknown weekly unknown today unknown",
+        "label": "Codex usage, provider usage, shared by all Codex workers, display only",
+        "title": "Codex usage: provider usage, shared by all Codex workers (display only).\nCodex session: unknown, no reading has been reported. Source: Not reported.\nCodex weekly: unknown, no reading has been reported. Source: Not reported.\nCodex today: unknown. No weekly reading has been reported.",
+        "session": "unknown",
+        "weekly": "unknown",
+        "today": "unknown",
+        "meterNow": null
+      },
+      "approvals": "Approvals: not in the feed yet",
+      "approvalsCount": "not in the feed yet",
+      "approvalsDisabled": true,
+      "update": {
+        "disabled": true,
+        "why": "Update & restart is not available yet: the API has no update command until Stage 4."
+      },
+      "board": {
+        "text": "Task board",
+        "disabled": false,
+        "expanded": "false"
+      },
+      "origin": "FIXTURE: sample data, not live workers",
+      "conn": "",
+      "pointerEvents": "none"
+    },
+    "topbarHeight": 74.6875,
+    "errors": []
+  },
+  "panels-main-1366x768-connecting": {
+    "bar": {
+      "wordmark": "ICATHOS",
+      "districts": [],
+      "districtNames": [],
+      "claude": {
+        "text": "Claude · session … weekly … today …",
+        "label": "Claude usage, provider usage, shared by all Claude workers, display only",
+        "title": "Claude usage (provider usage, shared by all Claude workers): waiting for the first snapshot.",
+        "session": "waiting",
+        "weekly": "waiting",
+        "today": null,
+        "meterNow": null
+      },
+      "codex": {
+        "text": "Codex · session … weekly … today …",
+        "label": "Codex usage, provider usage, shared by all Codex workers, display only",
+        "title": "Codex usage (provider usage, shared by all Codex workers): waiting for the first snapshot.",
+        "session": "waiting",
+        "weekly": "waiting",
+        "today": null,
+        "meterNow": null
+      },
+      "approvals": "Approvals: not in the feed yet",
+      "approvalsCount": "not in the feed yet",
+      "approvalsDisabled": true,
+      "update": {
+        "disabled": true,
+        "why": "Update & restart is not available yet: the API has no update command until Stage 4."
+      },
+      "board": {
+        "text": "Task board",
+        "disabled": false,
+        "expanded": "false"
+      },
+      "origin": null,
+      "conn": "Connecting… · not live",
+      "pointerEvents": "none"
+    },
+    "topbarHeight": 74.6875,
+    "errors": []
+  },
+  "panels-main-1366x768-resyncing": {
+    "bar": {
+      "wordmark": "ICATHOS",
+      "districts": [
+        "Icathos [on]",
+        "Galexii"
+      ],
+      "districtNames": [
+        {
+          "title": "district \"icathos\": its name and milestone are not in the feed yet, so this is its id",
+          "label": "Icathos: district \"icathos\": its name and milestone are not in the feed yet, so this is its id"
+        },
+        {
+          "title": "district \"galexii\": its name and milestone are not in the feed yet, so this is its id",
+          "label": "Galexii: district \"galexii\": its name and milestone are not in the feed yet, so this is its id"
+        }
+      ],
+      "claude": {
+        "text": "Claude · session 34% · resets 3:10 PM weekly 16% today 5%",
+        "label": "Claude usage, provider usage, shared by all Claude workers, display only",
+        "title": "NOT LIVE (resyncing): the last synced figures, which may be out of date.\nClaude usage: provider usage, shared by all Claude workers (display only).\nClaude session: 34% used, resets 3:10 PM. Source: FIXTURE reading.\nClaude weekly: 16% used, resets Fri 10:00 AM. Source: FIXTURE reading.\nClaude today: 5% of the weekly limit used since midnight (America/New_York). Display only.",
+        "session": "fresh",
+        "weekly": "fresh",
+        "today": "fresh",
+        "meterNow": "34"
+      },
+      "codex": {
+        "text": "Codex · session unknown weekly unknown today unknown",
+        "label": "Codex usage, provider usage, shared by all Codex workers, display only",
+        "title": "NOT LIVE (resyncing): the last synced figures, which may be out of date.\nCodex usage: provider usage, shared by all Codex workers (display only).\nCodex session: unknown, no reading has been reported. Source: Not reported.\nCodex weekly: unknown, no reading has been reported. Source: Not reported.\nCodex today: unknown. No weekly reading has been reported.",
+        "session": "unknown",
+        "weekly": "unknown",
+        "today": "unknown",
+        "meterNow": null
+      },
+      "approvals": "Approvals: not in the feed yet",
+      "approvalsCount": "not in the feed yet",
+      "approvalsDisabled": true,
+      "update": {
+        "disabled": true,
+        "why": "Update & restart is not available yet: the API has no update command until Stage 4."
+      },
+      "board": {
+        "text": "Task board",
+        "disabled": false,
+        "expanded": "false"
+      },
+      "origin": "FIXTURE: sample data, not live workers",
+      "conn": "Resyncing · not live",
+      "pointerEvents": "none"
+    },
+    "topbarHeight": 74.6875,
+    "errors": []
+  },
+  "unknownStatus": {
+    "conn": "Resyncing · not live",
+    "dimmed": "resyncing",
+    "overlay": "resyncing"
+  },
+  "lateReply": {
+    "ahead": "",
+    "late": "Resyncing · not live",
+    "caught": ""
+  },
+  "todayBeforeMidnight": {
+    "text": "Claude · session 34% · resets 3:10 PM weekly 16% · 12 h old today unknown",
+    "label": "Claude usage, provider usage, shared by all Claude workers, display only",
+    "title": "Claude usage: provider usage, shared by all Claude workers (display only).\nClaude session: 34% used, resets 3:10 PM. Source: FIXTURE reading.\nClaude weekly: 16% used at the last reading, which is 12 h old and may be out of date; resets Fri 10:00 AM. Source: FIXTURE reading.\nClaude today: unknown. Not measured.",
+    "session": "fresh",
+    "weekly": "stale",
+    "today": "unknown",
+    "meterNow": "34"
+  },
+  "todayStale": {
+    "text": "Claude · session 34% · 16 min old weekly 16% · 16 min old today 5%",
+    "label": "Claude usage, provider usage, shared by all Claude workers, display only",
+    "title": "Claude usage: provider usage, shared by all Claude workers (display only).\nClaude session: 34% used at the last reading, which is 16 min old and may be out of date; resets 3:10 PM. Source: FIXTURE reading.\nClaude weekly: 16% used at the last reading, which is 16 min old and may be out of date; resets Fri 10:00 AM. Source: FIXTURE reading.\nClaude today: 5% of the weekly limit used since midnight (America/New_York); the latest reading in it is 16 min old, so usage since then is missing. Display only.",
+    "session": "stale",
+    "weekly": "stale",
+    "today": "stale",
+    "meterNow": "34"
+  },
+  "keyboard": [
+    "icathos",
+    "galexii",
+    "icp-board-tab",
+    "claude",
+    "codex",
+    "morning",
+    "evening",
+    "icp-rd-detail",
+    "fx-media-1",
+    "fx-media-2"
+  ],
+  "reducedMotionTransition": "0s",
+  "side": {
+    "rundown": "Morning rundown Morning Evening From the feeds · 12:30 PM · since Mon 6:00 PM 2 shipped overnight 5 in progress 0 blocked 1 need you Nothing is blocked. NEEDS YOU Codex Chief: Needs your OK on a package IN PROGRESS Plan Icathos stage 2 desks 40% Claude Chief · 2 of 5 steps · Drafting handoffs World scene: citadel tiles and ruins 60% Builder 2 · 3 of 5 steps · Lighting Package approval 80% Codex Chief · 4 of 5 steps · Waiting on owner Review the scene skeleton PR 33% Reviewer H · 1 of 3 steps · Reading diff Unit card art pass 100% Designer · 4 of 4 steps SHIPPED OVERNIGHT PR #101 (example/fixture): Units walk to their stations · ≈10:10 PM PR #102 (example/fixture): Task board columns from live states · ≈8:40 AM USAGE LEFT Claude session: 66% left · resets 3:10 PM Claude weekly: 84% left · resets Fri 10:00 AM Codex session: unknown Codex weekly: unknown NOT KNOWN Some merge times are approximate (the last update of the pull request). Codex session usage: not reported. Codex weekly usage: not reported.",
+    "districts": [
+      "Icathos 0 / 5 tasks done / total progress items done / planned 14 / 22 5 of 5 tasks report progress",
+      "Galexii 0 / 1 tasks done / total"
+    ],
+    "districtNotes": [
+      "district \"icathos\": its name and milestone are not in the feed yet, so this is its id",
+      "district \"galexii\": its name and milestone are not in the feed yet, so this is its id"
+    ],
+    "card": {
+      "state": "working",
+      "name": "Builder 2",
+      "sub": "Builder · Claude",
+      "pill": "Working",
+      "pillTitle": "Working, reported by fixture.",
+      "task": "World scene: citadel tiles and ruins",
+      "steps": "3 of 5 steps done · Lighting 60%",
+      "meter": "60",
+      "lastLabel": "LAST MESSAGE · age unknown",
+      "last": "Ruins pass done, lighting next",
+      "usageLabel": "PROVIDER USAGE, SHARED BY ALL CLAUDE WORKERS",
+      "usage": "session 34% · weekly 16% · today 5%",
+      "blocker": null,
+      "stateNote": null,
+      "ring": "rgb(62, 230, 255)",
+      "why": "Assign isn't available yet: the office has no assign command.",
+      "monospace": false,
+      "talk": {
+        "text": "Talk",
+        "disabled": false,
+        "title": "",
+        "why": null
+      },
+      "assign": {
+        "text": "Assign",
+        "disabled": true,
+        "title": "Assign isn't available yet: the office has no assign command.",
+        "why": "Assign isn't available yet: the office has no assign command."
+      },
+      "pause": {
+        "text": "Pause",
+        "disabled": false,
+        "title": "",
+        "why": null
+      },
+      "resume": {
+        "text": "Resume",
+        "disabled": false,
+        "title": "",
+        "why": null
+      },
+      "home": {
+        "text": "Send home",
+        "disabled": false,
+        "title": "",
+        "why": null
+      },
+      "status": ""
+    },
+    "chat": {
+      "targets": [
+        "Chief",
+        "Builder 2 [on]",
+        "Icathos"
+      ],
+      "placeholder": "Message Builder 2…",
+      "value": "",
+      "input": false,
+      "send": false,
+      "why": "",
+      "threadHead": "THREAD WITH BUILDER 2",
+      "thread": "No messages with Builder 2 yet."
+    },
+    "channel": "TEAM CHANNEL 11:50 AM Builder 2 → Designer: Is the unit art final, or should I wait? 11:52 AM Designer → Builder 2: Final for this stage; it is in review now. · 1 attachment 12:10 PM Reviewer H → Builder 2: Two findings on the scene PR: a missing null check, and a test name.",
+    "channelLive": null,
+    "overlayText": "ICATHOS\nIcathos\nGalexii\nTask board\nClaude · session\n34% · resets 3:10 PM\nweekly 16%\ntoday 5%\nCodex · session\nunknown\nweekly unknown\ntoday unknown\nApprovals\nnot in the feed yet\nApprovals aren't in the feed yet, so there is no count and no tray to open.\nUpdate & restart\nUpdate & restart is not available yet: the API has no update command until Stage 4.\nFIXTURE: sample data, not live workers\nMorning rundown\nMorning\nEvening\nFrom the feeds · 12:30 PM · since Mon 6:00 PM\n2\nshipped overnight\n5\nin progress\n0\nblocked\n1\nneed you\nNothing is blocked.\nNEEDS YOU\nCodex Chief: Needs your OK on a package\nIN PROGRESS\nPlan Icathos stage 2 desks\n40%\nClaude Chief · 2 of 5 steps · Drafting handoffs\nWorld scene: citadel tiles and ruins\n60%\nBuilder 2 · 3 of 5 steps · Lighting\nPackage approval\n80%\nCodex Chief · 4 of 5 steps · Waiting on owner\nReview the scene skeleton PR\n33%\nReviewer H · 1 of 3 steps · Reading diff\nUnit card art pass\n100%\nDesigner · 4 of 4 steps\nSHIPPED OVERNIGHT\nPR #101 (example/fixture): Units walk to their stations · ≈10:10 PM\nPR #102 (example/fixture): Task board columns from live states · ≈8:40 AM\nUSAGE LEFT\nClaude session: 66% left · resets 3:10 PM\nClaude weekly: 84% left · resets Fri 10:00 AM\nCodex session: unknown\nCodex weekly: unknown\nNOT KNOWN\nSome merge times are approximate (the last update of the pull request).\nCodex session usage: not reported.\nCodex weekly usage: not reported.\nDistricts\nIcathos\n0 / 5\ntasks done / total\nprogress items done / planned\n14 / 22\n5 of 5 tasks report progress\nGalexii\n0 / 1\ntasks done / total\nBuilder 2\nBuilder · Claude\nWorking\nCURRENT TASK\nWorld scene: citadel tiles and ruins\n3 of 5 steps done · Lighting\n60%\nLAST MESSAGE · age unknown\n\nRuins pass done, lighting next\n\nPROVIDER USAGE, SHARED BY ALL CLAUDE WORKERS\nsession 34% · weekly 16% · today 5%\n▣\nCitadel before the lighting pass\nBefore · screenshot · 11:00 AM · not served yet\n▣\nCitadel after the lighting pass\nAfter · screenshot · 12:20 PM · not served yet\nTalk\nAssign\nPause\nResume\nSend home\nAssign isn't available yet: the office has no assign command.\nTHREAD WITH BUILDER 2\nNo messages with Builder 2 yet.\nChief\nBuilder 2\nIcathos\nMessage\nSend\nTEAM CHANNEL\n11:50 AM Builder 2 → Designer: Is the unit art final, or should I wait?\n11:52 AM Designer → Builder 2: Final for this stage; it is in review now. · 1 attachment\n12:10 PM Reviewer H → Builder 2: Two findings on the scene PR: a missing null check, and a test name."
+  },
+  "rects1366": {
+    "top": {
+      "top": 0,
+      "bottom": 74.6875,
+      "left": 0,
+      "right": 1366
+    },
+    "left": {
+      "top": 84,
+      "bottom": 585.0625,
+      "left": 20,
+      "right": 320
+    },
+    "unit": {
+      "top": 84,
+      "bottom": 493.53125,
+      "left": 1016,
+      "right": 1346
+    },
+    "chat": {
+      "top": 633.234375,
+      "bottom": 750,
+      "left": 20,
+      "right": 914
+    },
+    "channel": {
+      "top": 608.46875,
+      "bottom": 750,
+      "left": 926,
+      "right": 1346
+    },
+    "vw": 1366,
+    "vh": 768
+  },
+  "boardFromMap": {
+    "open": true,
+    "expanded": "true",
+    "hudHidden": true,
+    "focus": "icathos",
+    "columns": [
+      "To do 0",
+      "In progress 3",
+      "In review 2",
+      "Ready to merge 0",
+      "Done 0"
+    ],
+    "clickable": [
+      "fx-t1",
+      "fx-t2",
+      "fx-t3",
+      "fx-t4",
+      "fx-t5"
+    ],
+    "unit": "",
+    "cardShown": false
+  },
+  "mediaStrip": {
+    "strip": "▣ Citadel before the lighting pass Before · screenshot · 11:00 AM · not served yet ▣ Citadel after the lighting pass After · screenshot · 12:20 PM · not served yet",
+    "stripState": "tiles",
+    "tiles": [
+      "fx-media-1",
+      "fx-media-2"
+    ],
+    "thumbs": [],
+    "open": false,
+    "title": "",
+    "caption": "",
+    "stage": "",
+    "zoomText": "",
+    "zoomIn": {
+      "disabled": false,
+      "title": ""
+    },
+    "zoomOut": {
+      "disabled": false,
+      "title": ""
+    },
+    "fit": {
+      "disabled": false,
+      "title": ""
+    },
+    "img": null,
+    "focus": ""
+  },
+  "zoomRecordingFrames": 71,
+  "talkRequest": {
+    "method": "POST",
+    "headers": {
+      "content-type": "application/json",
+      "x-icathos": "1",
+      "origin": "http://127.0.0.1:4963"
+    },
+    "body": "{\"type\":\"talk.send\",\"target\":{\"kind\":\"worker\",\"workerId\":\"fx-builder\"},\"text\":\"Status on the lighting pass?\"}"
+  },
+  "talkRecordingFrames": 146,
+  "recordingFrames": 229,
+  "boardRecordingFrames": 94
+}
