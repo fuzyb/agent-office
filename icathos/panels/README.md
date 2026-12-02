@@ -15,11 +15,13 @@ desk's, and the panels never edit it.
 import { mountPanels } from '../panels/index.js';
 
 const panels = mountPanels(document.getElementById('app')!, {
-  onSelectWorker: (id) => highlightUnit(id), // a panel picked a unit (board card, later PRs)
+  onSelectWorker: (id) => highlightUnit(id), // a panel picked a unit (a Task board card)
   reducedMotion: motion.reduced,
   onCommand: (command) => sendCommand(command), // resolves with the contract's CommandResult
 });
 const store = new ClientStore({ send, onChange: (state, status) => panels.update(state, status) });
+// Stage 3, once fuzyb/agent-office#40 is on main: the track stream (messages) beside it
+const tstore = new TrackStore({ send: sendTrack, onChange: (track, status) => panels.updateTrack(track, status) });
 // when the player clicks a unit on the map:
 panels.select(workerId);
 ```
@@ -31,10 +33,22 @@ panels.select(workerId);
   `state`. Before the first snapshot (`state === null`) the panels show "Connecting… · not live"
   and no figures.
 - `select(id)` is the map's unit selection; the unit card shows that unit (or asks for one).
-- `onCommand(command)` sends the unit card's and chat bar's commands (`worker.talk`,
-  `worker.send-home`) and resolves with the contract's `CommandResult`. Without it the panels have no
-  command channel, and Send and Send home say so. Every result, including a refusal such as `busy` or
-  `not-available`, is said on screen; a refused chat message stays in the box.
+- **The Task board** (`../board/`) is mounted inside the overlay, hidden. The top bar's **Task board**
+  tab opens it over the map and the HUD (`showBoard(true)`; the HUD behind it is hidden from the eye,
+  the pointer and Tab), on the same snapshots. Back to map and Escape close it, and focus returns to the
+  tab. A click on a card closes it and calls `onSelectWorker(ownerId)`; on the app page that is the
+  map's own `icathos:select-request`, so the map highlights the unit and its `icathos:selection`
+  answer reaches the unit card. Without `onSelectWorker` (the preview, which has no map) the panels
+  select the unit themselves. Nothing changes on the Scene side.
+- `updateTrack(track, status)` takes exactly what the track stream's `TrackStore.onChange` gives
+  (Stage 3, fuzyb/agent-office#40). The chat bar's thread and the team channel read its messages.
+  Without it (or with `null`), both say "not in the feed yet", never "no messages". Its own status
+  gets the same never-live-during-a-gap guard as the v1 store; not live, the lines are dimmed and
+  say "not live". Nothing from it shows before the first v1 snapshot.
+- `onCommand(command)` sends the unit card's commands (`worker.send-home`) and resolves with the
+  contract's `CommandResult`. Without it the panels have no command channel, and Send home says so.
+  Every result, including a refusal such as `busy` or `not-available`, is said on screen. The chat
+  bar sends nothing: live Talk (`talk.send`) waits for the owner's decision.
 - `setReducedMotion(r)` follows the scene's `?motion=reduced`; the system setting and the scene's
   `ic-reduced-motion` class already turn transitions off.
 - Every class is prefixed `icp-`; the stylesheets (`panels.css`, `side.css`) are imported by `index.ts`.
@@ -74,7 +88,8 @@ panels.select(workerId);
 - **Fixture data says so on screen** (the `origin.label` note under the top bar) until Backend's
   read-only live feed lands.
 - **Until Backend adds the feeds, the panels use the labels both Chiefs agreed** (`feed-labels.ts`):
-  - **Approvals count, team channel and rundown:** "not in the feed yet". No derived counts are shown.
+  - **Approvals count and rundown:** "not in the feed yet". No derived counts are shown. The team
+    channel and the chat thread say it when the track stream (or its `chat` or `team` feed) is absent.
   - **District bars:** "tasks done / total" (task completion), never "milestone progress".
   - **Usage, on the unit card and the top bar:** "provider usage, shared by all Claude/Codex workers",
     never "this worker's usage".
@@ -85,8 +100,9 @@ panels.select(workerId);
 - **A command known to be unavailable is disabled, with its reason, and can't be clicked.** It gets
   the native `disabled` attribute and its reason in the tooltip and a described-by note, and the side
   panels show that reason as text under the buttons. That covers Approvals (not in the feed yet),
-  Update & restart (no command until Stage 4), the Task board tab (its screen comes next), Assign (comes with the Task board), Pause (comes
-  later), District talk (not in the API), and Send / Send home when there's no command channel.
+  Update & restart (no command until Stage 4), Assign (the office has no assign command), Pause (comes
+  later), Send and the message box (live Talk waits for the owner's decision), and Send home when
+  there's no command channel.
   Nothing here merges anything (merging is Stage 4).
 - Data reaches the DOM through `textContent` only (a test bans `innerHTML`).
 - Keyboard: every available control is reachable with Tab, with a visible cyan focus ring, and data
@@ -103,8 +119,9 @@ panels.select(workerId);
 | Rundown | "not in the feed yet": the four tiles are empty ("—") |
 | Districts panel | "tasks done / total" per district (task completion); no milestone is claimed |
 | Unit card | the selected worker: name, role and provider; its state (Working, Needs you, Done, or "State unavailable"); its blocker; its linked task's title and `progress` ("No task linked", "Its task is not in the snapshot" and "No progress reported" are said as such, never 0%); `lastMessage`, with its age "unknown"; and "provider usage, shared by all Claude/Codex workers" |
-| Team channel | "not in the feed yet" |
-| Chat targets | "Chief" is a worker whose role is chief (Claude first); the unit is the selection; "District" is unavailable (no command) |
+| Team channel | the track stream's `messages` with `channel === 'team'`: time (owner's zone), from → to (coloured by the unit's provider when the v1 snapshot has it), text, and an attachment count; the newest 20, scrolled to the newest. "not in the feed yet" without the stream or its `team` feed; "No worker-to-worker messages yet." when the feed is on and empty |
+| Chat thread | the owner's `chat` messages with the current target, both ways, oldest first (the contract's `threadWith` rule). "not in the feed yet" without the stream or its `chat` feed; "No messages with … yet." when empty |
+| Chat targets | "Chief" is a worker whose role is chief (Claude first); the unit is the selection; the district is the one in view in the top bar (its id in title case). All three only choose the thread: Send is disabled until live Talk |
 
 ## The contract: icathos/api, on main
 
@@ -128,6 +145,16 @@ nothing taken from the API but its types and its two display helpers. `tests/pan
 runs against the real helpers: no other panel decides freshness, resets or days, and an unknown time
 zone reads unknown.
 
+## The track stream: on the contract
+
+Backend's Stage 3 contract (`icathos/api/track.ts`, fuzyb/agent-office#40) is on `main`.
+- The chat thread and the team channel read `ReadonlyTrackSnapshot`, `TrackMessage` and `Party` from it.
+- The thread is the contract's own `threadWith`; `shim.test.ts` allows that one value import beside
+  the two usage helpers.
+- The preview reads the backend's own track fixture (`createFixtureTrackBackend()`).
+- The temporary mirror (`track-shim.ts`) and its copied fixture (`track-fixture.ts`) are deleted;
+  `tests/panels/talk-view.test.ts` checks they're gone.
+
 ## What came from the Scene desk's HUD branch (reference only)
 
 The Scene desk built an earlier HUD on `icathos/scene-hud` (`bd4c00b`, unapproved, stacked on Scene's
@@ -139,8 +166,7 @@ adapted:
 - **From `hud.css`:** the `max-height: 800px` and `max-width: 1400px` breakpoints. Here they tighten
   the glass panels and the top bar, so 1366×768 stays on one row with nothing overlapping (a browser
   check guards it).
-- **From `hud.ts`:** the mockup's "Task board" tab in the top bar. Here it's disabled, with its
-  reason, until the board screen exists.
+- **From `hud.ts`:** the mockup's "Task board" tab in the top bar. It opens the Task board (see "The mount point").
 
 ## Contract needs (raised through the Claude Chief to the Backend desk)
 
@@ -152,11 +178,12 @@ adapted:
 - **Update & restart**: no command (Stage 4, owner-gated).
 - **The rundown**: no Chief-written briefing (what shipped overnight, blockers in words, the time it was
   written). The panel says "not in the feed yet" until one exists.
-- **The team channel**: no worker-to-worker messages (from, to, text, time). The panel says "not in
-  the feed yet" until they exist.
+- **The team channel and the chat thread**: in the track stream (`icathos/api/track.ts`). The app page shows them once the Scene desk feeds a `TrackStore` to
+  `updateTrack`; until then they say "not in the feed yet".
 - **Per-worker usage**: the unit card shows "provider usage, shared by all Claude/Codex workers".
 - **A timestamp on the last message**: until there is one, its age is "unknown".
-- **District talk**: no command to message a whole district.
+- **Talk** (to a unit or a district): `talk.send` is in fuzyb/agent-office#40; going live waits for
+  the owner's decision.
 - **Media**: no screenshots or recordings on workers or tasks, so the card's media box says none are reported.
 
 ## Commands (from the repository root)
@@ -166,13 +193,16 @@ npx tsc -p icathos/panels/tsconfig.json                      # typecheck (panels
 node --import tsx --test icathos/tests/panels/*.test.ts      # tests
 npx vite build --config icathos/panels/vite.config.ts        # preview build to icathos/dist/panels-preview
 npx vite --config icathos/panels/vite.config.ts              # preview dev server on 127.0.0.1:4805 (ICATHOS_PANELS_PORT)
-node --import tsx icathos/tests/panels/shots.ts <out-dir> 4796  # screenshots, DOM and keyboard checks, recording
+node --import tsx icathos/tests/panels/shots.ts <out-dir> 4796  # screenshots, DOM and keyboard checks, recordings
+node --import tsx icathos/tests/panels/app-board-shots.ts <out-dir> 4813  # the Task board over the real map (see ../board/README.md)
 ```
 
 The screenshot run serves the build with `vite preview` on the given port and stops it afterwards. It
 uses the system Chrome (`ICATHOS_CHROME` to point elsewhere), the fixture's fixed clock, and checks
 what the top bar and side panels say (`side-checks.ts`), that nothing overlaps at 1366×768, the
-chat and Send home commands and their refusals, Pause doing nothing, the Tab order and focus ring,
+chat threads for the Chief, the unit and the district, the team channel (with no track stream, a
+not-live one, and a new message landing in view), Send sending nothing, Send home and its refusal,
+Pause doing nothing, the Tab order and focus ring,
 focus surviving a data update, and reduced motion. The recording is encoded by Chrome's own
 MediaRecorder from captured frames, so no ffmpeg or download is needed.
 

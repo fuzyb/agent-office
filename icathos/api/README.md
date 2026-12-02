@@ -155,3 +155,69 @@ The event that follows it:
 ```
 
 Limitations, reserved paths and the live-adapter plan are in `../BACKEND-FEASIBILITY.md`.
+
+## Stage 3: the track stream (track v2, fixture-backed)
+
+The design is in `../docs/stage3-backend.md`. **v1 is unchanged:** `API_VERSION` stays `1`.
+
+Stage 3 data travels on a second stream with its own version, `epoch` and `seq`, so v1 clients never see it:
+- `track.ts`: districts, milestones, messages (`chat` with the owner, `team` between units), media references,
+  shipped items, pause requests, and `feeds`;
+- `track-protocol.ts`: `track-hello`, `track-snapshot`, `track-resumed`, `track-events`, and the one new command,
+  `talk.send`;
+- `track-client.ts`: `TrackStore`, with the same sync guarantees as `ClientStore`;
+- `rundown.ts`: `composeRundown`.
+
+```ts
+import { TrackStore } from '../api/track-client.js';
+import { handleTrackMessage } from '../server/track-adapter.js';
+import { createFixtureTrackBackend } from '../server/track-fixtures.js'; // FIXTURE data
+
+const track = createFixtureTrackBackend(() => backend.snapshot()); // the v1 fixture backend above
+const tstore = new TrackStore({
+  send: (msg) => void handleTrackMessage(track, msg).then((out) => out.forEach((m) => tstore.receive(m))),
+  onChange: (state, status) => renderTrack(state, status),
+});
+track.subscribeTrack((env) => tstore.receive({ type: 'track-events', events: [env] }));
+tstore.connect();
+```
+
+- **Feeds.** `feeds.<kind> === false` means "not in the feed yet": say so, and never read an empty list as "none".
+  Against an office without the track stream, `track-hello` gets the v1 `{ type: 'error', code: 'invalid-message' }`.
+  In that case, Stage 3 data is not available.
+- **Talk.** Send `{ type: 'track-command', id, command: { type: 'talk.send', target, text } }`, where `target` is
+  `{ kind: 'worker', workerId }` or `{ kind: 'district', districtId }`.
+  - The Chief is a unit: pick it with `chiefsOf(snapshot, district)`.
+  - The answer is `track-command-result`, with `delivered` and `refused` (each refusal has a code and plain words).
+  - Only `idle` and `done` units take a message (`talkRefusal`). A message is posted only when something was
+    delivered.
+  - Show every refusal. Never show an unsent message as sent.
+- **Pause and Resume** stay the v1 commands. `pausing` lists units that were paused mid-turn and will pause when their
+  turn ends. Show "pausing after this turn", not `paused`.
+- **Threads and the team channel:**
+  - `threadWith(track, target)` is the owner's thread with a unit or district;
+  - the team channel is `messages` with `channel === 'team'`;
+  - `lastMessageOf(track, workerId)` gives the last message and its time.
+- **Progress:**
+  - a task's progress is v1 `task.progress`;
+  - a project's progress is `milestoneProgress(milestone, snapshot)`. `missing` counts tasks not in the feed.
+- **Media:** `url` is `null` (not served yet) or a same-origin `/api/icathos/media/<id>` path. Nothing else is
+  accepted. Show the title, kind and role when there's no URL.
+- **Rundown:**
+  - call `composeRundown({ kind: 'morning' | 'evening', snapshot, track, nowMs, timeZone })`;
+  - the morning window starts at 18:00 the day before, in the owner's zone, and the evening one at local midnight;
+  - show `unknowns` as written.
+- **Stand-ups (track v2):** a gathering of named units at a district's war table.
+  - **Real sources only.** In the office, the one source is the meeting room: a meeting a person called, with
+    declared seats and a status. It isn't wired to Icathos yet, so a live office's `feeds.standups` is not
+    `true`. Nothing makes a stand-up from a clock or a schedule.
+  - **Call `standUpsNow(track, district)`.**
+    - `not-in-feed`: draw no gathering, and never guess one.
+    - `known`: draw the `running` stand-ups. Each one's `seats` lists who sits at the table, head first, with their
+      `part`.
+  - **`standUpOf(track, workerId)`** is the running stand-up a unit sits at, or `null`.
+  - **Records are true or refused.** A record is refused if it is running but has an end time, finished without
+    one, has no seats, ends before it starts, or has a round outside its count.
+  - **Versioning:** `feeds.standups` is optional, so feeds written for track v1 still type-check and read as "not
+    in the feed". **`TRACK_VERSION` is now 2**, because a track-v1 reducer would throw on the new events. Compare
+    against the constant, not a literal.
