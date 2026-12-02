@@ -81,6 +81,12 @@ export const fileRoutes = {
       } catch (err) {
         return (err as Error).message === 'too large' ? send(res, 413, { error: tooBig }) : send(res, 400, { error: 'Bad request' });
       }
+      // Checked again after the upload, which can be slow: whether this person may use the shell can change
+      // meanwhile. Refused here, the body was only ever in memory: nothing is kept on disk, no path goes back.
+      const now = floor.workers.get(workerId);
+      if (!now) return send(res, 404, { error: 'No such worker' });
+      const noShellNow = now.kind === 'shell' ? shellRefusal(ctx.accounts.owner, session.account?.id) : null;
+      if (noShellNow) return send(res, 403, { error: noShellNow });
       const file = floor.workers.drop(workerId, str(url.searchParams.get('name'), 256), str(req.headers['content-type'], 128), body);
       return file ? send(res, 200, { path: file }) : send(res, 500, { error: 'The office could not keep that file' });
     },

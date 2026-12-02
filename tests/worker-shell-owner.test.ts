@@ -169,6 +169,94 @@ test('dropping a file into a shell (POST /api/term/drop): the named owner only; 
   assert.deepEqual(await drop(o, 'sh', OWNER), { status: 200, json: { path: '/drops/note.txt' } });
 });
 
+// ── Checked again at the effect, after every wait ───────────────────────────────
+
+test('a queued shell spawn re-checks when it would start: losing ownership during the wait starts nothing', () => {
+  for (const [after, why] of [[none, SHELL_NO_OWNER], [missing, SHELL_OWNER_MISSING], [{ kind: 'named', id: 'someone-else' } as OwnerState, SHELL_NOT_OWNER]] as const) {
+    for (const worktree of [false, true]) {
+      const o = office(named);
+      const queued: (() => void)[] = [];
+      // The sign-in check and the fresh base both wait before they go on (gates.ts); hold them here.
+      Object.assign(o.ctx, {
+        withSignIn: (_c: unknown, _w: unknown, fn: () => void) => void queued.push(fn),
+        withFreshBase: (_c: unknown, _f: unknown, fn: () => void) => void queued.push(fn),
+      });
+      const c = client('c1', OWNER);
+      h('worker.spawn')(o.ctx, c, { t: 'worker.spawn', deskId: 'd1', kind: 'shell', worktree });
+      assert.deepEqual(o.warnings, [], 'the owner passed the first check');
+      o.setOwner(after); // ownership changes while it waits
+      while (queued.length) queued.shift()!();
+      assert.deepEqual(o.calls, [], `nothing was started (${after.kind}, worktree ${worktree})`);
+      assert.deepEqual(o.warnings, [why]);
+    }
+  }
+  // Nothing changed during the wait: it starts.
+  const o = office(named);
+  const queued: (() => void)[] = [];
+  Object.assign(o.ctx, { withSignIn: (_c: unknown, _w: unknown, fn: () => void) => void queued.push(fn) });
+  h('worker.spawn')(o.ctx, client('c1', OWNER), { t: 'worker.spawn', deskId: 'd1', kind: 'shell' });
+  while (queued.length) queued.shift()!();
+  assert.deepEqual(o.calls, [['spawn', 'shell']]);
+  // An agent's queued hire is not affected by the owner.
+  const a = office(named);
+  const q2: (() => void)[] = [];
+  Object.assign(a.ctx, { withSignIn: (_c: unknown, _w: unknown, fn: () => void) => void q2.push(fn) });
+  h('worker.spawn')(a.ctx, client('c1', 'someone'), { t: 'worker.spawn', deskId: 'd1' });
+  a.setOwner(none);
+  while (q2.length) q2.shift()!();
+  assert.deepEqual(a.calls, [['spawn', 'agent']]);
+});
+
+/** A drop whose body arrives only when `release()` is called: a slow upload. */
+function slowDrop(o: ReturnType<typeof office>, workerId: string, accountId: string | undefined) {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  async function* body() {
+    await gate;
+    yield Buffer.from('hello');
+  }
+  const req = Object.assign(Readable.from(body()), {
+    method: 'POST', headers: { origin: 'http://office.test', host: 'office.test', 'content-length': '5', 'content-type': 'text/plain' },
+  }) as unknown as http.IncomingMessage;
+  const out = { status: 0, text: '' };
+  const res = { writeHead: (s: number) => { out.status = s; return res; }, end: (b: string) => { out.text = b; } } as unknown as http.ServerResponse;
+  const url = new URL(`http://office.test/api/term/drop?floor=f1&worker=${workerId}&name=note.txt`);
+  const done = fileRoutes.termDrop.handle(o.ctx as never, { req, res, url, path: url.pathname, session: accountId ? { account: { id: accountId } } : {} } as never) as Promise<unknown>;
+  return { release, done: done.then(() => ({ status: out.status, json: JSON.parse(out.text) })) };
+}
+
+test('a slow upload into a shell re-checks after the body arrives: losing ownership meanwhile keeps nothing and types nothing', async () => {
+  for (const [after, why] of [[none, SHELL_NO_OWNER], [missing, SHELL_OWNER_MISSING], [{ kind: 'named', id: 'someone-else' } as OwnerState, SHELL_NOT_OWNER]] as const) {
+    const o = office(named);
+    const d = slowDrop(o, 'sh', OWNER);
+    await new Promise((r) => setTimeout(r, 10)); // the first check passed; the body is still coming
+    o.setOwner(after);
+    d.release();
+    assert.deepEqual(await d.done, { status: 403, json: { error: why } }, after.kind);
+    assert.deepEqual(o.calls, [], 'no file was kept, so no path can be typed');
+  }
+  // Nothing changed: the file is kept and its path comes back (the client then types it, through term.input).
+  const o = office(named);
+  const d = slowDrop(o, 'sh', OWNER);
+  d.release();
+  assert.deepEqual(await d.done, { status: 200, json: { path: '/drops/note.txt' } });
+  // An agent's slow upload is not affected by the owner.
+  const a = office(named);
+  const da = slowDrop(a, 'ag', 'someone');
+  a.setOwner(none);
+  da.release();
+  assert.equal((await da.done).status, 200);
+});
+
+test('typing the dropped path is itself checked: term.input after losing ownership types nothing', () => {
+  const o = office(named);
+  const c = client('c1', OWNER);
+  h('worker.attach')(o.ctx, c, { t: 'worker.attach', workerId: 'sh' });
+  o.setOwner(none);
+  h('term.input')(o.ctx, c, { t: 'term.input', workerId: 'sh', data: '/drops/note.txt' });
+  assert.deepEqual(o.calls.map((x) => x[0]), ['attach'], 'attached while owner; nothing typed after');
+});
+
 // ── The sweep, and the resync ────────────────────────────────────────────────────
 
 test('the sweep detaches everyone who may no longer use a shell, and nobody else', () => {

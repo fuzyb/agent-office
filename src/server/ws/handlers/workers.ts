@@ -52,6 +52,10 @@ export const workerHandlers = {
     }
     // A shell is theirs too: `claude auth login` or `gh auth login` typed there signs them in.
     const hire = () => {
+      // Checked again at the moment it would start: the sign-in and the fresh base above can wait, and
+      // whether this person may open a shell can change meanwhile. Refused here, nothing is started.
+      const noShellNow = kind === 'shell' ? shellRefusal(ctx.accounts.owner, c.accountId) : null;
+      if (noShellNow) return ctx.warn(c, noShellNow);
       const r = floor.workers.spawn(str(msg.deskId, 32), who, str(msg.prompt, 20000) || undefined, msg.worktree === true, kind, msg.provider, model, effort, undefined, c.accountId, repos, msg.via === 'herald' ? 'herald' : undefined, { name: given(msg.name), role: given(msg.role) });
       const issue = kind === 'agent' ? issueNumber(msg.issue) : undefined;
       const across = repos.length ? ` across ${[floor.def.name, ...repos.map((x) => x.name)].join(' + ')}` : '';
