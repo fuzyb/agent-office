@@ -118,6 +118,7 @@ export class WorkerManager {
       emit: (w) => this.emitUpdate(w),
       persist: () => this.persist(),
       setStatus: (w, status) => this.setStatus(w, status),
+      markStatus: (w, status) => void (this.ledger.turns.status(w, status), (w.info.status = status)), // the turn ledger hears it first
       resume: (id, prompt) => this.resume(id, prompt),
       cwd: (info) => workerCwd(this.dir, info),
       command: (info) => this.command(info),
@@ -650,7 +651,7 @@ export class WorkerManager {
     // Its folder was deleted meanwhile: it waits, marked lost, for someone to rebuild it or send it home.
     if (this.worktrees.checkLost(w)) {
       clockWork(info, 'exited');
-      info.status = 'exited';
+      this.ctx.markStatus(w, 'exited');
       this.emitUpdate(w);
       return;
     }
@@ -830,7 +831,7 @@ export class WorkerManager {
       }
       info.exitCode = exitCode;
       clockWork(info, 'exited');
-      info.status = 'exited';
+      this.ctx.markStatus(w, 'exited'); // a turn cut off here ends now, as crashed
       const hint = info.kind === 'shell' ? ' — press R to restart' : info.sessionId ? ' — press R to resume' : '';
       const msg = `\r\n\x1b[2m[${info.name} exited with code ${exitCode}${hint}]\x1b[0m\r\n`;
       term.write(msg);
@@ -857,7 +858,7 @@ export class WorkerManager {
     const what = this.command(w.info);
     const msg = `\r\n\x1b[31mFailed to start ${what}: ${message}\x1b[0m\r\n`;
     clockWork(w.info, 'exited');
-    w.info.status = 'exited';
+    this.ctx.markStatus(w, 'exited');
     w.info.exitCode = -1;
     w.term?.write(msg);
     if (w.viewers.size) this.events.data(w.info.id, msg, [...w.viewers.keys()]);

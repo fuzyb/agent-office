@@ -80,7 +80,7 @@ function acpExited(ctx: WorkerContext, w: Worker, session: DshSession, term: Hea
   // It never got as far as a session: most often `dsh` is missing, or the profile will not boot.
   if (error && !info.sessionId) ctx.events.toast(`Could not start ${ctx.command(info)}: ${truncate(error, 200)}`, 'error');
   info.exitCode = code ?? -1;
-  info.status = 'exited';
+  ctx.markStatus(w, 'exited'); // the turn ledger hears it (usage-turns.ts)
   const hint = info.sessionId ? ' — press R to resume' : '';
   const msg = `\r\n\x1b[2m[${info.name} exited with code ${code ?? -1}${hint}]\x1b[0m\r\n`;
   term.write(msg);

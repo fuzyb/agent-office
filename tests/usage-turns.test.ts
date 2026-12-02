@@ -345,6 +345,53 @@ test("scanSession (moved from the manager): new totals on the worker, the differ
   assert.equal(scanSession(info, tracker, { add: () => assert.fail('nothing to book') }), false, 'unreadable: retried later');
 });
 
+test("the Scene desk's blocker 2: an exit mid-turn ends the turn then, as crashed; a stale turn ends as crashed at once", async (t) => {
+  const dir = tmp(t);
+  const now = { t: T0 };
+  const { turns } = office(dir, now, 40);
+  // The process dies mid-turn (the manager's exit path, startFailed, a lost folder, an ACP exit: markStatus).
+  const w = worker({ usage: usage({ output: 1 }) });
+  go(turns, w, 'working');
+  w.info.usage = usage({ output: 21 });
+  now.t = T0 + 30_000;
+  go(turns, w, 'exited');
+  await new Promise((r) => setTimeout(r, 90));
+  assert.deepEqual(records(dir).map((r) => [r.outcome, r.endedAt, r.tokens?.output]), [['crashed', T0 + 30_000, 20]], 'ended when it died, not at the next turn');
+  // A turn left open across a restart whose process went with the office: the worker is back, not mid-turn, and
+  // comes to rest (starting → idle): that turn ends now, as crashed, without waiting.
+  const v = worker({ id: 'v', usage: usage({ output: 5 }) });
+  go(turns, v, 'working');
+  v.info.status = 'starting'; // restored and started again (not through the ledger)
+  now.t = T0 + 90_000;
+  go(turns, v, 'idle');
+  assert.deepEqual(records(dir).filter((r) => r.workerId === 'v').map((r) => [r.outcome, r.endedAt]), [['crashed', T0 + 90_000]]);
+  assert.deepEqual(turns.openTurns(), []);
+});
+
+test('nothing in src/server/workers/ sets a status without the turn ledger hearing it', () => {
+  const dir = path.join(import.meta.dirname, '..', 'src', 'server', 'workers');
+  // The only direct assignments, each one reviewed: none of them is a turn's start or end.
+  const allowed = new Map<string, string>([
+    ['w.info.status = status;', 'setStatus, after it tells the ledger'],
+    ["w.info.status = 'starting';", 'resume: a worker that is not running starts again (no turn yet)'],
+    ["info.status = 'idle';", 'launch: a new process is up (from starting; no turn yet)'],
+    ['info.status = saved.status;', 'adopt: a terminal that outlived the office carries on as it was (a turn open through a restart stays open)'],
+  ]);
+  const found: string[] = [];
+  for (const f of readdirSync(dir).filter((x) => x.endsWith('.ts'))) {
+    const src = readFileSync(path.join(dir, f), 'utf8').replace(/\r\n/g, '\n');
+    for (const line of src.split('\n')) {
+      const l = line.replace(/\/\/.*$/, '').trim();
+      if (/\.status\s*=[^=]/.test(l) && !l.startsWith('markStatus:')) found.push(`${f}: ${l}`);
+    }
+  }
+  assert.deepEqual(found.filter((l) => !allowed.has(l.slice(l.indexOf(': ') + 2))), [], 'a status set directly: use ctx.markStatus (or setStatus) so the turn ledger hears it');
+  const manager = readFileSync(path.join(dir, 'manager.ts'), 'utf8');
+  assert.match(manager, /markStatus: \(w, status\) => void \(this\.ledger\.turns\.status\(w, status\), \(w\.info\.status = status\)\)/);
+  assert.equal((manager.match(/this\.ctx\.markStatus\(w, 'exited'\)/g) ?? []).length, 3, 'the exit, startFailed and a lost folder');
+  assert.match(readFileSync(path.join(dir, 'acp.ts'), 'utf8'), /ctx\.markStatus\(w, 'exited'\)/);
+});
+
 test('the manager hands every status change to the turn ledger first, with the old status still on the worker', () => {
   const src = readFileSync(path.join(import.meta.dirname, '..', 'src', 'server', 'workers', 'manager.ts'), 'utf8').replace(/\r\n/g, '\n');
   assert.match(src, /private setStatus\(w: Worker, status: WorkerStatus\) \{\n {4}if \(w\.info\.status === status\) return;\n {4}this\.ledger\.turns\.status\(w, status\);/);

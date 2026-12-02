@@ -175,6 +175,8 @@ export interface WorkerContext {
   /** Saves every worker (workers.json). */
   persist(): void;
   setStatus(w: Worker, status: WorkerStatus): void;
+  /** Sets a status without setStatus's side effects (an exit); the turn ledger hears it first (usage-turns.ts). */
+  markStatus(w: Worker, status: WorkerStatus): void;
   /** Starts a worker that isn't running again (see WorkerManager.resume). */
   resume(id: string, prompt?: string): string | undefined;
   /** Where a worker works: its worktree, its workspace across repositories, or the project itself. */

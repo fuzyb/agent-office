@@ -284,7 +284,9 @@ export class TurnLedger {
       this.begin(w);
     } else if (!BUSY.includes(next)) {
       const t = this.open.get(id);
-      if (t) this.close(w, t, outcomeOf(next));
+      // Mid-turn, it ends with the status it comes to. Not mid-turn (restored offline, starting again), a turn
+      // still open is one its process took with it: it ends now, as crashed.
+      if (t) this.close(w, t, BUSY.includes(prev) ? outcomeOf(next) : 'crashed', BUSY.includes(prev));
     }
   }
 
