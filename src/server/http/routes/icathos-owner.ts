@@ -2,9 +2,9 @@
 // approval.*, site.* and app.*. AUTHORIZATION AND VALIDATION ONLY: nothing here merges, deploys or
 // updates. `approval.merge`, once it passes every check here, goes to the floor's owner merge (S4-M3,
 // src/server/merge/owner.ts, called by icathos.ts), which asks this file's `ownerGate` and `fromDesktop`
-// again after every wait. site.deploy is wired (decision K): the route hands it to the deploy runner
+// again after every wait. site.deploy and site.rollback are wired: the route hands them to the Sites child process
 // (../../icathos-deploy.ts). Every other command that passes is answered `not-available` until its executor
-// lands (S4-M5 the approvals feed, S4-D3 roll back, S4-U2 the update gate).
+// lands (S4-M5 the approvals feed, S4-U2 the update gate).
 //
 // Who may (checked by `ownerGate`, after the route's own gates: same origin, JSON only, `x-icathos: 1`,
 // rate limit, size):
@@ -269,6 +269,6 @@ export const NOT_WIRED: Record<Exclude<OwnerCommandType, 'approval.merge'>, stri
   'approval.hold': "Approvals aren't in the office's feed yet (S4-M5). Nothing was held.",
   'approval.release': "Approvals aren't in the office's feed yet (S4-M5). Nothing was released.",
   'site.deploy': "Checked and confirmed, but this office can't start the deploy runner. Nothing was deployed.",
-  'site.rollback': "Checked and confirmed, but the deploy runner isn't built yet (S4-D2). Nothing was rolled back.",
+  'site.rollback': "Checked and confirmed, but this office can't start the rollback runner. Nothing was rolled back.",
   'app.update': "Checked and confirmed, but Update & Restart isn't built yet (S4-U2). Nothing was updated.",
 };

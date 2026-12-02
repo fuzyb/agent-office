@@ -1,8 +1,8 @@
 // Icathos commands: POST /api/icathos/command (owner decision C, fuzyb/ai-operations-hq#26 7331868919).
 // The first writes Icathos makes: talk to a worker or a district, pause a worker, resume it. Stage 4
 // (S4-M4) adds the owner's commands, approval.*, site.* and app.* (icathos-owner.ts): owner only, some
-// desktop only, typed confirmation. Of those, only site.deploy runs anything (decision K: the deploy runner,
-// icathos-deploy.ts, which re-checks the owner rule before every change). Nothing else is accepted: no
+// desktop only, typed confirmation. site.deploy and site.rollback run through the Sites child process (
+// icathos-deploy.ts), which re-checks the owner rule before every change. No other site operation is accepted: no
 // assign, send home, hire, review or setting. Pause and resume are the named owner's alone (Sky's G(b)):
 // with no owner named, or the named owner's account gone, nobody may (fail closed).
 //
@@ -262,6 +262,14 @@ export async function handleIcathosCommand(ctx: IcathosCtx, { req, res, session 
       }, migrations?.password ?? null).catch((): DeployAnswer => ({ ok: false, code: 'failed', message: 'The deploy could not be run. Check the run record before deploying again.', deploy: null }));
       migrations?.password.drop();
       console.log(`  icathos: ${by} asked site.deploy: ${answer.code}`);
+      return send(res, 200, answer satisfies CommandAnswer);
+    }
+    if (owned.type === 'site.rollback' && !no && ctx.siteDeploys?.rollback && accountId) {
+      const answer = await ctx.siteDeploys.rollback({
+        siteId: owned.siteId, confirm: owned.confirm, by: { id: accountId, name: by },
+        network: desktopNetwork(req, ctx.cfg.trustProxy), proof: String(req.headers[DESKTOP_PROOF_HEADER] ?? ''),
+      }).catch((): DeployAnswer => ({ ok: false, code: 'failed', message: 'The rollback could not be run. Check the run record and the site before trying again.', deploy: null }));
+      console.log(`  icathos: ${by} asked site.rollback: ${answer.code}`);
       return send(res, 200, answer satisfies CommandAnswer);
     }
     if (owned.type === 'site.deploy') owned.migrations?.password.drop();
