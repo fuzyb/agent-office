@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
+import { TRACK_VERSION } from '../../api/track.js';
 import { bubbleText, pauseChip } from '../../scene/overlay.js';
 import { TRACK_TIMELINE, createFixtureTrack } from '../../scene/track/source.js';
 import { BEAM_SECONDS, arcPoints, beamOpacity, createBeamsLayer } from '../../scene/world/beams.js';
@@ -90,7 +91,7 @@ test("the fixture track is a contract track snapshot: fixture origin, only the t
     { at: 3, event: { type: 'pause.requested', workerId: 'w' } },
     { at: 4, event: { type: 'pause.requested', workerId: 'w' } },
   ]);
-  assert.equal(track.state.trackVersion, 1);
+  assert.equal(track.state.trackVersion, TRACK_VERSION, "the contract's own track version, whichever it is");
   assert.equal(track.state.origin.kind, 'fixture');
   assert.deepEqual(
     Object.entries(track.state.feeds).filter(([, on]) => on).map(([k]) => k),

@@ -51,6 +51,12 @@ export const SHOTS: Shot[] = [
   { name: 'talk-beam-1366x768', width: 1366, height: 768, at: 17_300 },
   { name: 'pausing-1366x768', width: 1366, height: 768, at: 11_400 },
   { name: 'paused-1920x1080', width: 1920, height: 1080, at: 18_800 },
+  // day and night on the owner's clock (pinned with ?hour= for the shots), and the obelisk once work has landed
+  { name: 'night-1920x1080', width: 1920, height: 1080, at: 6000, select: 'fx-builder', query: 'hour=2' },
+  { name: 'night-1366x768', width: 1366, height: 768, at: 6000, select: 'fx-builder', query: 'hour=2' },
+  { name: 'dawn-1366x768', width: 1366, height: 768, at: 6000, query: 'hour=6.5' },
+  { name: 'dusk-1920x1080', width: 1920, height: 1080, at: 6000, query: 'hour=18.5' },
+  { name: 'work-landed-1920x1080', width: 1920, height: 1080, at: 28_000, select: 'fx-builder' },
   // reduced motion at the same moment: everyone already where they are going, no pulse
   { name: 'later-1366x768-reduced-motion', width: 1366, height: 768, at: 22_500, select: 'fx-reviewer', query: 'motion=reduced' },
   // a gap in the feed (seq 3 seen while at 1): the map is not live through the late reply (the fixture is only at seq 1
@@ -96,7 +102,8 @@ export async function takeShots(out: string, port: number, shots: Shot[]): Promi
         const root = document.querySelector<HTMLElement>('[data-icathos-panels]');
         return root ? { status: root.dataset.status ?? null, selected: window.__icathos!.panelsSelected?.() ?? null } : null;
       });
-      results[s.name] = { at: s.at, stats: await page.evaluate(() => window.__icathos!.stats()), shown: await page.evaluate(() => window.__icathos!.shown()), panels, clicked, errors };
+      const daylight = await page.evaluate(() => window.__icathos!.daylight());
+      results[s.name] = { at: s.at, stats: await page.evaluate(() => window.__icathos!.stats()), shown: await page.evaluate(() => window.__icathos!.shown()), daylight, panels, clicked, errors };
       await page.close();
     }
   } finally {

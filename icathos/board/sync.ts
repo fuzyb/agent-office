@@ -5,10 +5,11 @@
 // - any other status, including one a later API might add: "resyncing";
 // - a snapshot that goes backwards within its epoch (a late or stale reply): "resyncing", even if the
 //   store says live. A new epoch restarts the sequence, so that is not a gap.
-import type { BoardSnapshot, SyncStatus } from './contract.js';
+import type { SyncStatus } from '../api/client.js';
+import type { ReadonlySnapshot } from '../api/events.js';
 
 export interface SyncGuard {
-  shown(state: BoardSnapshot | null, status: unknown): SyncStatus;
+  shown(state: ReadonlySnapshot | null, status: unknown): SyncStatus;
 }
 
 export function createSyncGuard(): SyncGuard {
