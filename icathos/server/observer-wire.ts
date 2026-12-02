@@ -28,7 +28,17 @@ export interface ObsTask {
 }
 export interface ObsFloor { id: string; name: string; repo: string | null }
 /** Only what the adapters read of a pull request; the observer's other fields are not needed here. */
-export interface ObsPull { floor: string; number: number; checks: 'pass' | 'fail' | 'pending' | 'none' }
+export interface ObsPull { floor: string; number: number; checks: 'pass' | 'fail' | 'pending' | 'none'; title?: string }
+export type ObsQaState = 'awaiting' | 'failed' | 'needs-review' | 'blocked' | 'ready';
+export type ObsRisk = 'ci-workflow' | 'install' | 'dependencies' | 'security' | 'source' | 'tests' | 'docs' | 'other' | 'unknown';
+/** One open pull request in a floor's QA (S4-M5), in the observer's whitelisted fields. */
+export interface ObsQaPr {
+  floor: string; number: number; sha: string; state: ObsQaState; reviewsNeeded: number;
+  reviews: { reviewer: string; provider: Provider | null; at: number }[];
+  changesAsked: boolean;
+  checks: { passed: number; failed: number; pending: number; missing: number; exact: boolean };
+  risk: ObsRisk[]; ownerOnly: string[]; updatedAt: string;
+}
 export interface ObsLimits { windows: { label: string; pct: number; resetsAt?: number }[]; at: number }
 /** A floor's meeting room: its current (or last) meeting, in the observer's whitelisted fields. */
 export interface ObsMeeting {
@@ -44,16 +54,26 @@ export type ObsEvent =
   | { t: 'floor'; floor: ObsFloor }
   | { t: 'floor.gone'; id: string }
   | { t: 'pulls'; floor: string; pulls: ObsPull[] }
-  | { t: 'meeting'; floor: string; meeting: ObsMeeting | null };
+  | { t: 'meeting'; floor: string; meeting: ObsMeeting | null }
+  | { t: 'qa'; floor: string; prs: ObsQaPr[] };
 export interface ObsEnvelope { epoch: string; seq: number; event: ObsEvent }
 export interface ObsSnapshot {
   epoch: string; seq: number; workers: ObsWorker[]; tasks: ObsTask[]; limits: Record<Provider, ObsLimits | null>;
   floors: ObsFloor[]; pulls: ObsPull[]; meetings: ObsMeeting[];
+  /** `null`: an older observer without the QA list (approvals not in the feed). */
+  qa: ObsQaPr[] | null;
 }
 
 const STATUSES: readonly string[] = ['starting', 'idle', 'working', 'needs_input', 'done', 'exited', 'offline'];
 /** The observer's own caps (src/server/observer.ts): anything over them is not its frame. */
 const MAX_SEATS = 8;
+const MAX_REVIEWS = 8;
+const MAX_REASONS = 12;
+const QA_STATES: readonly string[] = ['awaiting', 'failed', 'needs-review', 'blocked', 'ready'];
+const RISKS: readonly string[] = ['ci-workflow', 'install', 'dependencies', 'security', 'source', 'tests', 'docs', 'other', 'unknown'];
+/** The latest time a JavaScript Date can hold: past it, `toISOString()` throws (a time is checked before it is converted). */
+const MAX_DATE_MS = 8.64e15;
+const isMsTime = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0 && v <= MAX_DATE_MS;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isStr = (v: unknown, max = 200): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
@@ -92,7 +112,22 @@ function asFloor(v: unknown): ObsFloor | null {
 function asPull(v: unknown): ObsPull | null {
   if (!isObj(v) || !isStr(v.floor) || !isCount(v.number) || v.number === 0) return null;
   const c = v.checks;
+  if (!optional(v.title, (t) => typeof t === 'string' && t.length <= 200)) return null;
   return c === 'pass' || c === 'fail' || c === 'pending' || c === 'none' ? (v as unknown as ObsPull) : null;
+}
+function asQaReview(v: unknown): boolean {
+  return isObj(v) && isStr(v.reviewer, 60) && (v.provider === null || v.provider === 'claude' || v.provider === 'codex') && isMsTime(v.at);
+}
+function asQaPr(v: unknown): ObsQaPr | null {
+  if (!isObj(v) || !isStr(v.floor) || !isCount(v.number) || v.number === 0) return null;
+  if (typeof v.sha !== 'string' || !/^[0-9a-f]{40}$/.test(v.sha) || typeof v.state !== 'string' || !QA_STATES.includes(v.state)) return null;
+  if (!Number.isSafeInteger(v.reviewsNeeded) || (v.reviewsNeeded as number) < 1 || (v.reviewsNeeded as number) > MAX_REVIEWS) return null;
+  if (!Array.isArray(v.reviews) || v.reviews.length > MAX_REVIEWS || !v.reviews.every(asQaReview) || !isBool(v.changesAsked)) return null;
+  const k = v.checks;
+  if (!isObj(k) || ![k.passed, k.failed, k.pending, k.missing].every(isCount) || !isBool(k.exact)) return null;
+  if (!Array.isArray(v.risk) || !v.risk.every((r) => typeof r === 'string' && RISKS.includes(r))) return null;
+  if (!Array.isArray(v.ownerOnly) || v.ownerOnly.length > MAX_REASONS || !v.ownerOnly.every((r) => isStr(r, 300))) return null;
+  return typeof v.updatedAt === 'string' && v.updatedAt.length <= 40 ? (v as unknown as ObsQaPr) : null;
 }
 function asSeat(v: unknown): ObsMeeting['seats'][number] | null {
   if (!isObj(v) || !(v.workerId === null || isStr(v.workerId)) || !optStr(v.name, 60)) return null;
@@ -140,6 +175,10 @@ function asEvent(v: unknown): ObsEvent | null {
     const m = asMeeting(v.meeting);
     return m && m.floor === v.floor ? { t: 'meeting', floor: v.floor, meeting: m } : null;
   }
+  if (v.t === 'qa' && isStr(v.floor)) {
+    const prs = listOf(v.prs, asQaPr);
+    return prs && prs.every((p) => p.floor === v.floor) ? { t: 'qa', floor: v.floor, prs } : null;
+  }
   return null;
 }
 function asEnvelope(v: unknown): ObsEnvelope | null {
@@ -157,8 +196,10 @@ function asSnapshot(v: unknown): ObsSnapshot | null {
   const floors = v.floors === undefined ? [] : listOf(v.floors, asFloor);
   const pulls = v.pulls === undefined ? [] : listOf(v.pulls, asPull);
   const meetings = v.meetings === undefined ? [] : listOf(v.meetings, asMeeting);
-  if (!workers || !tasks || claude === undefined || codex === undefined || !floors || !pulls || !meetings) return null;
-  return { epoch: v.epoch, seq: v.seq as number, workers, tasks, limits: { claude, codex }, floors, pulls, meetings };
+  // Stage 4 (S4-M5): absent from an older observer, which is not "no approvals" but "not in the feed".
+  const qa = v.qa === undefined ? null : listOf(v.qa, asQaPr);
+  if (!workers || !tasks || claude === undefined || codex === undefined || !floors || !pulls || !meetings || (v.qa !== undefined && !qa)) return null;
+  return { epoch: v.epoch, seq: v.seq as number, workers, tasks, limits: { claude, codex }, floors, pulls, meetings, qa };
 }
 
 export type IngestResult = 'ok' | 'resync' | 'invalid';
