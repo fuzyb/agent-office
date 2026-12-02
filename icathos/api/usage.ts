@@ -9,7 +9,7 @@
 // - A weekly reset is detected from a new `resetsAt`, or, when `resetsAt` is missing, from the
 //   percentage going down. Usage between the last pre-reset reading and the reset is lost.
 
-import type { Iso, TodayShare, UsageWindow } from './model.js';
+import type { DataOrigin, DistrictId, Iso, Provider, ProviderUsage, TaskId, TodayShare, UsageWindow, WorkerId } from './model.js';
 
 export type WindowStatus =
   /** A current reading, newer than `staleAfterMs`. */
@@ -240,4 +240,288 @@ export function describeToday(t: TodayShare, nowMs: number, staleAfterMs: number
     ageMs,
     reason: null,
   };
+}
+
+// ── The ledger (Stage 4, S4-L3 part 1; icathos/docs/stage4-plan.md §2.2 to §2.4) ─────────────────
+//
+// What each finished worker turn used, from the office's per-turn records (S4-L1), shown three ways:
+// Today (since local midnight), Session (the current 5-hour window) and Weekly (the current weekly
+// window), per provider. Rules:
+// - Unknown stays unknown (L-3): a turn whose tokens or cost nobody measured is counted as unknown,
+//   never as 0, and a total that leaves such turns out says how many (a lower bound). A window
+//   with no reported reset time is an unknown window: no rows are placed in it.
+// - A turn with no task is listed under "Turns without a task" (L-2), never spread onto a task. A
+//   turn whose task the office couldn't tell is listed apart ("task unknown"), never as "no task".
+// - A turn counts in the period it ENDED in (a turn spanning midnight is today's).
+// - Plan percentages are per account and sampled; they are shown beside the rows, never split per
+//   task (Decision 12).
+// - The ledger is its own message pair (`ledger-get` / `ledger-view`), versioned on its own like the
+//   track stream: part of API v2, and invisible to v1 clients.
+
+/** The ledger messages' version. */
+export const LEDGER_VERSION = 1 as const;
+
+export type LedgerPeriod = 'today' | 'session' | 'weekly';
+export const LEDGER_PERIODS: readonly LedgerPeriod[] = ['today', 'session', 'weekly'];
+
+/** How a turn ended. `limit` is in the plan (§2.2); the office doesn't report it yet. */
+export type TurnOutcome = 'done' | 'stopped' | 'limit' | 'crashed';
+export const TURN_OUTCOMES: readonly TurnOutcome[] = ['done', 'stopped', 'limit', 'crashed'];
+
+export interface LedgerTokens {
+  input: number;
+  cachedInput: number;
+  cacheWrite: number;
+  output: number;
+  /** `null` when not reported (Claude reports none separately). */
+  reasoning: number | null;
+}
+
+/** One finished worker turn: counts, ids and times only (never a prompt, message or name). */
+export interface LedgerTurn {
+  turnId: string;
+  workerId: WorkerId;
+  provider: Provider;
+  /** The account it ran on; `null` for the office's own. */
+  account: string | null;
+  district: DistrictId | null;
+  /** The task it served when it started; `null`: none (see `taskKnown`). */
+  taskId: TaskId | null;
+  /** `false` when the office couldn't tell: then it is never shown as "no task". */
+  taskKnown: boolean;
+  startedAt: Iso;
+  endedAt: Iso;
+  /** `null`: not measured. */
+  tokens: LedgerTokens | null;
+  model: string | null;
+  /** Claude's is an estimate (API-equivalent prices); Codex reports none (`null`). */
+  costUsdEstimate: number | null;
+  outcome: TurnOutcome;
+}
+
+export const MAX_LEDGER_ID = 200;
+const isLedgerId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= MAX_LEDGER_ID;
+const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+const isTime = (v: unknown): v is Iso => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v) && Number.isFinite(Date.parse(v));
+
+/** Why a turn record is not a true one, or null. */
+export function ledgerTurnProblem(t: LedgerTurn): string | null {
+  if (!isLedgerId(t.turnId) || !isLedgerId(t.workerId)) return 'a turn needs its id and its worker';
+  if (t.provider !== 'claude' && t.provider !== 'codex') return `unknown provider ${String(t.provider)}`;
+  for (const v of [t.account, t.district, t.taskId, t.model]) if (v !== null && !isLedgerId(v)) return 'bad id';
+  if (typeof t.taskKnown !== 'boolean' || (!t.taskKnown && t.taskId !== null)) return 'a task is known when one is named';
+  if (!isTime(t.startedAt) || !isTime(t.endedAt) || Date.parse(t.endedAt) < Date.parse(t.startedAt)) return 'a turn ends after it starts';
+  if (t.tokens !== null) {
+    const k = t.tokens;
+    if (typeof k !== 'object' || ![k.input, k.cachedInput, k.cacheWrite, k.output].every(isCount) || !(k.reasoning === null || isCount(k.reasoning))) return 'bad token counts';
+  }
+  if (t.costUsdEstimate !== null && !(typeof t.costUsdEstimate === 'number' && Number.isFinite(t.costUsdEstimate) && t.costUsdEstimate >= 0)) return 'bad cost';
+  if (t.provider === 'codex' && t.costUsdEstimate !== null) return 'Codex reports no cost';
+  if (!TURN_OUTCOMES.includes(t.outcome)) return `unknown outcome ${String(t.outcome)}`;
+  return null;
+}
+
+/** What a set of turns used. */
+export interface LedgerTotals {
+  turns: number;
+  /** The sum over the turns whose tokens were measured; `null` when there are turns and none was. */
+  tokens: LedgerTokens | null;
+  /** Turns whose tokens weren't measured, left out of `tokens` (more than 0: `tokens` is a lower bound). */
+  tokensUnknownTurns: number;
+  /** The sum of the known estimates; `null` when nothing here reports a cost (Codex: "not reported"). */
+  costUsdEstimate: number | null;
+  /** Turns with no cost, left out of `costUsdEstimate` (more than 0: a lower bound). */
+  costUnknownTurns: number;
+}
+
+export interface LedgerTaskRow {
+  taskId: TaskId;
+  district: DistrictId | null;
+  /** The workers whose turns these were, by id. */
+  workers: WorkerId[];
+  totals: LedgerTotals;
+}
+
+export interface LedgerDistrictRow {
+  /** `null`: turns the office placed on no floor. */
+  district: DistrictId | null;
+  totals: LedgerTotals;
+  byTask: LedgerTaskRow[];
+  withoutTask: LedgerTotals;
+  taskUnknown: LedgerTotals;
+}
+
+export interface LedgerRows {
+  totals: LedgerTotals;
+  /** By task id. */
+  byTask: LedgerTaskRow[];
+  /** "Turns without a task" (L-2): the office knows the turn served no task. */
+  withoutTask: LedgerTotals;
+  /** The office couldn't tell which task (never shown as "no task"). */
+  taskUnknown: LedgerTotals;
+  /** By district (`null` last), each with its own tasks: the Weekly tab's rows. */
+  byDistrict: LedgerDistrictRow[];
+}
+
+export interface LedgerWindow {
+  /** `null`: the window is unknown (see `unknownReason`). */
+  start: Iso | null;
+  end: Iso;
+  unknownReason: string | null;
+}
+
+/** The plan figure beside the rows: today's share of the weekly limit, or the window's own %. */
+export type LedgerPlan =
+  | { kind: 'today'; readout: TodayReadout }
+  | { kind: 'window'; readout: WindowReadout };
+
+export interface ProviderLedger {
+  provider: Provider;
+  window: LedgerWindow;
+  /** `null` when no rows can be shown: see `rowsUnknownReason`. */
+  rows: LedgerRows | null;
+  rowsUnknownReason: string | null;
+  /**
+   * `true` when the records start after the window does, so turns before them are missing and every
+   * total is a lower bound.
+   */
+  partial: boolean;
+  plan: LedgerPlan;
+}
+
+export interface LedgerView {
+  ledgerVersion: typeof LEDGER_VERSION;
+  period: LedgerPeriod;
+  generatedAt: Iso;
+  timeZone: string;
+  origin: DataOrigin;
+  /** Claude, then Codex. */
+  providers: ProviderLedger[];
+}
+
+/** What the ledger is computed from. */
+export interface LedgerInput {
+  period: LedgerPeriod;
+  nowMs: number;
+  /** The owner's IANA zone, for "today". */
+  timeZone: string;
+  origin: DataOrigin;
+  /** The turn records; `null`: not in the feed (no per-turn records yet). */
+  turns: readonly LedgerTurn[] | null;
+  /** The earliest time the records cover (the oldest kept month); `null` when unknown. */
+  recordsSince: Iso | null;
+  /** The v1 usage readings, for the windows and the plan figures. */
+  usage: readonly ProviderUsage[];
+}
+
+const SESSION_MS = 5 * 60 * 60 * 1000;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const UNKNOWN_READING: UsageWindow = { usedPct: null, resetsAt: null, observedAt: null, source: { kind: 'none', label: 'Not reported' } };
+
+function totalsOf(turns: readonly LedgerTurn[], provider: Provider): LedgerTotals {
+  const measured = turns.filter((t) => t.tokens !== null);
+  const priced = turns.filter((t) => t.costUsdEstimate !== null);
+  const sum = (f: (k: LedgerTokens) => number) => measured.reduce((n, t) => n + f(t.tokens!), 0);
+  const withReasoning = measured.filter((t) => t.tokens!.reasoning !== null);
+  // No turns at all is a measured nothing; turns none of which was measured is unknown.
+  const tokens: LedgerTokens | null = turns.length > 0 && measured.length === 0 ? null : {
+    input: sum((k) => k.input), cachedInput: sum((k) => k.cachedInput), cacheWrite: sum((k) => k.cacheWrite), output: sum((k) => k.output),
+    reasoning: withReasoning.length ? withReasoning.reduce((n, t) => n + (t.tokens!.reasoning as number), 0) : null,
+  };
+  // Codex reports no cost at all: "not reported", even for no turns. Claude: the sum of the estimates it has.
+  const cost = provider === 'codex' || (turns.length > 0 && priced.length === 0) ? null : priced.reduce((n, t) => n + (t.costUsdEstimate as number), 0);
+  return {
+    turns: turns.length, tokens, tokensUnknownTurns: turns.length - measured.length,
+    costUsdEstimate: cost === null ? null : Math.round(cost * 1e6) / 1e6, costUnknownTurns: turns.length - priced.length,
+  };
+}
+
+function taskRows(turns: readonly LedgerTurn[], provider: Provider): LedgerTaskRow[] {
+  const byTask = new Map<string, LedgerTurn[]>();
+  for (const t of turns) if (t.taskId !== null) byTask.set(t.taskId, [...(byTask.get(t.taskId) ?? []), t]);
+  return [...byTask.keys()].sort().map((taskId) => {
+    const list = byTask.get(taskId)!;
+    return {
+      taskId,
+      district: list[list.length - 1].district,
+      workers: [...new Set(list.map((t) => t.workerId))].sort(),
+      totals: totalsOf(list, provider),
+    };
+  });
+}
+
+function rowsOf(turns: readonly LedgerTurn[], provider: Provider): LedgerRows {
+  const withoutTask = turns.filter((t) => t.taskKnown && t.taskId === null);
+  const taskUnknown = turns.filter((t) => !t.taskKnown);
+  const districts = [...new Set(turns.map((t) => t.district))].sort((a, b) => (a === null ? 1 : b === null ? -1 : a < b ? -1 : a > b ? 1 : 0));
+  return {
+    totals: totalsOf(turns, provider),
+    byTask: taskRows(turns, provider),
+    withoutTask: totalsOf(withoutTask, provider),
+    taskUnknown: totalsOf(taskUnknown, provider),
+    byDistrict: districts.map((district) => {
+      const here = turns.filter((t) => t.district === district);
+      return {
+        district,
+        totals: totalsOf(here, provider),
+        byTask: taskRows(here, provider),
+        withoutTask: totalsOf(here.filter((t) => t.taskKnown && t.taskId === null), provider),
+        taskUnknown: totalsOf(here.filter((t) => !t.taskKnown), provider),
+      };
+    }),
+  };
+}
+
+/** The window a period covers for one provider, at `nowMs`. */
+export function ledgerWindow(period: LedgerPeriod, u: ProviderUsage | undefined, nowMs: number, timeZone: string): LedgerWindow {
+  const end = new Date(nowMs).toISOString();
+  if (period === 'today') return { start: new Date(startOfLocalDay(nowMs, timeZone)).toISOString(), end, unknownReason: null };
+  const reading = period === 'session' ? u?.session : u?.weekly;
+  const name = period === 'session' ? 'the 5-hour window' : 'the weekly window';
+  if (!reading || reading.resetsAt === null) return { start: null, end, unknownReason: `No reset time has been reported for ${name}.` };
+  const resets = Date.parse(reading.resetsAt);
+  if (!Number.isFinite(resets)) return { start: null, end, unknownReason: `The reset time reported for ${name} can't be read.` };
+  if (resets <= nowMs) return { start: null, end, unknownReason: `The last reading of ${name} is from a window that has already reset.` };
+  return { start: new Date(resets - (period === 'session' ? SESSION_MS : WEEK_MS)).toISOString(), end, unknownReason: null };
+}
+
+/** The ledger for one period: per provider, its window, its rows and its plan figure. Pure. */
+export function computeLedgerView(input: LedgerInput): LedgerView {
+  const { period, nowMs, timeZone } = input;
+  const since = input.recordsSince !== null ? Date.parse(input.recordsSince) : NaN;
+  const providers = (['claude', 'codex'] as Provider[]).map((provider): ProviderLedger => {
+    const u = input.usage.find((x) => x.provider === provider);
+    const window = ledgerWindow(period, u, nowMs, timeZone);
+    const staleAfterMs = u?.staleAfterMs ?? 10 * 60 * 1000;
+    const plan: LedgerPlan = period === 'today'
+      ? { kind: 'today', readout: u ? describeToday(u.today, nowMs, staleAfterMs) : { status: 'unknown', usedPct: null, lowerBound: false, ageMs: null, reason: 'No usage has been reported.' } }
+      : { kind: 'window', readout: describeWindow((period === 'session' ? u?.session : u?.weekly) ?? UNKNOWN_READING, nowMs, staleAfterMs) };
+    if (input.turns === null) return { provider, window, rows: null, rowsUnknownReason: 'Per-turn records are not in the feed yet.', partial: false, plan };
+    if (window.start === null) return { provider, window, rows: null, rowsUnknownReason: window.unknownReason, partial: false, plan };
+    const start = Date.parse(window.start);
+    const inWindow = input.turns.filter((t) => t.provider === provider && Date.parse(t.endedAt) >= start && Date.parse(t.endedAt) <= nowMs);
+    return { provider, window, rows: rowsOf(inWindow, provider), rowsUnknownReason: null, partial: !(Number.isFinite(since) && since <= start), plan };
+  });
+  return { ledgerVersion: LEDGER_VERSION, period, generatedAt: new Date(nowMs).toISOString(), timeZone, origin: input.origin, providers };
+}
+
+/** Client → server: ask for one period's ledger. */
+export type LedgerClientMessage = { type: 'ledger-get'; id: string; ledgerVersion: number; period: LedgerPeriod };
+
+/** Server → client. A v1 or track client ignores both. */
+export type LedgerServerMessage =
+  | { type: 'ledger-view'; id: string; view: LedgerView }
+  | { type: 'ledger-error'; id: string | null; code: 'unsupported-version' | 'invalid-message' | 'not-available'; message: string };
+
+/** An untrusted ledger client message, validated; null when it is not one. Unknown fields are dropped. */
+export function parseLedgerClientMessage(v: unknown): LedgerClientMessage | null {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
+  const m = v as Record<string, unknown>;
+  if (m.type !== 'ledger-get' || !isLedgerId(m.id) || typeof m.ledgerVersion !== 'number') return null;
+  if (!LEDGER_PERIODS.includes(m.period as LedgerPeriod)) return null;
+  return { type: 'ledger-get', id: m.id, ledgerVersion: m.ledgerVersion, period: m.period as LedgerPeriod };
+}
+
+export function ledgerGet(id: string, period: LedgerPeriod): LedgerClientMessage {
+  return { type: 'ledger-get', id, ledgerVersion: LEDGER_VERSION, period };
 }
