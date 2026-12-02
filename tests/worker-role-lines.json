@@ -59,6 +59,7 @@
  ],
  "observer.ts": [
   "role: string | null;",
-  "role: text(w.role, 40),"
+  "role: text(w.role, 40),",
+  "part: text(s?.role, 40) ?? '',"
  ]
 }

@@ -13,9 +13,11 @@ export const NAMES = [
 ];
 export const COLORS = ['#ff8a5b', '#5bc0eb', '#9bc53d', '#fde74c', '#c3423f', '#b388eb', '#f7aef8', '#72ddf7', '#ffb400', '#00a6a6'];
 
-export function newWorker(info: WorkerInfo, tracker: UsageTracker, hookToken = randomBytes(16).toString('hex')): Worker {
+/** `newSession`: just hired, its session starts from nothing (a worker from workers.json is not). */
+export function newWorker(info: WorkerInfo, tracker: UsageTracker, hookToken = randomBytes(16).toString('hex'), newSession = false): Worker {
   return {
     info,
+    ...(newSession ? { newSession } : {}),
     viewers: new Map(),
     screenDirty: true,
     lastLines: [],
