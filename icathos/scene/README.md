@@ -34,7 +34,8 @@ obelisk and conduits, and its palette. A fixed orthographic camera reproduces th
 | `connect.ts` | The wiring between the two: one `ClientStore` for both, the selection events, the feed's clock and reduced motion (tested in Node). |
 | `selection.ts` | The selection seam: `icathos:selection` and `icathos:select-request` DOM events (pure, tested). |
 | `motion.ts` | Reduced motion (system setting or `?motion=reduced`) and the clock (`?clock=manual` for tests). |
-| `sky.ts` | The mockup's night sky and stars, behind the canvas. |
+| `sky.ts` | The mockup's night sky and stars, behind the canvas, coloured for the time of day. |
+| `daylight.ts` | Day and night on the owner's clock, and the obelisk's energy from the work that has landed (pure, tested). |
 
 ## Commands (from the repository root)
 
@@ -79,6 +80,20 @@ The panels show the feed's `origin.label` under their top bar, so the scene's ow
 
 Nothing reaches the old panels afterwards, and the container can be mounted again
 (`tests/scene/app-page.test.ts`).
+
+## Day, night and the obelisk (`daylight.ts`)
+
+**The map follows the owner's clock:** the hour in the time zone of the machine the app runs on (or `?tz=`), re-read once a minute. The look steps with the clock and nothing animates by itself, so it's the same with reduced motion.
+- **Day (08:00 to 17:00)** is the mockup's own look, exactly.
+- **Night** has a darker sky, a dimmer light (0.58 of the kit's) and brighter stars.
+- **Dawn and dusk** sit between, with a warm tint in the haze.
+- **Screenshots and previews:** `?hour=` pins the hour, and a manual clock pins midday. The test hook `setHour()` sweeps it for a recording.
+
+**The obelisk brightens as work lands.** Its energy is the share of the snapshot's tasks that are done, passed to the Art kit's `updateObelisk`.
+- It changes only when the feed reports a task done, which is an event, so it never brightens by itself.
+- It eases over about two seconds, or at once with reduced motion.
+- With no tasks, the kit's default is kept.
+- The fixture lands two tasks during its timeline, through the fake backend's own `upsertTask`, so the brightening shows on fixture data.
 
 ## Live data
 

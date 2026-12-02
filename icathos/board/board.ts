@@ -6,12 +6,14 @@
 //   const board = mountBoard(host, { onBack, onSelectWorker });
 //   store = new ClientStore({ send, onChange: (state, status) => board.update(state, status) });
 //
-// - Clicking "Show on map" on a card asks the host to highlight its owner unit (onSelectWorker); no
-//   command is sent.
+// - Clicking a card asks the host to highlight its owner unit (onSelectWorker); no command is sent.
+//   In the app, the panels mount the board and answer by going back to the map with that unit selected.
 // - Moving cards and reprioritising have no command in the API yet, so cards don't drag; the board
 //   says so.
 // - Never "live" during a gap (sync.ts); fixture data says so on screen.
-import type { BoardSnapshot, SyncStatus, WorkerId } from './contract.js';
+import type { SyncStatus } from '../api/client.js';
+import type { ReadonlySnapshot } from '../api/events.js';
+import type { WorkerId } from '../api/model.js';
 import { h, markUnavailable, setAttrs, setText, uid } from './dom.js';
 import { BACK_UNAVAILABLE, MOVE_UNAVAILABLE } from './labels.js';
 import { createSyncGuard } from './sync.js';
@@ -20,7 +22,7 @@ import { boardView, type CardView, type ColumnView } from './view.js';
 export interface BoardOptions {
   /** Back to the command map; without it the button is disabled, with its reason. */
   onBack?(): void;
-  /** Highlight a task's owner unit on the map; without it cards have no "Show on map" button. */
+  /** Highlight a task's owner unit on the map (a click on its card); without it cards aren't clickable. */
   onSelectWorker?(id: WorkerId): void;
   /** The district tab to open on; defaults to the district with the most tasks. */
   tab?: string;
@@ -29,8 +31,10 @@ export interface BoardOptions {
 
 export interface Board {
   readonly root: HTMLElement;
-  update(state: BoardSnapshot | null, status: SyncStatus): void;
+  update(state: ReadonlySnapshot | null, status: SyncStatus): void;
   readonly tab: string | null;
+  /** Move keyboard focus into the board (its selected district tab), e.g. when the host opens it. */
+  focus(): void;
   setReducedMotion(reduced: boolean): void;
   destroy(): void;
 }
@@ -50,7 +54,7 @@ function mark(): SVGSVGElement {
 
 export function mountBoard(host: HTMLElement, opts: BoardOptions = {}): Board {
   const guard = createSyncGuard();
-  let state: BoardSnapshot | null = null;
+  let state: ReadonlySnapshot | null = null;
   let status: SyncStatus = 'connecting';
   let tab: string | null = opts.tab ?? null;
 
@@ -92,22 +96,29 @@ export function mountBoard(host: HTMLElement, opts: BoardOptions = {}): Board {
   function cardEl(c: CardView): HTMLElement {
     const cardFill = h('div', { class: 'icb-bar-fill' });
     cardFill.style.width = `${c.pct ?? 0}%`;
-    const showable = c.owner && opts.onSelectWorker;
-    const show = showable ? h('button', { type: 'button', class: 'icb-show', 'data-show': c.id, 'aria-label': `Show ${c.owner!.name} on the map` }, 'Show on map') : null;
-    show?.addEventListener('click', () => {
-      opts.onSelectWorker?.(c.owner!.id);
-      setText(said, `Highlighted ${c.owner!.name} on the map.`);
-    });
+    // Clicking a card highlights its owner unit on the map (the mockup's rule). The card's title is the
+    // button, stretched over the whole card, so the card is one click target and one Tab stop with a
+    // plain accessible name. A card with no owner in the snapshot has nothing to highlight: no button.
+    const owner = c.owner;
+    const showable = owner !== null && opts.onSelectWorker !== undefined;
+    const title = showable
+      ? h('button', { type: 'button', class: 'icb-title icb-hit', 'data-show': c.id, 'aria-label': `${c.title}: show ${owner.name} on the map` }, c.title)
+      : h('div', { class: 'icb-title' }, c.title);
+    if (showable) {
+      title.addEventListener('click', () => {
+        setText(said, `Highlighted ${owner.name} on the map.`);
+        opts.onSelectWorker?.(owner.id);
+      });
+    }
     return h(
       'article',
-      { class: 'icb-card', 'data-task': c.id },
-      h('div', { class: 'icb-title' }, c.title),
+      { class: showable ? 'icb-card icb-card-link' : 'icb-card', 'data-task': c.id },
+      title,
       h('div', { class: 'icb-owner' }, h('span', { class: 'icb-cloak', 'data-provider': c.owner?.provider ?? null, 'aria-hidden': 'true' }), h('span', { class: c.owner ? '' : 'icb-faint' }, c.ownerText)),
       c.blocker ? h('div', { class: 'icb-blocker' }, c.blocker) : null,
       h('div', { class: 'icb-row icb-steps' }, h('span', { class: c.pct === null ? 'icb-faint' : '' }, c.steps), h('span', {}, c.pct === null ? '' : `${c.pct}%`)),
       h('div', { class: 'icb-bar', role: 'meter', 'aria-label': `${c.title}: progress`, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': c.pct, 'aria-valuetext': c.steps, 'data-status': c.pct === null ? 'unknown' : 'fresh' }, cardFill),
       h('div', { class: 'icb-row icb-meta' }, h('span', { class: c.pr === 'No PR yet' ? 'icb-faint' : '' }, c.pr), h('span', { class: 'icb-checks', 'data-tone': c.checks.tone }, c.checks.text)),
-      show,
     );
   }
 
@@ -179,6 +190,10 @@ export function mountBoard(host: HTMLElement, opts: BoardOptions = {}): Board {
     },
     get tab() {
       return tab;
+    },
+    focus() {
+      const pick = tabs.querySelector<HTMLElement>('.icb-tab[aria-pressed="true"]') ?? (back.disabled ? null : back);
+      pick?.focus();
     },
     setReducedMotion(reduced) {
       root.classList.toggle('icb-reduced', reduced);
