@@ -56,7 +56,10 @@ interface Scan {
 
 export class MergeService {
   readonly store: FloorMergeStore;
-  private inFlight = new Set<string>();
+  /** The floor's one in-flight set, shared with the owner's merge (store.inFlight): the two never run at once. */
+  private get inFlight(): Set<string> {
+    return this.store.inFlight;
+  }
   private chain: Promise<unknown> = Promise.resolve();
   private said = new Set<string>();
   /** The last reason each commit was refused for, so a pull request that keeps being refused for the same reason is written down once. */
@@ -377,6 +380,8 @@ export class MergeService {
     // Duplicates: one attempt at a time for a commit, none once it merged, a few at most.
     if (this.store.merged.has(key)) return { merged: false, message: 'duplicate: this commit was already merged' };
     if (this.inFlight.has(key)) return { merged: false, message: 'duplicate: an attempt for this commit is already running' };
+    // The owner's merge, or another attempt, is running on this floor: one at a time. Tried again at the next QA recompute.
+    if (this.inFlight.size) return { merged: false, message: 'another merge on this floor is running' };
     if ((this.store.attempts.get(key) ?? 0) >= MAX_ATTEMPTS) {
       if (!this.flagged.has(`gave-up:${key}`)) {
         this.flagged.add(`gave-up:${key}`);

@@ -13,6 +13,7 @@ import type { GhAs } from './signins.js';
 import { TaskQueue } from './queue.js';
 import { QaService } from './qa/service.js';
 import { MergeService } from './merge/service.js';
+import { OwnerMergeService } from './merge/owner.js';
 import { gateOpen } from './merge/gate.js';
 import type { MergePolicyStore } from './merge/store.js';
 import { Changes } from './changes.js';
@@ -127,6 +128,8 @@ export class Floor {
   readonly qa: QaService;
   /** Controlled automatic merging, behind a gate that is closed unless the operator opened it (see server/merge/). */
   readonly merge: MergeService;
+  /** The owner's own merge from the Icathos desktop app (S4-M3): no gate or policy, same record and in-flight set. */
+  readonly ownerMerge: OwnerMergeService;
   readonly changes: Changes;
   readonly decor: Decor;
   /** The signs over its desks, and how far its back office is built out. */
@@ -270,6 +273,8 @@ export class Floor {
     this.qa = new QaService(dataDir, this, () => ({ floors: () => [this], planLimits: () => ctx.planLimits() }), this.github, { emit: (state) => ctx.emit(this, { t: 'qa.state', state }, true), toast: (text) => ctx.toast(this, text) });
 
     this.merge = new MergeService(dataDir, { floorId: this.id, repo: () => def.repo, gate: () => gateOpen(), policy: ctx.mergePolicy, qa: this.qa, pulls: () => this.github.pulls.items, extras: (n) => this.github.extras(n), ops: this.github.ops, checks: this.github, emit: (state) => ctx.emit(this, { t: 'merge.state', state }, true), toast: (text) => ctx.toast(this, text) });
+    // Only the owner route (http/routes/icathos.ts) calls it: no socket message, worker route or MCP tool.
+    this.ownerMerge = new OwnerMergeService({ floorId: this.id, repo: () => def.repo, store: this.merge.store, policy: ctx.mergePolicy, qa: this.qa, pulls: () => this.github.pulls.items, ops: this.github.ops, checks: this.github, toast: (text) => ctx.toast(this, text), push: () => this.merge.push() });
     // QA acts unattended (reviews to idle reviewers, failures back to the author) only while automatic merging is on, and never for billing, spending or the rules themselves.
     this.qa.autopilot = { on: () => this.merge.on(), allows: (n, sha) => this.merge.allows(n, sha), note: (kind, n, sha, reasons) => this.merge.record(kind, n, sha, reasons) };
 

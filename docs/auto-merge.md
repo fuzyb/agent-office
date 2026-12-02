@@ -116,6 +116,27 @@ line in the floor's `.agent-office/merge-audit.jsonl` (kinds `decision`, `approv
 latest. **If a line cannot be written, no merge is attempted.** A pull request that keeps being refused for the same reason is written down once.
 No credential is ever in it. Reading the record is how the owner checks the target: the share of merged pull requests with no `escalated` line.
 
+## The owner's own merge (a person's merge, not this)
+
+The owner can also merge from the Icathos desktop app: **Approve and merge** on an approval card, with the PR number typed (S4-M3,
+`src/server/merge/owner.ts`; the design is `icathos/docs/stage4-m3-design.md`). That is a **person's** merge, so it is separate from automatic
+merging and needs neither key: not the operator gate (`AGENT_OFFICE_AUTOMERGE`), and not a repository policy. Otherwise it is held to the same
+safeguards, and more:
+- **Only the named owner, from the desktop app** on the office's own machine with this office run's desktop proof (the owner route,
+  `src/server/http/routes/icathos.ts`). That rule is asked again after every wait and right before the merge call.
+- **The emergency stop blocks it**, and a stop or a resume during its checks voids the attempt.
+- **The same checks, asked of GitHub again just before:**
+  - the exact head, into `main` only;
+  - the head-pinned diff fully seen; owner-only changes (governance or billing) need a second typed line;
+  - the login may merge, and the base has required checks with protection enforced for administrators;
+  - `MERGEABLE` and `CLEAN`, and not behind `main`;
+  - QA ready at that exact commit, with **reviewing workers'** reviews of it (a person's recorded review doesn't count here).
+- **The same merge call** (`gh pr merge --squash --match-head-commit`), never `--admin` or `--auto`.
+- **Then the tree is checked:** the merged tree must equal the head's. A mismatch is recorded and alerted, and never reverted by itself.
+- **The same record:** kinds `owner-approve-click`, `owner-refused`, `owner-merging`, `owner-merged`, `tree-verified`, `tree-mismatch` and
+  `tree-unverified`, written by the owner's account. A line that can't be written before the merge means no merge.
+- **One merge at a time on a floor**, whichever path started it: an automatic attempt waits for the next sync while the owner's merge runs.
+
 ## Agents cannot touch it
 
 There is no worker route, no MCP tool, no `office-workers` command and no message a worker can send for the policy, the gate, an approval, the stop or

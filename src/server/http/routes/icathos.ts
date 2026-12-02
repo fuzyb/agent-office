@@ -24,8 +24,10 @@ import { talkLog, type TalkLog } from '../../icathos-talk.js';
 import type { Route, RouteRequest } from '../router.js';
 import type { Session } from '../../auth.js';
 import type { OwnerState } from '../../accounts.js';
+import type { OwnerMergeRequest } from '../../merge/owner.js';
+import type { OwnerMergeResult } from '../../../shared/protocol/merge.js';
 import { readBody, sameOrigin, send } from '../util.js';
-import { confirmRefusal, fromDesktop, isOwnerCommandType, NOT_WIRED, OWNER_COMMANDS, ownerGate, parseOwnerCommand, type OwnerRefusalCode } from './icathos-owner.js';
+import { confirmRefusal, fromDesktop, isOwnerCommandType, mergeAnswerCode, NOT_WIRED, OWNER_COMMANDS, ownerGate, parseOwnerCommand, type OwnerCommand, type OwnerRefusalCode } from './icathos-owner.js';
 
 export const ICATHOS_COMMAND_PATH = '/api/icathos/command';
 export const MAX_BODY = 8 * 1024;
@@ -46,6 +48,8 @@ export type RefusalCode = 'invalid' | 'unknown-worker' | 'unknown-district' | 'i
 
 export type CommandAnswer =
   | { ok: true; delivered: string[]; refused: { workerId: string; code: RefusalCode; message: string }[] }
+  /** The owner's merge went through (S4-M3). `tree: 'mismatch'` is merged too, and says so. */
+  | { ok: true; seq: number; mergeCommit: string; tree: 'verified' | 'mismatch' | 'unverified'; message: string }
   | { ok: false; code: RefusalCode | OwnerRefusalCode; message: string };
 
 /** What the route uses of a floor's workers. `pause` and `unpause` arrive with the pause change. */
@@ -60,6 +64,10 @@ export interface CommandWorkers {
 export interface CommandFloor {
   id: string;
   workers: CommandWorkers;
+  /** The floor's repository, for the owner's merge. */
+  def?: { repo?: string };
+  /** The floor's owner merge (server/merge/owner.ts). */
+  ownerMerge?: { merge(r: OwnerMergeRequest): Promise<OwnerMergeResult> };
 }
 
 /** What the route reads from the office: no more. */
@@ -70,7 +78,31 @@ export interface IcathosCtx {
   /** This office run's desktop proof (desktop-proof.ts). */
   desktopProof: { matches(presented: unknown): boolean };
   workerFloor(id: string): CommandFloor | undefined;
-  floors: { get(id: string): CommandFloor | undefined };
+  floors: { get(id: string): CommandFloor | undefined; values(): Iterable<CommandFloor> };
+}
+
+// ── The owner's merge (S4-M3; icathos/docs/stage4-m3-design.md §2.1 step 5) ──────
+
+let mergeSeq = 0;
+
+/**
+ * A merge that passed the route's own checks: find the floor by repository (one floor only), and hand the floor's owner
+ * merge the session's account and a re-check built from the SAME rule the route just asked (`ownerGate` and
+ * `fromDesktop`). The service asks it again after every wait and right before the merge.
+ */
+export async function runOwnerMerge(ctx: IcathosCtx, c: Extract<OwnerCommand, { type: 'approval.merge' }>, session: Session, req: RouteRequest['req']): Promise<{ status: number; answer: CommandAnswer }> {
+  const want = c.repo.toLowerCase();
+  const floors = [...ctx.floors.values()].filter((f) => f.def?.repo?.toLowerCase() === want);
+  if (!floors.length) return { status: 200, answer: { ok: false, code: 'unknown-approval', message: 'No floor of this office has that repository. Nothing was merged.' } };
+  if (floors.length > 1) return { status: 200, answer: { ok: false, code: 'refused', message: 'This repository is on more than one floor of this office, so merge it on GitHub. Nothing was merged.' } };
+  const service = floors[0].ownerMerge;
+  if (!service || !session.account) return { status: 200, answer: { ok: false, code: 'not-available', message: "This floor can't merge from the app. Nothing was merged." } };
+  const accountId = session.account.id;
+  const recheck = () => ownerGate('approval.merge', ctx.accounts.owner, accountId, fromDesktop(req, ctx.cfg.trustProxy, ctx.desktopProof));
+  const r = await service.merge({ repo: c.repo, pr: c.pr, headSha: c.headSha, confirm: c.confirm, ownerOnlyConfirm: c.ownerOnlyConfirm, by: { id: accountId, name: session.account.name }, source: 'icathos-desktop', recheck });
+  if (r.ok) return { status: 200, answer: { ok: true, seq: ++mergeSeq, mergeCommit: r.mergeCommit, tree: r.tree, message: r.message } };
+  const code = mergeAnswerCode(r.code);
+  return { status: code === 'not-owner' || code === 'desktop-only' ? 403 : 200, answer: { ok: false, code, message: r.message } };
 }
 
 // ── Validation ─────────────────────────────────────────────────────────────────
@@ -212,8 +244,16 @@ export async function handleIcathosCommand(ctx: IcathosCtx, { req, res, session 
     const owned = parseOwnerCommand(body);
     if (!owned) return send(res, 400, { error: `Not an allowed command (${[...ALLOWED, ...OWNER_COMMANDS].join(', ')})` });
     const no = ownerGate(owned.type, owner, accountId, fromDesktop(req, ctx.cfg.trustProxy, ctx.desktopProof)) ?? confirmRefusal(owned);
-    console.log(`  icathos: ${by} asked ${owned.type}: ${no ? no.code : 'not-available (not built yet)'}`);
-    if (no) return send(res, no.status, { ok: false, code: no.code, message: no.message } satisfies CommandAnswer);
+    if (no) {
+      console.log(`  icathos: ${by} asked ${owned.type}: ${no.code}`);
+      return send(res, no.status, { ok: false, code: no.code, message: no.message } satisfies CommandAnswer);
+    }
+    if (owned.type === 'approval.merge') {
+      const { status, answer } = await runOwnerMerge(ctx, owned, session, req);
+      console.log(`  icathos: ${by} asked approval.merge: ${answer.ok ? 'merged' : answer.code}`);
+      return send(res, status, answer);
+    }
+    console.log(`  icathos: ${by} asked ${owned.type}: not-available (not built yet)`);
     return send(res, 200, { ok: false, code: 'not-available', message: NOT_WIRED[owned.type] } satisfies CommandAnswer);
   }
   const command = parseIcathosCommand(body);

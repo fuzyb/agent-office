@@ -1,7 +1,9 @@
 // The owner's commands on POST /api/icathos/command (Stage 4, S4-M4; icathos/docs/stage4-plan.md §1.4):
 // approval.*, site.* and app.*. AUTHORIZATION AND VALIDATION ONLY: nothing here merges, deploys or
-// updates. Every command that passes every check is answered `not-available` until its executor lands
-// (S4-M3 the owner's merge, S4-M5 the approvals feed, S4-D2 the deploy runner, S4-U2 the update gate).
+// updates. `approval.merge`, once it passes every check here, goes to the floor's owner merge (S4-M3,
+// src/server/merge/owner.ts, called by icathos.ts), which asks this file's `ownerGate` and `fromDesktop`
+// again after every wait. Every other command that passes is answered `not-available` until its executor
+// lands (S4-M5 the approvals feed, S4-D2 the deploy runner, S4-U2 the update gate).
 //
 // Who may (checked by `ownerGate`, after the route's own gates: same origin, JSON only, `x-icathos: 1`,
 // rate limit, size):
@@ -51,7 +53,22 @@ export type OwnerCommand =
   /** Update Icathos to `sha`, restarting when idle or now. `confirm`: the short SHA. */
   | { type: 'app.update'; sha: string; when: 'idle' | 'now'; confirm: string };
 
-export type OwnerRefusalCode = 'not-owner' | 'desktop-only' | 'confirm-mismatch' | 'not-available';
+/**
+ * The codes the route answers an owner command with. Besides its own four, the owner merge's answers in the approvals
+ * contract's words (icathos/api/approvals-protocol.ts): every other reason the merge gives is `refused`, with its
+ * reason in the message, and the exact reason in the floor's record.
+ */
+export type OwnerRefusalCode =
+  | 'not-owner' | 'desktop-only' | 'confirm-mismatch' | 'not-available'
+  | 'unknown-approval' | 'refused' | 'stopped' | 'busy' | 'behind' | 'head-moved' | 'not-ready' | 'owner-only-confirm';
+
+/** The merge's own reasons that the approvals contract names; anything else is answered `refused`. */
+const MERGE_CODES_KEPT: readonly OwnerRefusalCode[] = ['not-owner', 'desktop-only', 'confirm-mismatch', 'unknown-approval', 'stopped', 'busy', 'behind', 'head-moved', 'not-ready', 'owner-only-confirm'];
+
+/** The owner merge's refusal code (an OwnerMergeCode), as the route answers it. */
+export function mergeAnswerCode(code: string): OwnerRefusalCode {
+  return (MERGE_CODES_KEPT as readonly string[]).includes(code) ? (code as OwnerRefusalCode) : 'refused';
+}
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 /**
@@ -174,9 +191,8 @@ export function confirmRefusal(c: OwnerCommand): Refusal | null {
   }
 }
 
-/** What each command answers once it passes every check: nothing runs it in this build. */
-export const NOT_WIRED: Record<OwnerCommandType, string> = {
-  'approval.merge': "Checked and confirmed, but the owner's merge isn't built yet (S4-M3). Nothing was merged.",
+/** What each command answers once it passes every check: nothing runs it in this build. (approval.merge runs: S4-M3.) */
+export const NOT_WIRED: Record<Exclude<OwnerCommandType, 'approval.merge'>, string> = {
   'approval.ask-changes': "Approvals aren't in the office's feed yet (S4-M5), so there's no author to ask. Nothing was sent.",
   'approval.hold': "Approvals aren't in the office's feed yet (S4-M5). Nothing was held.",
   'approval.release': "Approvals aren't in the office's feed yet (S4-M5). Nothing was released.",
