@@ -21,9 +21,11 @@ import { createOverlay } from './overlay.js';
 import { createSelection, type Selection, type SelectionSource } from './selection.js';
 import { createSky, setSkyLight } from './sky.js';
 import { createStage } from './stage.js';
+import { NO_GATHERING, caption, gatheringOf, type Gathering } from './standups.js';
 import { createFixtureTrack, type TrackSource } from './track/source.js';
 import { createBeamsLayer } from './world/beams.js';
 import { createUnitsLayer } from './world/units.js';
+import { createWarTable } from './world/war-table.js';
 
 export interface SceneHandle {
   /** The scene's own layer inside the container. */
@@ -47,6 +49,7 @@ export interface SceneHandle {
 
 export interface MountOptions {
   /** URL query (motion=reduced|full, clock=manual, hour=0..24, tz=<IANA zone>, track=none). Defaults to location.search. */
+  // (with a track stream, stand-ups gather at the war table; with none, the table says they aren't in the feed yet)
   search?: string;
   /** Install window.__icathos test hooks (deterministic screenshots). */
   testHooks?: boolean;
@@ -87,6 +90,8 @@ declare global {
         beams: { from: string; to: string }[];
         speaking: string[];
         pause: { shown: boolean; pausing: string[]; paused: string[] };
+        /** Stand-ups at the war table (only from the track stream's records): who is placed there, who has arrived. */
+        standup: { inFeed: boolean; id: string | null; caption: string | null; placed: string[]; atTable: string[]; tableLit: boolean };
       };
       /** Where a unit's body is on the page (CSS px), for a real mouse click; null if it is not on the map. */
       unitPoint(id: string): { x: number; y: number } | null;
@@ -124,6 +129,9 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
   // talk beams between units: only from team-channel messages the track stream sends (world/beams.ts)
   const beams = createBeamsLayer((id) => units.canSelect(id));
   stage.scene.add(beams.group);
+  // the war table: units gather there only while the track stream reports a running stand-up (standups.ts)
+  const warTable = createWarTable();
+  stage.scene.add(warTable.group);
 
   // Day and night on the owner's clock (daylight.ts): re-read once a minute, stepping (nothing animates by itself)
   const source = hourSource(search, clock.manual, Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -160,6 +168,24 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
   const lastMessages = new Map<string, string | null>();
   const overlay = createOverlay((id) => select(id, 'label'));
   world.appendChild(overlay.element);
+  // the war table's caption: the stand-up gathered there, or that stand-ups aren't in the feed yet
+  const tableCaption = document.createElement('div');
+  tableCaption.className = 'ic-table-caption';
+  tableCaption.hidden = true;
+  overlay.element.appendChild(tableCaption);
+  // Who gathers at the war table: worked out again whenever the track stream or the units on the map change, never
+  // on a timer. Units walk there when a running stand-up seats them, and back to their desks when it ends.
+  let gathering: Gathering = NO_GATHERING;
+  const regather = () => {
+    const onMap = new Set(units.ids().filter((id) => units.canSelect(id)));
+    gathering = gatheringOf(track?.state ?? null, onMap);
+    units.gather(gathering.places, clock.now());
+    warTable.setRunning(gathering.standUp !== null);
+    const text = caption(gathering);
+    tableCaption.hidden = text === null;
+    tableCaption.textContent = text ?? '';
+    tableCaption.classList.toggle('ic-table-caption--off', !gathering.inFeed);
+  };
   const tag = document.createElement('div');
   tag.className = 'ic-sample-tag';
   const showTag = opts.fixtureTag ?? true;
@@ -209,6 +235,8 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
     for (const id of [...lastMessages.keys()]) if (!snapshot.workers.some((w) => w.id === id)) lastMessages.delete(id);
     // the obelisk brightens as tasks land: the share of the snapshot's tasks that are done
     stage.citadel.setEnergy(obeliskEnergy(snapshot.tasks));
+    // a unit that joined or left changes who can stand at the war table
+    regather();
     // a selected unit that has left (or is walking out) is no longer selected
     if (selection.current && !units.canSelect(selection.current)) selection.set(null, 'left');
   });
@@ -217,10 +245,12 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
     if (event.type === 'message.posted') {
       const m = event.message;
       if (m.channel === 'team' && m.from.kind === 'worker' && m.to.kind === 'worker') beams.add(m.id, m.from.workerId, m.to.workerId, clock.now());
-    } else if (lastSnapshot) overlay.sync(lastSnapshot, pauseOptions());
+    } else if (event.type === 'standup.upserted' || event.type === 'standup.removed') regather();
+    else if (lastSnapshot) overlay.sync(lastSnapshot, pauseOptions());
   });
   // connect: the ClientStore sends its hello, and the fixture backend's snapshot answers it
   feed.tick(0);
+  regather();
 
   // Clicking a unit on the map selects it.
   const raycaster = new THREE.Raycaster();
@@ -247,7 +277,15 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
     track?.tick(seconds * 1000);
     units.update(seconds, reduced);
     beams.update(seconds, reduced, (id) => (units.canSelect(id) ? units.anchor(id) : null));
+    warTable.update(seconds, reduced);
     overlay.place((id) => units.anchor(id), (p) => stage.toScreen(p), units.selected, seconds);
+    if (!tableCaption.hidden) {
+      const p = stage.toScreen(warTable.anchor());
+      // above the table, leaning right: clear of the obelisk's crystal just in front of it; higher still when the
+      // selected unit stands at the table, so its speech bubble and the caption don't cover each other
+      const lift = units.selected !== null && gathering.places.has(units.selected) ? 78 : 26;
+      tableCaption.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-22%, -100%) translateY(-${lift}px)`;
+    }
   });
 
   const afterFrame = new Set<() => void>();
@@ -301,6 +339,14 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
             shown: pauseShown,
             pausing: (track?.state.pausing ?? []).map((p) => p.workerId),
             paused: pauseShown ? (snap?.workers ?? []).filter((u) => u.state === 'paused').map((u) => u.id) : [],
+          },
+          standup: {
+            inFeed: gathering.inFeed,
+            id: gathering.standUp?.id ?? null,
+            caption: tableCaption.hidden ? null : tableCaption.textContent,
+            placed: [...gathering.places.keys()],
+            atTable: units.atTable(),
+            tableLit: warTable.running,
           },
         };
       },

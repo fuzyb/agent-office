@@ -116,7 +116,34 @@ export const RUBBLE: Prism[] = [
   { i: 1.6, j: 6.0, w: 0.4, d: 0.4, h: 7, z0: 0 },
 ];
 
+/**
+ * The war table, where units gather for a stand-up (the spec: "the Chief runs stand-ups at the war table"). The mockup
+ * has none, so this is SCENE-LOCAL placement: just behind the obelisk on the right, the open floor where it overlaps
+ * nothing, its seats are walkable, every desk is still reachable from the gate, and no pillar stands in front of it
+ * (tests/scene/standups.test.ts). Its centre is (i, j) + (w, d) / 2 = (5.25, 3.25).
+ */
+export const WAR_TABLE: Prism = { i: 4.55, j: 2.85, w: 1.4, d: 0.8, h: 18, z0: 0 };
+
+/**
+ * Where units stand at the war table, head first: the head at the +i end, then two on each long side, then the far
+ * end. A stand-up's seats are taken in its own order (the contract's: the head of the table first).
+ */
+export const TABLE_SEATS: readonly [number, number][] = (() => {
+  const ci = WAR_TABLE.i + WAR_TABLE.w / 2;
+  const cj = WAR_TABLE.j + WAR_TABLE.d / 2;
+  const side = WAR_TABLE.d / 2 + 0.5;
+  const end = WAR_TABLE.w / 2 + 0.55;
+  return [
+    [ci + end, cj],
+    [ci + 0.35, cj + side],
+    [ci + 0.35, cj - side],
+    [ci - 0.35, cj + side],
+    [ci - 0.35, cj - side],
+    [ci - end, cj],
+  ];
+})();
+
 /** Every solid box on the island: what units walk round. */
 export function solids(): Prism[] {
-  return [...PILLARS, ARCH.left, ARCH.right, WALL, ...STATIONS.map((s) => s.desk), ...RUBBLE];
+  return [...PILLARS, ARCH.left, ARCH.right, WALL, ...STATIONS.map((s) => s.desk), WAR_TABLE, ...RUBBLE];
 }
