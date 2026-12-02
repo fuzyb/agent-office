@@ -16,7 +16,19 @@
 //
 // Stage 3: `updateTrack(track, status)` takes the track stream (icathos/api/track.ts: messages for the
 // chat thread and the team channel). Without it, those say "not in the feed yet".
+//
+// Stage 4: the Approvals tray (./tray/), the Ledger (./ledger/) and Sites (./sites/) open over the map the same
+// way, from the top bar's Approvals button, its usage bars and its Sites tab, each only when the host gives it a
+// source (`approvals`, `ledger`, `sites`). Each screen shows only what its source reports; nothing is read here.
 import { mountBoard } from '../board/index.js';
+import type { ReadonlyApprovalsSnapshot } from '../api/approvals.js';
+import type { LedgerPeriod } from '../api/usage.js';
+import type { SiteStatus } from '../sites/status.js';
+import { mountLedger, type LedgerPanel } from './ledger/ledger.js';
+import type { LedgerNames, LedgerState } from './ledger/view.js';
+import { mountSites, type SitesPanel } from './sites/sites.js';
+import type { ApprovalChannel } from './tray/client.js';
+import { mountTray, type Tray } from './tray/tray.js';
 import { createChatBar, type TalkChannel } from './chatbar.js';
 import { NO_OFFICE, sendControl, sendTalk, type ControlChannel, type FetchLike } from './talk-client.js';
 import type { SyncStatus } from '../api/client.js';
@@ -77,7 +89,36 @@ export interface PanelsOptions {
    * browser and inside the desktop shell.
    */
   control?: ControlChannel;
+  /**
+   * The approvals stream (icathos/api/approvals.ts) and where the tray's commands go: the top bar's Approvals
+   * button opens the tray, and its badge is the stream's count. Absent: the button is off, with its reason.
+   */
+  approvals?: ApprovalsSource;
+  /** The Ledger's answers (the host asks its ledger source for a period): the usage bars open it. Absent: none. */
+  ledger?: LedgerSource;
+  /** The sites the host has read (icathos/sites), or null when none was read: the Sites tab opens them. Absent: no tab. */
+  sites?: SitesSource;
 }
+
+export interface ApprovalsSource {
+  /** The latest approvals snapshot, or null before the first. */
+  state(): ReadonlyApprovalsSnapshot | null;
+  /** Hear every change; returns a function that stops hearing them. */
+  subscribe(fn: () => void): () => void;
+  channel: ApprovalChannel;
+}
+
+export interface LedgerSource {
+  /** The `ledger-view` answer for a period, or why there is none. */
+  ask(period: LedgerPeriod): LedgerState;
+}
+
+export interface SitesSource {
+  state(): readonly SiteStatus[] | null;
+}
+
+/** The screens that open over the map. */
+export type Screen = 'board' | 'approvals' | 'ledger' | 'sites';
 
 /** This page's way to the office's command route (a browser's, or the desktop shell's forward), or why there is none. */
 function officeFetch(): FetchLike | { unavailable: string } {
@@ -117,11 +158,21 @@ export interface Panels {
   /** Open or close the Task board screen (the top bar's tab and the board's Back to map do this too). */
   showBoard(open: boolean): void;
   readonly boardOpen: boolean;
+  /** Open a screen over the map (one without a source stays closed), or close the open one with null. */
+  showScreen(screen: Screen | null): void;
+  readonly screen: Screen | null;
   setReducedMotion(reduced: boolean): void;
   destroy(): void;
 }
 
 export const UPDATE_UNAVAILABLE = 'Update & restart is not available yet: the API has no update command until Stage 4.';
+
+/** The top bar's Approvals counts from the stream: waiting (not held) and held; not in the feed when it has no list. */
+export function approvalCounts(s: ReadonlyApprovalsSnapshot | null): { inFeed: boolean; waiting: number; held: number } {
+  if (!s || !s.inFeed) return { inFeed: false, waiting: 0, held: 0 };
+  const held = s.approvals.filter((a) => a.heldBy !== null).length;
+  return { inFeed: true, waiting: s.approvals.length - held, held };
+}
 export const APPROVALS_UNAVAILABLE = "Approvals aren't in the feed yet, so there is no count and no tray to open.";
 
 export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels {
@@ -145,6 +196,9 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
     approvalsUnavailable: APPROVALS_UNAVAILABLE,
     onBoard: () => showBoard(true),
     updateUnavailable: UPDATE_UNAVAILABLE,
+    onApprovals: opts.approvals ? () => showScreen('approvals') : undefined,
+    onLedger: opts.ledger ? () => showScreen('ledger') : undefined,
+    onSites: opts.sites ? () => showScreen('sites') : undefined,
   });
 
   const send = opts.onCommand ? (c: Command) => opts.onCommand!(c) : undefined;
@@ -167,7 +221,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
   // The Task board screen, inside the overlay and hidden until the tab opens it. It reads the same
   // snapshots as the panels. A click on a card closes it and selects the card's owner unit: through the
   // map when there is one (onSelectWorker), otherwise here.
-  let boardOpen = false;
+  let open: Screen | null = null;
   const board = mountBoard(root, {
     onBack: () => showBoard(false),
     onSelectWorker(id) {
@@ -178,25 +232,84 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
     reducedMotion: opts.reducedMotion,
   });
   board.root.hidden = true;
-  board.root.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      showBoard(false);
-    }
+
+  // The Stage 4 screens, inside the overlay and hidden until opened, each from its host source.
+  const tray: Tray | null = opts.approvals
+    ? mountTray(root, { onBack: () => showScreen(null), channel: opts.approvals.channel, reducedMotion: opts.reducedMotion })
+    : null;
+  let ledgerPanel: LedgerPanel | null = null;
+  if (opts.ledger) {
+    const ask = opts.ledger.ask;
+    // The panel asks for its opening period while mounting, before it is returned: answered a moment later.
+    ledgerPanel = mountLedger(root, { onBack: () => showScreen(null), onPeriod: (p) => queueMicrotask(() => ledgerPanel?.update(p, ask(p))), reducedMotion: opts.reducedMotion });
+  }
+  const sitesPanel: SitesPanel | null = opts.sites ? mountSites(root, { onBack: () => showScreen(null), reducedMotion: opts.reducedMotion }) : null;
+  const screenRoot = (s: Screen): HTMLElement | null =>
+    s === 'board' ? board.root : s === 'approvals' ? (tray?.root ?? null) : s === 'ledger' ? (ledgerPanel?.root ?? null) : (sitesPanel?.root ?? null);
+  // Where each screen opens from (focus goes back there when it closes).
+  const opener = (s: Screen): HTMLElement | null =>
+    s === 'board' ? topbar.boardTab : s === 'approvals' ? topbar.approvalsButton : s === 'ledger' ? topbar.ledgerEntry : topbar.sitesTab;
+  for (const s of ['board', 'approvals', 'ledger', 'sites'] as const) {
+    const r = screenRoot(s);
+    if (!r) continue;
+    r.hidden = true;
+    r.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        e.preventDefault();
+        showScreen(null);
+      }
+    });
+  }
+  const stopApprovals = opts.approvals?.subscribe(() => {
+    render();
+    if (open === 'approvals') tray?.update(opts.approvals!.state(), status);
   });
 
-  function showBoard(open: boolean): void {
-    if (open === boardOpen) return;
-    boardOpen = open;
-    board.root.hidden = !open;
-    root.classList.toggle('icp-board-open', open);
-    topbar.boardTab.setAttribute('aria-expanded', String(open));
-    if (open) {
-      board.update(state, status);
-      board.focus();
-    } else {
-      topbar.boardTab.focus();
+  /** The ledger's names: task titles and unit names from the v1 snapshot (no district names: they aren't in the feed). */
+  function ledgerNames(): LedgerNames {
+    if (!state) return {};
+    return {
+      tasks: Object.fromEntries(state.tasks.map((t) => [t.id, t.title])),
+      workers: Object.fromEntries(state.workers.map((w) => [w.id, w.name])),
+    };
+  }
+
+  /** Bring an open screen up to date with its source. */
+  function refreshScreen(s: Screen): void {
+    if (s === 'board') board.update(state, status);
+    else if (s === 'approvals' && tray && opts.approvals) tray.update(opts.approvals.state(), status);
+    else if (s === 'ledger' && ledgerPanel && opts.ledger) {
+      ledgerPanel.setNames(ledgerNames());
+      ledgerPanel.update(ledgerPanel.period, opts.ledger.ask(ledgerPanel.period));
+    } else if (s === 'sites' && sitesPanel && opts.sites) sitesPanel.update(opts.sites.state());
+  }
+
+  function showScreen(next: Screen | null): void {
+    if (next !== null && !screenRoot(next)) return; // no source: nothing to open
+    if (next === open) return;
+    const prev = open;
+    if (prev) {
+      screenRoot(prev)!.hidden = true;
+      opener(prev)?.setAttribute('aria-expanded', 'false');
     }
+    open = next;
+    root.classList.toggle('icp-board-open', next === 'board');
+    if (next) root.dataset.screen = next;
+    else delete root.dataset.screen;
+    if (next) {
+      refreshScreen(next);
+      screenRoot(next)!.hidden = false;
+      opener(next)?.setAttribute('aria-expanded', 'true');
+      if (next === 'board') board.focus();
+      else (screenRoot(next)!.querySelector('.ict-back, .icl-back, .ics-back') as HTMLElement | null)?.focus();
+    } else if (prev) {
+      opener(prev)?.focus();
+    }
+  }
+
+  function showBoard(o: boolean): void {
+    if (o) showScreen('board');
+    else if (open === 'board') showScreen(null);
   }
 
   function select(id: WorkerId | null): void {
@@ -216,6 +329,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       districts,
       selectedDistrict: district,
       usage: state ? usageViews(state.usage, t, tz) : null,
+      approvals: opts.approvals ? approvalCounts(opts.approvals.state()) : undefined,
     });
     // The team channel and the Approvals count are "not in the feed yet" (feed-labels.ts).
     const shownKind = kind ?? defaultKind(t, tz);
@@ -274,6 +388,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       if (selected && s && !s.workers.some((w) => w.id === selected)) selected = null;
       render();
       board.update(s, st);
+      if (open && open !== 'board') refreshScreen(open);
     },
     updateTrack(t, st) {
       track = t;
@@ -287,7 +402,11 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
     refresh: render,
     showBoard,
     get boardOpen() {
-      return boardOpen;
+      return open === 'board';
+    },
+    showScreen,
+    get screen() {
+      return open;
     },
     setReducedMotion(reduced) {
       root.classList.toggle('icp-reduced', reduced);
@@ -296,7 +415,11 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
     destroy() {
       viewer.close();
       if (timer) clearInterval(timer);
+      stopApprovals?.();
       board.destroy();
+      tray?.destroy();
+      ledgerPanel?.destroy();
+      sitesPanel?.destroy();
       root.remove();
     },
   };

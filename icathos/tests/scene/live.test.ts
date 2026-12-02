@@ -217,3 +217,26 @@ test('live: nothing to show (no snapshot) until the office first answers, so map
   assert.equal(shownState()?.workers[0].id, 'w1');
   feed.dispose();
 });
+
+test('live: the same observer frames feed the approvals stream (the panels\' Approvals tray): not in the feed without a QA list, in it with one', async () => {
+  const office = fakeOffice();
+  const { feed } = liveWith(office);
+  let heard = 0;
+  feed.approvals.subscribe(() => heard++);
+  feed.tick(0);
+  await settle();
+  assert.equal(feed.approvals.state.inFeed, false, 'nothing from the office yet: not in the feed');
+  // an observer without the QA list (an office before fuzyb/agent-office#70): still not in the feed, never "0 waiting"
+  office.streams[0].push(snapshotFrame('e1', 3, [worker('w1', 'idle')]));
+  await settle();
+  assert.equal(feed.status, 'live');
+  assert.equal(feed.approvals.state.inFeed, false);
+  assert.equal(feed.approvalsAdapter.observerResume(), feed.adapter.observerResume(), 'both adapters read the same frames, at the same position');
+  // an observer with the QA list (empty): in the feed, nothing waiting, and the tray hears it
+  office.streams[0].push(`event: snapshot\ndata: ${JSON.stringify({ epoch: 'e2', seq: 1, workers: [worker('w1', 'idle')], tasks: [], limits: { claude: null, codex: null }, qa: [] })}\n\n`);
+  await settle();
+  assert.equal(feed.approvals.state.inFeed, true, 'the QA list is there: approvals are in the feed');
+  assert.equal(feed.approvals.state.approvals.length, 0);
+  assert.ok(heard > 0, 'the approvals listeners heard the change');
+  feed.dispose();
+});
