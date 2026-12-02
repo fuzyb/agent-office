@@ -18,8 +18,9 @@ import type { ProviderUsage } from '../../api/model.js';
 import type { Command, CommandResult } from '../../api/protocol.js';
 import { deepFreeze } from '../freeze.js';
 import { FIXTURE_NOW, FIXTURE_SNAPSHOT } from '../fixture-snapshot.js';
-import { TRACK_FIXTURE } from '../track-fixture.js';
-import type { TrackMessage, TrackSnapshot } from '../track-shim.js';
+import type { DeepReadonly } from '../../api/own.js';
+import type { ReadonlyTrackSnapshot, TrackMessage } from '../../api/track.js';
+import { createFixtureTrackBackend } from '../../server/track-fixtures.js';
 
 declare global {
   interface Window {
@@ -40,7 +41,7 @@ declare global {
       /** Deliver the snapshot again at another `seq` with the status "live", as a late reply would. */
       deliverAt(seq: number): void;
       /** Post one track message, the way a `message.posted` event would (fixture driver). */
-      post(message: TrackMessage): void;
+      post(message: DeepReadonly<TrackMessage>): void;
       /** The sync status a TrackStore would report (`connecting` hands over no track). */
       setTrackStatus(status: SyncStatus): void;
     };
@@ -81,8 +82,9 @@ panels.update(status === 'connecting' ? null : snap, status);
 const pick = params.get('select') ?? 'fx-builder';
 if (pick !== 'none') panels.select(pick);
 
-// The track stream (Stage 3): fuzyb/agent-office#40's fixture, deep-frozen like the snapshot.
-let track: TrackSnapshot = deepFreeze(structuredClone(TRACK_FIXTURE));
+// The track stream (Stage 3): the backend's own track fixture (`createFixtureTrackBackend()`, already
+// detached and deep-frozen, like the snapshot).
+let track: ReadonlyTrackSnapshot = createFixtureTrackBackend().trackSnapshot();
 const trackAsked = params.get('track');
 let trackStatus: SyncStatus = trackAsked === 'resyncing' ? 'resyncing' : 'live';
 if (trackAsked !== 'none') panels.updateTrack(track, trackStatus);

@@ -1,7 +1,7 @@
 // The bottom row: the chat bar (the Chief, the selected unit or a district, with the owner's thread
 // with that target) and the team channel (worker-to-worker messages).
 //
-// Stage 3 (fuzyb/agent-office#40): both read the track stream. The thread shows the owner's chat
+// Stage 3 (icathos/api/track.ts): both read the track stream. The thread shows the owner's chat
 // with the current target; the team channel shows who said what to whom, and when. Without the
 // track stream (or with its feed off) each says "not in the feed yet", never "no messages".
 //
@@ -11,8 +11,9 @@
 import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
 import type { WorkerId } from '../api/model.js';
 import { h, isUnavailable, markUnavailable, setAttrs, setText, uid } from './dom.js';
-import { channelView, threadView, type FeedView, type LineView, type PartyView, type ThreadTarget } from './talk-view.js';
-import type { TrackSnapshot } from './track-shim.js';
+import type { ReadonlyTrackSnapshot } from '../api/track.js';
+import type { TalkTarget } from '../api/track-protocol.js';
+import { channelView, threadView, type FeedView, type LineView, type PartyView } from './talk-view.js';
 
 export const TALK_WAITS = "Sending waits for the owner's decision on live Talk, so nothing is sent yet.";
 export const MAX_MESSAGE = 4000;
@@ -29,7 +30,7 @@ export interface ChatModel {
   /** The v1 snapshot, for unit colours; `null` before the first one. */
   snapshot: Snapshot | null;
   /** The track stream (`null`: not connected, so Stage 3 data is not in the feed). */
-  track: TrackSnapshot | null;
+  track: ReadonlyTrackSnapshot | null;
   /** Exactly the track store's `live`; anything else dims the lines and says "not live". */
   trackLive: boolean;
   timeZone: string;
@@ -120,7 +121,7 @@ export function createChatBar(): ChatBar {
   const threadKey = { last: '' };
   const channelKey = { last: '' };
 
-  function who(): { name: string; t: ThreadTarget } | null {
+  function who(): { name: string; t: TalkTarget } | null {
     if (target === 'chief' && model.chief) return { name: model.chief.name, t: { kind: 'worker', workerId: model.chief.id } };
     if (target === 'unit' && model.unit) return { name: model.unit.name, t: { kind: 'worker', workerId: model.unit.id } };
     if (target === 'district' && model.district) return { name: `${model.district.name} district`, t: { kind: 'district', districtId: model.district.id } };

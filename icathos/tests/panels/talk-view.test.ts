@@ -1,19 +1,21 @@
-// Stage 3 talk, read side: the team channel and the owner's threads from the track stream
-// (fuzyb/agent-office#40), and the temporary mirror of its types (minimal, read-only, marked, logic-free).
+// Stage 3 talk, read side: the team channel and the owner's threads from the track stream, on the
+// contract's own types (icathos/api/track.ts) and the backend's own track fixture: no mirror left.
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { deepFreeze } from '../../panels/freeze.js';
 import { FIXTURE_SNAPSHOT } from '../../panels/fixture-snapshot.js';
-import { channelView, threadOf, threadView, type LineView } from '../../panels/talk-view.js';
-import { TRACK_FIXTURE } from '../../panels/track-fixture.js';
-import type { TrackMessage, TrackSnapshot } from '../../panels/track-shim.js';
+import type { DeepReadonly } from '../../api/own.js';
+import { threadWith, type ReadonlyTrackSnapshot, type TrackMessage } from '../../api/track.js';
+import { channelView, threadView, type LineView } from '../../panels/talk-view.js';
+import { createFixtureTrackBackend } from '../../server/track-fixtures.js';
 
 const TZ = 'America/New_York';
-const T: TrackSnapshot = deepFreeze(structuredClone(TRACK_FIXTURE));
+// The backend's own track fixture (already detached and deep-frozen).
+const T: ReadonlyTrackSnapshot = createFixtureTrackBackend().trackSnapshot();
 const S = FIXTURE_SNAPSHOT;
-const withTrack = (p: Partial<TrackSnapshot>): TrackSnapshot => deepFreeze({ ...structuredClone(T), ...structuredClone(p) });
+const withTrack = (p: Partial<DeepReadonly<ReadonlyTrackSnapshot>>): ReadonlyTrackSnapshot => deepFreeze({ ...structuredClone(T), ...structuredClone(p) }) as ReadonlyTrackSnapshot;
 const said = (l: LineView) => `${l.time} ${l.from.name}${l.from.provider ? `(${l.from.provider})` : ''} → ${l.to.name}: ${l.text}${l.attachments ? ` · ${l.attachments}` : ''}`;
 
 test('the team channel: worker-to-worker messages, who to whom, when, oldest first', () => {
@@ -30,7 +32,7 @@ test('the team channel: worker-to-worker messages, who to whom, when, oldest fir
 
 test('no track stream, or its team feed off, is "not in the feed yet", never "no messages"', () => {
   assert.deepEqual(channelView(null, S, TZ), { kind: 'not-in-feed', text: 'Worker-to-worker messages are not in the feed yet.' });
-  assert.deepEqual(channelView(withTrack({ feeds: { chat: true, team: false } }), S, TZ).kind, 'not-in-feed');
+  assert.deepEqual(channelView(withTrack({ feeds: { ...T.feeds, team: false } }), S, TZ).kind, 'not-in-feed');
   assert.deepEqual(channelView(withTrack({ messages: T.messages.filter((m) => m.channel === 'chat') }), S, TZ), { kind: 'empty', text: 'No worker-to-worker messages yet.' });
 });
 
@@ -48,19 +50,22 @@ test('a thread with no messages says so with the name; no chat feed is "not in t
   assert.deepEqual(threadView(T, { kind: 'worker', workerId: 'fx-builder' }, 'Builder 2', S, TZ), { kind: 'empty', text: 'No messages with Builder 2 yet.' });
   assert.deepEqual(threadView(T, { kind: 'district', districtId: 'icathos' }, 'Icathos district', S, TZ), { kind: 'empty', text: 'No messages with Icathos district yet.' });
   assert.deepEqual(threadView(null, { kind: 'worker', workerId: 'fx-chief' }, 'Claude Chief', S, TZ), { kind: 'not-in-feed', text: 'Your conversations are not in the feed yet.' });
-  assert.deepEqual(threadView(withTrack({ feeds: { chat: false, team: true } }), { kind: 'worker', workerId: 'fx-chief' }, 'Claude Chief', S, TZ).kind, 'not-in-feed');
+  assert.deepEqual(threadView(withTrack({ feeds: { ...T.feeds, chat: false } }), { kind: 'worker', workerId: 'fx-chief' }, 'Claude Chief', S, TZ).kind, 'not-in-feed');
   assert.deepEqual(threadView(T, null, null, S, TZ), { kind: 'empty', text: 'Choose who to talk to.' });
 });
 
 test("a district thread, an unidentified sender keeps its own label, and a unit not in the snapshot has no colour", () => {
-  const msgs: TrackMessage[] = [
+  const msgs: TrackMessage[] = (
+    [
     { id: 'x1', at: '2026-12-01T17:00:00.000Z', channel: 'chat', from: { kind: 'owner' }, to: { kind: 'district', districtId: 'icathos' }, text: 'Stand-up at 2.', media: [] },
     { id: 'x2', at: '2026-12-01T17:01:00.000Z', channel: 'chat', from: { kind: 'district', districtId: 'icathos' }, to: { kind: 'owner' }, text: 'Noted.', media: [] },
     { id: 'x3', at: '2026-12-01T17:02:00.000Z', channel: 'team', from: { kind: 'unknown', label: 'a hook with no worker id' }, to: { kind: 'worker', workerId: 'gone', name: 'Old Builder' }, text: 'ping', media: ['a', 'b'] },
     { id: 'x4', at: 'not a time', channel: 'chat', from: { kind: 'owner' }, to: { kind: 'district', districtId: 'galexii' }, text: 'Other district', media: [] },
-  ];
+    ] as Omit<TrackMessage, 'source'>[]
+  ).map((m) => ({ ...m, source: 'fixture' as const }));
   const t = withTrack({ messages: msgs });
-  assert.deepEqual(threadOf(t, { kind: 'district', districtId: 'icathos' }).map((m) => m.id), ['x1', 'x2']);
+  // The thread is the contract's own threadWith.
+  assert.deepEqual(threadWith(t, { kind: 'district', districtId: 'icathos' }).map((m) => m.id), ['x1', 'x2']);
   const c = channelView(t, S, TZ);
   assert.ok(c.kind === 'lines');
   if (c.kind !== 'lines') return;
@@ -76,35 +81,10 @@ test('the views never write to the track snapshot', () => {
   assert.equal(JSON.stringify(T), before);
 });
 
-// ── The temporary mirror of fuzyb/agent-office#40 ────────────────────────────
+// ── No mirror: the panels are on icathos/api/track.ts ─────────────────────
 
-const panels = path.resolve(import.meta.dirname, '../../panels');
-const shim = readFileSync(path.join(panels, 'track-shim.ts'), 'utf8').replace(/\r\n/g, '\n');
-const code = shim.replace(/\/\/.*$/gm, '');
-
-test('the track mirror is marked TEMPORARY, names fuzyb/agent-office#40 and its head, and holds no logic or values', () => {
-  assert.equal(shim.split('\n')[0], '// TEMPORARY read-only mirror of icathos/api/track.ts (fuzyb/agent-office#40) at c9478ef; deleted when it merges.');
-  assert.match(shim, /c9478ef1f9832ca2bd247cd4e038d997cbd60cb4/);
-  assert.doesNotMatch(code, /\bfunction\b|=>|\bclass\b|\b(const|let|var|enum)\s/);
-  const fields = [...code.matchAll(/\b(readonly\s+)?(\w+)\??:\s/g)];
-  assert.ok(fields.length >= 15, 'found the fields');
-  assert.deepEqual(fields.filter((m) => !m[1]).map((m) => m[2]), [], 'every field is readonly');
-});
-
-test('the track mirror is minimal: every field it declares is read by the panels', () => {
-  const declared = [...new Set([...code.matchAll(/readonly (\w+)\??:/g)].map((m) => m[1]))];
-  const others = readdirSync(panels)
-    .filter((f) => f.endsWith('.ts') && !['track-shim.ts', 'track-fixture.ts'].includes(f))
-    .map((f) => readFileSync(path.join(panels, f), 'utf8'))
-    .join('\n');
-  // `kind` is read as the union's discriminant (p.kind / t.origin.kind).
-  assert.deepEqual(declared.filter((f) => !new RegExp(`\\.${f}\\b|\\b${f}:`).test(others)), []);
-});
-
-test('only the preview and the tests read the temporary fixture', () => {
-  const users = readdirSync(panels, { recursive: true })
-    .map(String)
-    .filter((f) => f.endsWith('.ts') && f !== 'track-fixture.ts')
-    .filter((f) => /track-fixture\.js/.test(readFileSync(path.join(panels, f), 'utf8')));
-  assert.deepEqual(users.map((f) => f.replace(/\\/g, '/')), ['preview/main.ts']);
+test('the temporary track mirror and its copied fixture are gone', () => {
+  const panels = path.resolve(import.meta.dirname, '../../panels');
+  assert.ok(!existsSync(path.join(panels, 'track-shim.ts')), 'panels/track-shim.ts is deleted');
+  assert.ok(!existsSync(path.join(panels, 'track-fixture.ts')), 'panels/track-fixture.ts is deleted');
 });

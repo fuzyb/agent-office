@@ -10,10 +10,13 @@
 // Every number and state it shows comes from the snapshot it was given; nothing is invented.
 //
 // Layout (the mockup's command map): the top bar; the rundown and districts on the left; the unit
-// card on the right; the chat bar and team channel along the bottom.
+// card on the right; the chat bar and team channel along the bottom. The top bar's "Task board" tab
+// opens the Task board screen (../board/) over all of it; a click on a card goes back to the map with
+// the card's owner unit selected, through `onSelectWorker` (the map's own selection request).
 //
-// Stage 3: `updateTrack(track, status)` takes the track stream (fuzyb/agent-office#40: messages for the
+// Stage 3: `updateTrack(track, status)` takes the track stream (icathos/api/track.ts: messages for the
 // chat thread and the team channel). Without it, those say "not in the feed yet".
+import { mountBoard } from '../board/index.js';
 import { createChatBar } from './chatbar.js';
 import type { SyncStatus } from '../api/client.js';
 import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
@@ -21,7 +24,7 @@ import type { WorkerId } from '../api/model.js';
 import type { Command, CommandResult } from '../api/protocol.js';
 import { districtViews } from './derive.js';
 import { titleCase } from './format.js';
-import type { TrackSnapshot } from './track-shim.js';
+import type { ReadonlyTrackSnapshot } from '../api/track.js';
 import { h, setText } from './dom.js';
 import { createSyncGuard } from './sync-view.js';
 import { createLeftColumn } from './sidepanels.js';
@@ -37,7 +40,10 @@ export interface PanelsOptions {
   timeZone?: string;
   /** Re-render every this many ms so ages and stale marks stay true; 0 turns it off (manual clocks). */
   tickMs?: number;
-  /** The player picked a unit from a panel (Scene highlights it). */
+  /**
+   * The player picked a unit from a panel, such as a Task board card (Scene highlights it, and its
+   * selection comes back through `select`). Without it, the panels select the unit themselves.
+   */
   onSelectWorker?(id: WorkerId | null): void;
   /** The player picked a district in the top bar. */
   onDistrict?(id: string): void;
@@ -56,22 +62,24 @@ export interface Panels {
   /** Feed every ClientStore change here. */
   update(state: Snapshot | null, status: SyncStatus): void;
   /**
-   * Feed every track-stream change here (Stage 3, fuzyb/agent-office#40: `TrackStore.onChange`). With
+   * Feed every track-stream change here (Stage 3, icathos/api/track-client.ts: `TrackStore.onChange`). With
    * `null`, or never called, the chat thread and the team channel are "not in the feed yet".
    */
-  updateTrack(track: TrackSnapshot | null, status: SyncStatus): void;
+  updateTrack(track: ReadonlyTrackSnapshot | null, status: SyncStatus): void;
   /** The unit selected on the map (or `null`). */
   select(id: WorkerId | null): void;
   readonly selected: WorkerId | null;
   /** Re-render with the current clock. */
   refresh(): void;
+  /** Open or close the Task board screen (the top bar's tab and the board's Back to map do this too). */
+  showBoard(open: boolean): void;
+  readonly boardOpen: boolean;
   setReducedMotion(reduced: boolean): void;
   destroy(): void;
 }
 
 export const UPDATE_UNAVAILABLE = 'Update & restart is not available yet: the API has no update command until Stage 4.';
 export const APPROVALS_UNAVAILABLE = "Approvals aren't in the feed yet, so there is no count and no tray to open.";
-export const BOARD_UNAVAILABLE = 'The Task board screen comes in the next panels PR.';
 
 export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels {
   const now = opts.now ?? (() => Date.now());
@@ -80,7 +88,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
   let status: SyncStatus = 'connecting';
   let selected: WorkerId | null = null;
   let district: string | null = null;
-  let track: TrackSnapshot | null = null;
+  let track: ReadonlyTrackSnapshot | null = null;
   let trackStatus: SyncStatus = 'connecting';
   const trackGuard = createSyncGuard();
   const guard = createSyncGuard();
@@ -92,7 +100,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       opts.onDistrict?.(id);
     },
     approvalsUnavailable: APPROVALS_UNAVAILABLE,
-    boardUnavailable: BOARD_UNAVAILABLE,
+    onBoard: () => showBoard(true),
     updateUnavailable: UPDATE_UNAVAILABLE,
   });
 
@@ -105,6 +113,46 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
   const root = h('div', { class: 'icp-overlay', 'data-icathos-panels': '' }, topbar.el, origin, left.el, card.el, chat.el);
   root.classList.toggle('icp-reduced', Boolean(opts.reducedMotion));
   host.append(root);
+
+  // The Task board screen, inside the overlay and hidden until the tab opens it. It reads the same
+  // snapshots as the panels. A click on a card closes it and selects the card's owner unit: through the
+  // map when there is one (onSelectWorker), otherwise here.
+  let boardOpen = false;
+  const board = mountBoard(root, {
+    onBack: () => showBoard(false),
+    onSelectWorker(id) {
+      showBoard(false);
+      if (opts.onSelectWorker) opts.onSelectWorker(id);
+      else select(id);
+    },
+    reducedMotion: opts.reducedMotion,
+  });
+  board.root.hidden = true;
+  board.root.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      showBoard(false);
+    }
+  });
+
+  function showBoard(open: boolean): void {
+    if (open === boardOpen) return;
+    boardOpen = open;
+    board.root.hidden = !open;
+    root.classList.toggle('icp-board-open', open);
+    topbar.boardTab.setAttribute('aria-expanded', String(open));
+    if (open) {
+      board.update(state, status);
+      board.focus();
+    } else {
+      topbar.boardTab.focus();
+    }
+  }
+
+  function select(id: WorkerId | null): void {
+    selected = id;
+    render();
+  }
 
   function render(): void {
     const t = now();
@@ -156,25 +204,29 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       status = st;
       if (selected && s && !s.workers.some((w) => w.id === selected)) selected = null;
       render();
+      board.update(s, st);
     },
     updateTrack(t, st) {
       track = t;
       trackStatus = st;
       render();
     },
-    select(id) {
-      selected = id;
-      render();
-    },
+    select,
     get selected() {
       return selected;
     },
     refresh: render,
+    showBoard,
+    get boardOpen() {
+      return boardOpen;
+    },
     setReducedMotion(reduced) {
       root.classList.toggle('icp-reduced', reduced);
+      board.setReducedMotion(reduced);
     },
     destroy() {
       if (timer) clearInterval(timer);
+      board.destroy();
       root.remove();
     },
   };

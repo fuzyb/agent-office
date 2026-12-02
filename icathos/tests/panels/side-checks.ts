@@ -134,18 +134,18 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     check(!/this worker'?s usage/i.test(s.overlayText), 'never "this worker\'s usage"');
     // Commands known to be unavailable are disabled, with their reason shown.
     check(c.talk.disabled === false, 'Talk is available');
-    check(c.assign.disabled === true && c.assign.why === 'Assign comes with the Task board.', `Assign disabled with its reason (${c.assign.why})`);
+    check(c.assign.disabled === true && c.assign.why === "Assign isn't available yet: the office has no assign command.", `Assign disabled with its reason (${c.assign.why})`);
     check(c.pause.disabled === true && c.pause.why === 'Pause comes later' && c.pause.title === 'Pause comes later', `Pause disabled: "Pause comes later" (${c.pause.why})`);
-    check(c.why === 'Assign comes with the Task board. Pause comes later', `the reasons are shown as text under the buttons: ${c.why}`);
+    check(c.why === "Assign isn't available yet: the office has no assign command. Pause comes later", `the reasons are shown as text under the buttons: ${c.why}`);
     check(c.home.disabled === false && c.home.text === 'Send home', 'Send home is available (command channel present)');
     check(JSON.stringify(s.chat.targets) === JSON.stringify(['Chief', 'Builder 2 [on]', 'Icathos']), `chat targets: ${JSON.stringify(s.chat.targets)}`);
     // Live Talk waits for the owner's decision: Send and the box are disabled, with the reason shown.
     check(s.chat.send && s.chat.input && s.chat.why === "Sending waits for the owner's decision on live Talk, so nothing is sent yet.", `Send disabled with its reason: ${s.chat.why}`);
     check(s.chat.threadHead === 'THREAD WITH BUILDER 2' && s.chat.thread === 'No messages with Builder 2 yet.', `thread with the unit: ${s.chat.threadHead} / ${s.chat.thread}`);
     check(s.chat.placeholder === 'Message Builder 2…', `chat placeholder: ${s.chat.placeholder}`);
-    // The mockup's Task board tab is there, disabled with its reason, until the board screen exists.
-    const tab = (await page.evaluate("(() => { const b = document.querySelector('.icp-board-tab'); return { text: b.textContent, disabled: b.disabled, title: b.title }; })()")) as { text: string; disabled: boolean; title: string };
-    check(tab.text === 'Task board' && tab.disabled && /Task board screen comes in the next panels PR/.test(tab.title), `Task board tab disabled with its reason (${JSON.stringify(tab)})`);
+    // The mockup's Task board tab opens the board (checked in step 8); the board starts closed.
+    const tab = (await page.evaluate("(() => { const b = document.querySelector('.icp-board-tab'); return { text: b.textContent, disabled: b.disabled, expanded: b.getAttribute('aria-expanded'), board: document.querySelector('[data-icathos-board]').hidden }; })()")) as { text: string; disabled: boolean; expanded: string; board: boolean };
+    check(tab.text === 'Task board' && !tab.disabled && tab.expanded === 'false' && tab.board, `Task board tab available, board closed (${JSON.stringify(tab)})`);
     check(!/paus/i.test(s.overlayText.replace(/Pause comes later|\bPause\b/g, '')), 'no "paused" state anywhere on the panels');
     check(/FIXTURE: sample data, not live workers/.test(s.overlayText), 'the fixture label is on screen');
 
@@ -267,6 +267,57 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     const inView = await page.evaluate(LAST_LINE_IN_VIEW);
     check(p.channelLive === null && p.channel.endsWith('12:29 PM Builder 2 → Reviewer H: Both fixed, ready for another look.') && inView === true, `a new team message lands at the bottom, in view (${inView})`);
     await shoot(page, 'panels-main-1366x768-team-message');
+    await page.close();
+  }
+
+  // 8. The Task board from the map: the tab opens it over the HUD (focus moves in, the HUD behind is hidden);
+  //    a click on a card closes it and selects the card's owner unit; Escape and Back to map close it too,
+  //    and focus comes back to the tab. The preview has no map, so the panels select the unit themselves.
+  {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await open(page, 'select=none');
+    const BOARD = `(() => {
+      const b = document.querySelector('[data-icathos-board]');
+      const tab = document.querySelector('.icp-board-tab');
+      const top = document.querySelector('.icp-topbar');
+      return {
+        open: !b.hidden, expanded: tab.getAttribute('aria-expanded'), hudHidden: getComputedStyle(top).visibility === 'hidden',
+        focus: document.activeElement ? (document.activeElement.dataset.tab || document.activeElement.className) : null,
+        columns: [...b.querySelectorAll('.icb-col')].map((c) => c.querySelector('.icb-col-name').textContent + ' ' + c.querySelectorAll('.icb-card').length),
+        clickable: [...b.querySelectorAll('.icb-hit')].map((x) => x.dataset.show),
+        unit: document.querySelector('.icp-unit-name') ? document.querySelector('.icp-unit-name').textContent : null,
+        cardShown: !document.querySelector('.icp-unit .icp-unit-body').hidden,
+      };
+    })()`;
+    type BoardRead = { open: boolean; expanded: string; hudHidden: boolean; focus: string | null; columns: string[]; clickable: string[]; unit: string | null; cardShown: boolean };
+    await page.click('.icp-board-tab');
+    const o = (await page.evaluate(BOARD)) as BoardRead;
+    results.boardFromMap = o;
+    check(o.open && o.expanded === 'true' && o.hudHidden, `the tab opens the board over the HUD (${JSON.stringify(o)})`);
+    check(o.focus === 'icathos', `focus moves to the board's selected district tab (${o.focus})`);
+    check(JSON.stringify(o.columns) === JSON.stringify(['To do 0', 'In progress 3', 'In review 2', 'Ready to merge 0', 'Done 0']), `the board's columns from the snapshot: ${JSON.stringify(o.columns)}`);
+    check(JSON.stringify(o.clickable) === JSON.stringify(['fx-t1', 'fx-t2', 'fx-t3', 'fx-t4', 'fx-t5']), `every card with an owner is clickable: ${JSON.stringify(o.clickable)}`);
+    await shoot(page, 'board-from-map-1440x900');
+    // Click Reviewer H's card (anywhere on it: the bottom edge, not the title).
+    const box = (await page.evaluate("(() => { const r = document.querySelector('.icb-card[data-task=\"fx-t4\"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom - 6 }; })()")) as { x: number; y: number };
+    await page.mouse.click(box.x, box.y);
+    const c = (await page.evaluate(BOARD)) as BoardRead;
+    check(!c.open && c.expanded === 'false' && !c.hudHidden, `a card click closes the board (${JSON.stringify(c)})`);
+    check(c.cardShown && c.unit === 'Reviewer H', `and selects the card's owner unit (${c.unit})`);
+    check(c.focus === 'icp-board-tab', `focus comes back to the Task board tab (${c.focus})`);
+    await shoot(page, 'board-card-selected-unit-1440x900');
+    // Keyboard: Enter opens it, Escape closes it.
+    await page.keyboard.press('Enter');
+    const k = (await page.evaluate(BOARD)) as BoardRead;
+    await page.keyboard.press('Escape');
+    const e = (await page.evaluate(BOARD)) as BoardRead;
+    check(k.open && !e.open && e.focus === 'icp-board-tab', `Enter on the tab opens the board, Escape closes it (${k.open}, ${e.open}, ${e.focus})`);
+    // Back to map closes it and sends no command.
+    await page.click('.icp-board-tab');
+    await page.click('.icb-back');
+    const b = (await page.evaluate(BOARD)) as BoardRead;
+    const sent = (await page.evaluate('window.__icathosPanels.sent()')) as unknown[];
+    check(!b.open && sent.length === 0, `Back to map closes the board; the board sent no command (${JSON.stringify(sent)})`);
     await page.close();
   }
 }
