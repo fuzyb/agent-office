@@ -167,6 +167,10 @@ test('the module never touches files or credentials, and starts Codex only as `c
   for (const banned of ["'node:fs'", 'node:fs/promises', 'readFile', 'auth.json', '.codex', 'CODEX_HOME', 'homedir', 'process.env', 'exec(', 'execSync']) {
     assert.equal(src.includes(banned), false, `codex-limits.ts mentions ${banned}`);
   }
-  assert.equal((src.match(/spawn\(/g) ?? []).length, 1, 'one spawn, in appServerLauncher');
-  assert.match(src, /spawn\(codex, \['app-server'\], \{[^}]*shell: false/);
+  // One start, in appServerLauncher: the resolved command (codex-launch.ts) with fixed arguments ending in
+  // 'app-server', and no shell.
+  assert.equal((src.match(/\bstart\(/g) ?? []).length, 1, 'one start, in appServerLauncher');
+  assert.match(src, /const args = \[\.\.\.launch\.args, 'app-server'\];/);
+  assert.match(src, /start\(launch\.command, args, \{[^}]*shell: false/);
+  assert.equal(/\bspawn\(/.test(src), false, 'spawn only through `start`');
 });

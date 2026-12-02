@@ -5,8 +5,12 @@
 // with its reason shown as text under the buttons:
 // - Talk aims the chat bar at this unit (sending is the chat bar's `worker.talk`).
 // - Assign is disabled: the office has no assign command yet (the Task board can't move cards either).
-// - Pause and Resume are disabled, with their reason, until the office's Pause lands (Backend's
-//   Stage 3 work; Sky's decision B, fuzyb/ai-operations-hq#26 7331868919). No paused state is shown.
+// - Pause and Resume send the v1 `worker.pause` / `worker.resume` through `control` (in a browser,
+//   the office's command route; Sky's decision B, fuzyb/ai-operations-hq#26 7331868919; the office's
+//   pause is fuzyb/agent-office#47). Pause holds new turns and never interrupts one; Resume lifts the
+//   hold and sends nothing. The office's answer, done or refused, is said in the status line. Without
+//   a control channel (inside the desktop shell, or with no office) both are disabled with the reason.
+//   No paused state is drawn: the live feed doesn't report one yet.
 // - Send home sends `worker.send-home` after a second, confirming press; disabled without a
 //   command channel. Every result, including a refusal, is said in the card's status line.
 // Usage is labelled as the provider's, shared by all its workers (feed-labels.ts).
@@ -17,6 +21,7 @@ import { createMediaStrip } from './media.js';
 import type { MediaItemView } from './media-view.js';
 import type { UnitView } from './side-view.js';
 import { PAUSE_UNAVAILABLE } from './stage.js';
+import type { ControlChannel, ControlCommand, ControlOutcome } from './talk-client.js';
 
 export const ASSIGN_UNAVAILABLE = "Assign isn't available yet: the office has no assign command.";
 export const NO_CHANNEL = 'Not connected to a backend yet, so commands cannot be sent.';
@@ -28,6 +33,8 @@ export interface UnitCardOptions {
   onTalk(id: string): void;
   /** Open the media viewer on one of this unit's files. */
   onMedia(items: MediaItemView[], index: number, opener: HTMLElement): void;
+  /** Where Pause and Resume go, or why they can't; absent: they wait for the office (PAUSE_UNAVAILABLE). */
+  control?: ControlChannel;
 }
 
 export interface UnitCard {
@@ -45,6 +52,14 @@ export function resultText(c: Command, name: string, r: CommandResult): string {
   }
   if (r.code === 'busy') return `${name} is mid-turn, so nothing was sent. Try again when it's free. (${r.message})`;
   return `Not sent: ${r.message}`;
+}
+
+/** Plain words for the office's answer to Pause or Resume. A refusal is always shown, in its own words. */
+export function controlText(type: ControlCommand['type'], name: string, out: ControlOutcome): string {
+  if (out.kind === 'error') return `${type === 'worker.pause' ? 'Not paused' : 'Not resumed'}: ${out.message}`;
+  return type === 'worker.pause'
+    ? `Paused ${name}: it takes no new turn until you resume it. A turn already running isn't interrupted.`
+    : `Resumed ${name}. Nothing is sent; it takes its next turn when someone talks to it.`;
 }
 
 export function createUnitCard(opts: UnitCardOptions): UnitCard {
@@ -76,9 +91,11 @@ export function createUnitCard(opts: UnitCardOptions): UnitCard {
   const resume = h('button', { type: 'button', class: 'icp-btn', 'data-action': 'resume' }, 'Resume');
   const home = h('button', { type: 'button', class: 'icp-btn', 'data-action': 'home' }, 'Send home');
   markUnavailable(assign, ASSIGN_UNAVAILABLE, notes.assign);
-  markUnavailable(pause, PAUSE_UNAVAILABLE, notes.pause);
+  const control = opts.control;
+  const controlWhy = !control ? PAUSE_UNAVAILABLE : 'unavailable' in control ? control.unavailable : null;
+  markUnavailable(pause, controlWhy, notes.pause);
   // Pause and Resume share one reason, shown once under the buttons.
-  markUnavailable(resume, PAUSE_UNAVAILABLE, notes.pause);
+  markUnavailable(resume, controlWhy, notes.pause);
   markUnavailable(home, opts.onCommand ? null : NO_CHANNEL, notes.home);
 
   const body = h(
@@ -115,6 +132,24 @@ export function createUnitCard(opts: UnitCardOptions): UnitCard {
   talk.addEventListener('click', () => {
     if (current) opts.onTalk(current.id);
   });
+
+  // Pause and Resume: one at a time; the status line says what's happening, then the office's answer.
+  let controlling = false;
+  async function sendControl(type: ControlCommand['type'], btn: HTMLButtonElement): Promise<void> {
+    if (isUnavailable(btn) || !current || controlling || !control || !('send' in control)) return;
+    const target = current;
+    controlling = true;
+    setAttrs(btn, { 'aria-busy': 'true' });
+    setText(status, `${type === 'worker.pause' ? 'Pausing' : 'Resuming'} ${target.name}…`);
+    try {
+      setText(status, controlText(type, target.name, await control.send({ type, workerId: target.id })));
+    } finally {
+      controlling = false;
+      setAttrs(btn, { 'aria-busy': null });
+    }
+  }
+  pause.addEventListener('click', () => void sendControl('worker.pause', pause));
+  resume.addEventListener('click', () => void sendControl('worker.resume', resume));
   home.addEventListener('click', async () => {
     if (isUnavailable(home) || !current || pending || !opts.onCommand) return;
     if (!confirming) {
@@ -179,6 +214,8 @@ export function createUnitCard(opts: UnitCardOptions): UnitCard {
       setText(usageLabel, u.usageLabel.toUpperCase());
       setText(usage, u.usage);
       setAttrs(talk, { 'aria-label': `Talk to ${u.name}` });
+      if (!isUnavailable(pause)) setAttrs(pause, { 'aria-label': `Pause ${u.name}` });
+      if (!isUnavailable(resume)) setAttrs(resume, { 'aria-label': `Resume ${u.name}` });
       if (!isUnavailable(home)) setAttrs(home, { 'aria-label': confirming ? `Confirm: send ${u.name} home` : `Send ${u.name} home` });
     },
   };
