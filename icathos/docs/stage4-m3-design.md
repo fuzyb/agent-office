@@ -8,7 +8,7 @@ OKs the exact list in §6.
 
 **Sources:**
 - `icathos/docs/stage4-plan.md` §1.2–1.5 and §7, on `main`.
-- The code on `main` at `fe180b1`. Line numbers below are from that commit.
+- The code on `main` at `e30bb83`. Line numbers below are from that commit (no `src/` file changed since `fe180b1`).
 - fuzyb/agent-office#63 (S4-M4: the owner identity, the command route and the desktop proof). It is merged, as
   `fe180b1`. This design builds on its route and its desktop proof.
 
@@ -41,6 +41,8 @@ export interface OwnerMergeRequest {
   pr: number; headSha: string; confirm: string; ownerOnlyConfirm: string | null;
   by: { id: string; name: string };   // the session's owner account, never a typed name
   source: 'icathos-desktop';
+  /** fuzyb/agent-office#63's own rule, asked again: null while this caller is still the owner, from the desktop with this run's proof. */
+  recheck(): Refusal | null;          // built by the route (§2.1 step 5); see §2.3
 }
 export type OwnerMergeResult =
   | { ok: true; mergeCommit: string; tree: 'verified' | 'mismatch' | 'unverified'; message: string }
@@ -62,10 +64,14 @@ The checks run **in this order**. The first one that fails ends the attempt:
 - it answers the tray with that code and those words;
 - **nothing is merged.**
 
-After **every** `await`, the attempt checks `revision` and the stop again. If either changed, even back again
-(a stop, then a resume), the attempt is void (`void`).
+**After every `await`, and again immediately before the merge call**, the attempt asks three things again:
+- **`revision` and the stop:** if either changed, even back again (a stop, then a resume), the attempt is `void`;
+- **the owner rule** (`recheck()`, §2.3): if the caller is no longer the named owner, or no longer on the desktop
+  with this run's proof, the attempt is refused with `not-owner` or `desktop-only`.
 
-### 2.1 At the route (fuzyb/agent-office#63, unchanged by S4-M3)
+Nothing is merged in any of these cases.
+
+### 2.1 At the route (fuzyb/agent-office#63's checks, plus the floor and the re-check)
 
 1. `POST /api/icathos/command`, same origin, JSON only, `x-icathos: 1`, at most 8 KB and 20 commands a minute.
 2. **The owner:** `session.account.id === ownerAccountId`. These are refused with 403 `not-owner`:
@@ -80,10 +86,21 @@ After **every** `await`, the attempt checks `revision` and the stop again. If ei
 4. **The exact shape** (`approval.merge {repo, pr, headSha, method:'squash', confirm, ownerOnlyConfirm}`) and **the
    typed confirmation:** `confirm` is exactly the PR number, and `ownerOnlyConfirm`, when sent, is exactly "I'm
    merging an owner-only change".
-5. **New in S4-M3: the floor.** The route finds the floor whose repository is `repo` (case-insensitive), going
-   through `ctx.floors.values()`. With no such floor it answers `unknown-approval`, "No floor of this office has
-   that repository." Then it calls `floor.ownerMerge.merge({ …, by: { id: session.account.id, name:
-   session.account.name } })`.
+5. **New in S4-M3: the floor, and the re-check.**
+   - The route finds the floor whose repository is `repo` (case-insensitive), going through `ctx.floors.values()`.
+   - With no such floor it answers `unknown-approval`: "No floor of this office has that repository."
+   - **With more than one**, it answers `refused`: "This repository is on more than one floor of this office, so
+     merge it on GitHub." Two floors would mean two in-flight sets, and an owner merge on one could run beside an automatic merge
+     on the other (M-7).
+   - It builds the re-check from fuzyb/agent-office#63's own functions, unchanged:
+
+     ```ts
+     const recheck = () => ownerGate('approval.merge', ctx.accounts.owner, session.account?.id,
+       fromDesktop(req, ctx.cfg.trustProxy, ctx.desktopProof));
+     ```
+
+     This is the exact expression the route has just passed, so the service asks the same rule, not a copy of it.
+   - Then it calls `floor.ownerMerge.merge({ …, by: { id: session.account.id, name: session.account.name }, recheck })`.
 
 ### 2.2 In `OwnerMergeService.merge()`: the office's own checks, every time
 
@@ -91,7 +108,7 @@ The service doesn't trust the route or the card. It checks everything it can aga
 
 | # | Check | Refusal code: plain words | Plan |
 | --- | --- | --- | --- |
-| 1 | The emergency stop is off. Take `rev = policy.revision`. | `stopped`: "Emergency stop is on (by …): nothing merges until an admin resumes it." | M-9 |
+| 1 | The emergency stop is off. Take `rev = policy.revision`. **`recheck()` is null** (§2.3). | `stopped`: "Emergency stop is on (by …): nothing merges until an admin resumes it." / `not-owner` / `desktop-only`, in fuzyb/agent-office#63's words | M-9, M-1 |
 | 2 | The floor has a repository, and it is the request's repository. | `unknown-approval` | — |
 | 3 | `confirm.trim() === String(pr)`, checked again here. | `confirm-mismatch`: "Type the pull request number (101) to confirm." | M-1 |
 | 4 | **Duplicates.** Not already merged (`store.merged` has `pr@sha`). No other merge running on this floor (the shared in-flight set is empty). Then claim `pr@sha`; it's released in `finally`. | `already-merged` / `busy`: "Another merge on this floor is running. Try again when it finishes." | M-7 |
@@ -100,16 +117,45 @@ The service doesn't trust the route or the card. It checks everything it can aga
 | 7 | **The diff, pinned to the head** (`ops.diff(base, sha)`), giving `filesOfDiff` and `financialReasons`. The file list must be known and under `FILES_SEEN_MAX` (100). | `diff-unreadable` / `files-unseen`: "Some of its files can't be seen, so merge it on GitHub." | M-6 |
 | 8 | **Owner-only, from that diff and not from the card:** GOVERNANCE paths (`isGovernance`) and billing, payments or spending (`financialReasons`), i.e. `classify().hard`. If there are any, `ownerOnlyConfirm` must be exactly the line. | `owner-only-confirm`, with every reason in plain words | M-6 |
 | 9 | **The login may merge** (`ops.canMerge`). | `no-permission` | — |
-| 10 | **The base has required checks** (`checks.requiredChecks(base, true)` is not null and not empty). | `no-required-checks`: "main has no readable required checks, so GitHub wouldn't enforce them." | M-3, Decision 6 |
+| 10 | **The base has required checks** (`checks.requiredChecks(base, true)` is not null and not empty), **and its protection is enforced for administrators** (new `ops.adminsEnforced(base)`, §3). The office's login is an admin, so without that GitHub's rules wouldn't bind this merge, and §5 names them as a backstop (Decision M3-e). | `no-required-checks`: "main has no readable required checks, so GitHub wouldn't enforce them." / `not-enforced`: "main's protection isn't enforced for administrators, so GitHub wouldn't hold this merge to it." | M-3, Decision 6 |
 | 11 | **GitHub's merge state** is `MERGEABLE` and `CLEAN`. `BEHIND` gets its own code. | `behind`: "Behind main: ask for changes ('merge main'), then look again." Also `not-mergeable`, with GitHub's words. | Decision 7 |
 | 12 | **Tree pre-check** (new `ops.compare(base, sha)`): `behind_by === 0` and `ahead_by > 0`. Keep `baseSha`, the base's tip at this moment. | `behind` (as 11), or `refused`: "There's nothing to merge." | M-5 |
 | 13 | **QA again** (`qa.reassess(n)`): the same `sha`, state `ready`. That includes every required check passed at exactly this commit (`shaChecks(sha, true)`). | `not-ready`, with QA's first reason | M-3 |
-| 14 | **The reviews of this exact commit** (`counts` at `sha`): at least 1. A sensitive change (`isSensitive`) needs a person's review, or `STRICT_REVIEWS` (2) different reviewers. The owner's own recorded verdict doesn't count toward the owner's own merge (Decision M3-c). | `no-review`: "No independent review of this exact commit." / `strict-reviews` | M-4, Decision 5 |
-| 15 | **The last look, with no `await` between it and the merge call:** `revision` unchanged; the stop off; the head from step 6 unchanged; the base still in `OWNER_BASES`. | `void`: "Something changed during the checks (the stop, or the head), so this attempt is void." | M-7 |
+| 14 | **The reviews of this exact commit** (`counts` at `sha`), **workers' reviews only** (Decision M3-c): at least 1. A sensitive change (`isSensitive`) needs `STRICT_REVIEWS` (2) different reviewers. A person's recorded review doesn't count toward the owner's merge: it carries only a name (`by`, set from `c.peer.name`, `ws/handlers/qa.ts:37`), which a shared-password guest chooses, so it can't be told apart from the owner's own. | `no-review`: "No independent review of this exact commit." / `strict-reviews` | M-4, Decision 5 |
+| 15 | **The last look, with no `await` between it and the merge call:** `revision` unchanged; the stop off; **`recheck()` null**; the head from step 6 unchanged; the base still in `OWNER_BASES`. | `void`: "Something changed during the checks (the stop, or the head), so this attempt is void." / `not-owner` / `desktop-only` | M-7, M-1 |
 | 16 | **Audit `owner-merging`**, with the base, `baseSha`, the required check names and the counted reviews. It must be written. | `audit-failed` | M-8 |
 | 17 | `ops.merge(n, sha, 'squash')`, i.e. `gh pr merge <n> --squash --match-head-commit <sha>`. GitHub refuses it if the head moved or a branch rule isn't met. | `github-refused`, with GitHub's words (at most 200 characters) | M-2 |
 | 18 | **Re-read** (`ops.pull`): it must be `MERGED`, with `mergeCommit`. Then audit `owner-merged`. | `not-merged-after`: "GitHub didn't report it merged." | — |
 | 19 | **Tree post-check** (new `ops.treeOf`): the merge commit's tree must equal the head commit's tree. Equal: audit `tree-verified`. Different: audit `tree-mismatch`, plus an office toast. Either tree unreadable: audit `tree-unverified`. | Merged, so the answer is `ok: true` with `tree`. A mismatch says: "Merged, but the merged tree isn't the head you approved: main moved during the merge. Nothing was reverted. Open a revert PR if it's wrong." | M-5 |
+
+### 2.3 The owner rule, asked again after every wait and at the merge
+
+Ownership is checked at the route (§2.1), but between that check and the merge call come about ten GitHub and QA
+reads (steps 6–14), which can take seconds. So the service asks fuzyb/agent-office#63's rule again, the same way it
+asks the stop, the revision and the head again:
+- at step 1;
+- after **every** `await`: the fresh read, the diff, `canMerge`, the required checks, admin enforcement, the compare
+  and the reassess;
+- in step 15's last look, from which nothing is awaited before `ops.merge` (step 16's audit line is synchronous:
+  `store.add` uses `appendFileSync`, `store.ts:211`).
+
+**`recheck()` is `ownerGate` and `fromDesktop`** (`src/server/http/routes/icathos-owner.ts`), unchanged and called
+afresh, so it reads the live state each time:
+
+| If, during the checks … | `recheck()` sees | The answer, with no merge |
+| --- | --- | --- |
+| the owner is changed at the terminal (`accounts owner <other>`) | `ctx.accounts.owner` is named, with another id | `not-owner` |
+| the owner is cleared (`accounts owner none`) | `{ kind: 'none' }` | `not-owner`: "No owner account is set…" |
+| the owner's account is revoked | `{ kind: 'missing' }` (`accounts.ts:107-111`) | `not-owner`, with `OWNER_MISSING`'s words |
+| the office restarts | — (the attempt is gone with the process, and the new run has a new proof key) | nothing merged |
+
+**The desktop half:** the request's headers and peer don't change during an attempt (Node keeps the peer address
+it first read), and the proof key and the proxy setting change only with a restart, which ends the attempt anyway.
+So today only the owner half can turn during the checks. The desktop half is still asked every time, through the
+same `fromDesktop`, so the service never relies on that staying true.
+
+A refusal here is recorded as `owner-refused` with its code, like every other refusal. The audit's `by` and `byId`
+stay the session's: the re-check never changes who the attempt is for.
 
 **Why the tree check is exact:**
 - Before the merge, `behind_by === 0` means the head already contains the base's tip. A squash of it then produces
@@ -134,14 +180,15 @@ does nothing unless automatic merging is on (`qa/service.ts:381-384`).
 
 ---
 
-## 3. The two new GitHub reads (`src/server/gh-merge.ts`)
+## 3. The three new GitHub reads (`src/server/gh-merge.ts`)
 
-Both are read-only `gh api` calls, with inputs validated like `diff()` (`:57`).
+All three are read-only `gh api` calls, with inputs validated like `diff()` (`:57`).
 
 | Method | Call | Returns |
 | --- | --- | --- |
 | `compare(base, sha)` | `gh api repos/{owner}/{repo}/compare/<base>...<sha> --jq '{status, ahead_by, behind_by, base: .base_commit.sha}'` | `{ status, aheadBy, behindBy, baseSha }`. A missing number or a SHA that isn't hex throws, which refuses. |
 | `treeOf(sha)` | `gh api repos/{owner}/{repo}/git/commits/<sha> --jq .tree.sha` | The tree SHA (40 hex), or throws. |
+| `adminsEnforced(base)` | `gh api repos/{owner}/{repo}/branches/<base>/protection/enforce_admins --jq .enabled` | `true` only for exactly `true`. Anything else, or a failed read, is `false`, which refuses (step 10). |
 
 Nothing in `gh-merge.ts` changes otherwise. `merge()` stays exactly as it is.
 
@@ -179,7 +226,12 @@ they are today:
 **The shared in-flight set:**
 - `MergeService`'s private `inFlight` (`service.ts:59`) moves into `FloorMergeStore` as `inFlight`.
 - `attempt()` uses it, and refuses while **any** merge on the floor is in flight. That's four lines: the field at `service.ts:59` goes, and its uses at `:379`, `:387` and `:491` read the store's set.
-- As a result, an automatic merge and the owner's merge can never run at the same time on one repository (M-7).
+- As a result, an automatic merge and the owner's merge can never run at the same time on one repository (M-7). The
+  set is per floor, which is why the route refuses a repository that is on more than one floor (§2.1 step 5).
+- **An automatic attempt refused because a merge is running** returns at once with "another merge on this floor is
+  running", like today's duplicate check (`:379`). It writes no record line and isn't queued: it's tried again at the
+  next QA recompute, which every GitHub sync triggers (`floor.ts:230-234`). An owner merge holds the set only for its
+  own checks and merge call (seconds), so it can delay an automatic merge by one sync but can't starve it.
 
 **Where it shows:**
 - In the classic merge panel, as it is today.
@@ -198,12 +250,15 @@ There are two senses, and neither one changes with S4-M3. Both are said on scree
 - So GitHub can't tell who wrote, who reviewed or who merged. Its "required approving review" can't express
   independence, and an approval on GitHub proves nothing.
 - **What that means for S4-M3:**
-  - Independence lives **only** in the office's own records. A review counts only when the office recorded it
-    against that commit, from a worker that didn't do the work (`judge()`, `shared/qa.ts:97-109`), or from a person.
+  - Independence lives **only** in the office's own records. For the owner's merge, a review counts only when the
+    office recorded it against that commit, through the reviewing worker's own authenticated tool call, from a
+    worker that didn't do the work (`judge()`, `shared/qa.ts:97-109`).
+  - A person's recorded review is named, not identified: its `by` is `c.peer.name` (`ws/handlers/qa.ts:37`), which
+    for a shared-password guest is whatever name they typed. So it can't be shown not to be the owner's own, and
+    step 14 doesn't count it (Decision M3-c). Otherwise the person merging could also be the "independent" reviewer,
+    or anyone could claim to be someone else.
   - The merge is recorded as the owner's in the office's record (`by`, `byId`). GitHub just shows the shared
     account.
-  - Step 14 doesn't count the owner's own recorded verdict toward the owner's own merge (Decision M3-c). Otherwise
-    the person merging would also be the "independent" reviewer.
 
 **2. The same Windows user, on the office's machine.**
 - The office, every worker, the desktop app and any other local program run as the same OS user.
@@ -229,22 +284,22 @@ There are two senses, and neither one changes with S4-M3. Both are said on scree
 
 ## 6. The exact path list
 
-Every path was checked with the office's own `isGovernance` (`src/shared/merge.ts:73`) on `main` `fe180b1`.
+Every path was checked with the office's own `isGovernance` (`src/shared/merge.ts:73`) on `main` `e30bb83`.
 
 ### 6.1 Changed or added by S4-M3
 
 | Path | Change | GOVERNANCE |
 | --- | --- | --- |
-| `src/server/merge/owner.ts` | **New.** `OwnerMergeService`: the checks in §2.2, `OWNER_BASES`, the codes. | **GOVERNANCE** |
+| `src/server/merge/owner.ts` | **New.** `OwnerMergeService`: the checks in §2.2, with `recheck()` after every wait and at the merge (§2.3), `OWNER_BASES`, the codes. | **GOVERNANCE** |
 | `src/server/merge/store.ts` | The new kinds in `KINDS`. Bounds on the new fields. `owner-merged` counts toward `merged`. `inFlight` moves here. | **GOVERNANCE** |
 | `src/server/merge/service.ts` | Uses `store.inFlight` instead of its own (four lines: `:59`, `:379`, `:387`, `:491`), and refuses while any merge on the floor runs. Nothing else. | **GOVERNANCE** |
 | `src/shared/protocol/merge.ts` | `AuditKind` gets the kinds in §4. `AuditEntry` gets the optional fields in §4. The `OwnerMergeResult` and `OwnerMergeCode` types. | **GOVERNANCE** |
-| `src/server/gh-merge.ts` | `compare()` and `treeOf()` (§3), read only. | **GOVERNANCE** |
+| `src/server/gh-merge.ts` | `compare()`, `treeOf()` and `adminsEnforced()` (§3), read only. | **GOVERNANCE** |
 | `src/server/floor.ts` | Builds `ownerMerge = new OwnerMergeService(…)` beside `merge` (`:272`), sharing `merge.store`, `ctx.mergePolicy`, `this.qa` and `this.github`. | **GOVERNANCE** |
 | `tests/auto-merge-owner.test.ts` | **New.** The service (§7.1). | **GOVERNANCE** |
 | `tests/auto-merge-owner-route.test.ts` | **New.** The route-to-service wiring and who can't reach it (§7.2). | **GOVERNANCE** |
 | `docs/auto-merge.md` | One short section: the owner's merge is a person's merge, separate from automatic merging. It doesn't need the operator gate or a policy, the emergency stop blocks it, and it writes the same record. | **GOVERNANCE** |
-| `src/server/http/routes/icathos.ts` | `approval.merge` calls `floor.ownerMerge.merge()` instead of answering `not-available`. The floor is found by repository. `IcathosCtx.floors` gets `values()`. | not GOVERNANCE. **Authorization is owner-reserved** (`icathos/BACKEND-FEASIBILITY.md:76`), so it's included in Sky's OK. |
+| `src/server/http/routes/icathos.ts` | `approval.merge` calls `floor.ownerMerge.merge()` instead of answering `not-available`. The floor is found by repository, and a repository on more than one floor is refused. It passes `recheck`, built from `ownerGate` and `fromDesktop` (§2.1 step 5). `IcathosCtx.floors` gets `values()`. | not GOVERNANCE. **Authorization is owner-reserved** (`icathos/BACKEND-FEASIBILITY.md:76`), so it's included in Sky's OK. |
 | `src/server/http/routes/icathos-owner.ts` | `NOT_WIRED['approval.merge']` is removed. `OwnerRefusalCode` takes the service's codes. | not GOVERNANCE (owner-reserved, as above) |
 | `tests/icathos-owner-route.test.ts` | Its merge cases expect the service's answers instead of `not-available`. | not GOVERNANCE |
 | `icathos/api/approvals-protocol.ts` | `ApprovalErrorCode` gets `stopped`, `busy`, `behind` and `refused` (all the other check failures, with the reasons in `message`). The `ok: true` result gets optional `mergeCommit` and `tree`. Additive, still API v2. | not GOVERNANCE |
@@ -263,6 +318,8 @@ The two route files came with fuzyb/agent-office#63, now on `main`.
 - `src/server/hooks/office-workers.ts` — GOVERNANCE. There's no worker route.
 - `src/server/merge/gate.ts` — GOVERNANCE.
 - `src/client/ui/merge.ts` — GOVERNANCE. It lists the new kinds generically.
+- `src/server/ws/handlers/qa.ts` — GOVERNANCE. Cited for how a person's review is named (§2.2 step 14).
+- `src/server/accounts.ts` — not GOVERNANCE. The re-check reads `owner` through `ctx.accounts`; nothing in it changes.
 - `icathos/shell/*`. Sending the desktop proof from the shell is item 1 of 7340608824 and S4-M6, not S4-M3.
 - `icathos/panels/tray/*`. The tray already reads any answer in the office's words. Showing `tree: 'mismatch'` as a
   warning is a small follow-up in the panels lane.
@@ -280,7 +337,8 @@ real `gh`. The stub records every argument list.
 
 1. **The whole flow:**
    - The audit lines come in order: `owner-approve-click`, `owner-merging`, `owner-merged`, `tree-verified`.
-   - `merge(n, sha, 'squash')` is called exactly once with the exact SHA.
+   - `merge(n, sha, 'squash')` is called exactly once with the exact SHA. Through the real `MergeOps` over a stub
+     `GhRun`, its argument list is exactly `['pr', 'merge', String(n), '--squash', '--match-head-commit', sha]`.
    - No `gh` argument list ever contains `--admin`, `--auto`, `--delete-branch` or `--force`.
 2. **Every refusal in §2.2, one test each.** Each gets one `owner-refused` line with its code, and **no merge call**:
    - the stop is on;
@@ -295,18 +353,32 @@ real `gh`. The stub records every argument list.
    - a GOVERNANCE path without the line, a billing path without the line, and the line one character off;
    - `canMerge` false;
    - required checks `null` or `[]`;
+   - admin enforcement `false`, and a failed read of it;
    - `BEHIND`, `DIRTY`, `UNKNOWN`;
    - `behind_by: 1`, and `ahead_by: 0`;
    - QA not ready;
    - a review at the previous SHA;
    - a review by the author's worker;
    - a strict change with one reviewer;
-   - only the owner's own recorded verdict (Decision M3-c).
+   - only a person's recorded review, under the owner's name and under another name (Decision M3-c);
+   - `recheck()` refusing at step 1.
 3. **Races:**
-   - The stop is pressed during each `await` (pull, diff, `canMerge`, required checks, compare, reassess). The attempt
-     is void, with no merge.
+   - The stop is pressed during each `await` (pull, diff, `canMerge`, required checks, admin enforcement, compare,
+     reassess). The attempt is void, with no merge.
    - Stop then resume during the checks: still void.
    - The head moves between the fresh read and the reassess: refused.
+   - **The owner changes during the checks** (Reviewer C's finding). For each `await` above, and between the fresh
+     read and the reassess, the stub `recheck` is driven by a real `ownerGate` over an owner state the test changes:
+     - the owner is changed to another account;
+     - the owner is cleared (`none`);
+     - the owner's account is revoked (`missing`);
+     - the desktop half turns false.
+
+     Each is refused with `not-owner` or `desktop-only` and an `owner-refused` line, with **no merge call**.
+   - **Nothing is awaited between the last look and the merge** (structural). `recheck`, the stop and the revision
+     reads each set a flag that a queued microtask clears. The stub `ops.merge` asserts all three flags are still
+     set, so they were read in the same tick as the merge call. A version of the service with an `await` added after
+     step 15 fails this test.
 4. **One at a time:**
    - Two clicks at once give one merge; the second is `busy`.
    - An owner click while an automatic attempt is in flight is `busy`, and the other way round. This uses the shared
@@ -342,8 +414,12 @@ real `gh`. The stub records every argument list.
    - a non-loopback peer;
    - a bad shape;
    - a confirmation mismatch.
-3. A repository on no floor: `unknown-approval`, with no call.
-4. **Unreachable elsewhere** (a source scan):
+3. A repository on no floor: `unknown-approval`, with no call. **A repository on two floors:** `refused` ("on more
+   than one floor"), with no call to either floor's service.
+4. **The re-check is the shared rule:** the `recheck` the route passes, called after the test changes the owner state
+   (changed, cleared, revoked), answers exactly what `ownerGate` answers for the same inputs. A source check confirms
+   it is built from `ownerGate` and `fromDesktop`, imported from `icathos-owner.ts`, and not from a copy.
+5. **Unreachable elsewhere** (a source scan):
    - Only `src/server/http/routes/icathos.ts` and `src/server/floor.ts` refer to `ownerMerge`.
    - No socket handler, worker hook route or MCP tool does.
    - The hook routes reject a body of type `approval.merge`.
@@ -372,10 +448,12 @@ real `gh`. The stub records every argument list.
 - **Squash only** (Decision 4). There is no method field the service would honour.
 - **No override:** a failed check, a missing review, missing required checks, a branch that is behind, or an unseen
   file list is refused. There's no "merge anyway", and nothing is typed to get round it (Decisions 5, 6 and 7).
-- **Nobody but the named owner, and only from the desktop app with this run's proof.** This excludes:
+- **Nobody but the named owner, and only from the desktop app with this run's proof, at the moment of the merge,
+  not just at the click** (§2.3). This excludes:
   - a browser or phone;
   - a guest or another account;
-  - a worker or an agent.
+  - a worker or an agent;
+  - someone who stopped being the owner while the checks ran.
 - **No `gh pr merge` by an agent,** and no MCP tool, worker route or socket message that reaches the owner's merge.
 - **No automatic revert.** A tree mismatch is recorded, raises an alert and offers "open a revert PR". A person
   decides.
@@ -408,5 +486,27 @@ Each has a recommended default, which is **not approved**.
 | --- | --- | --- | --- |
 | M3-a | Which base branches the owner may merge into | (a) **`main` only**, in every repository. (b) Each repository's default branch, read from GitHub. | (a) |
 | M3-b | When the merged tree doesn't match the head | (a) **Record, alert and offer "open a revert PR"; never automatic** (as plan M-5). (b) Open a revert PR by itself. | (a) |
-| M3-c | Does the owner's own recorded review count toward the owner's own merge? | (a) **No:** worker reviews and other people's reviews count, plus a QA Director verdict the owner imported (one with a review `reference`). (b) Yes, as QA counts it today. | (a) |
+| M3-c | Which reviews count toward the owner's merge? A person's recorded review carries only a name (`c.peer.name`), which a shared-password guest chooses, so it can't be told apart from the owner's own (§2.2 step 14). | (a) **Workers' reviews only**, two for a sensitive change. No name is matched, so a rename or a typed name changes nothing. A QA Director verdict imported as a person's review doesn't count either. (b) Also count a person's review recorded by another *account*: QA would store the recorder's account id. That adds three GOVERNANCE paths (`src/server/qa/service.ts`, `src/shared/protocol/qa.ts`, `src/server/ws/handlers/qa.ts`), so it would come as its own proposal. (c) As QA counts reviews today. | (a) |
 | M3-d | Merges that didn't come from the office (the "same user" limit) | (a) **Later:** a follow-up that records `merged-outside` when the GitHub sync sees a merge with no office line. (b) Nothing. | (a), as a separate proposal |
+| M3-e | A base whose protection isn't enforced for administrators (the office's login is an admin) | (a) **Refuse** (`not-enforced`), so the "branch protection is the backstop" in §5 is checked, not assumed (step 10). Until Sky turns enforcement on for a repository, its owner merges refuse, saying why. (b) Allow, and say so on the card. | (a) |
+
+---
+
+## 11. Changes after review
+
+**Reviewer C, first review** (fuzyb/agent-office#73, comment 7341069026):
+- **Major, fixed: the owner is checked again after every wait and immediately before the merge**, the same way as the
+  stop, the revision and the head. It uses fuzyb/agent-office#63's own `ownerGate` and `fromDesktop` (§2.1 step 5,
+  §2.2 steps 1 and 15, §2.3). There is a planned race test for an owner who is changed, cleared or revoked during each
+  wait, and a structural test that nothing is awaited between the last look and the merge call (§7.1 item 3, §7.2 item 4).
+- **Exact merge argument list** in the planned tests (§7.1 item 1).
+- **Minor 1, one repository on two floors:** refused at the route, so the per-floor in-flight set holds (§2.1 step 5, §4,
+  §7.2 item 3).
+- **Minor 2, an automatic attempt refused as busy:** no record line, and tried again at the next QA recompute, which
+  every GitHub sync triggers. It can be delayed by one sync, never starved (§4).
+- **Minor 3, the owner's own review:** a person's recorded review carries only a name chosen by the session
+  (`ws/handlers/qa.ts:37`), so no name is matched. Only workers' reviews count toward the owner's merge (Decision
+  M3-c, rewritten; step 14; §5).
+- **Minor 4, admin enforcement:** step 10 refuses a base whose protection isn't enforced for administrators, through a
+  new read-only `adminsEnforced()` in `gh-merge.ts`, which is already in the path list (§3, Decision M3-e).
+- **No new path:** §6.1 is the same 14 paths.
