@@ -62,7 +62,9 @@ function office(opts: { pausable?: boolean } = {}) {
   const floors = new Map([[a.id, a], [b.id, b], [empty.id, empty], [busy.id, busy]]);
   const ctx: IcathosCtx = {
     cfg: { trustProxy: false } as IcathosCtx['cfg'],
-    accounts: { owner: { kind: 'none' } }, // no owner named: pause and resume stay open to any session (S4-M4, decision B)
+    // The caller is always the named owner here, so pause and resume reach the office (Sky's G(b) makes
+    // them the owner's alone). Who may is tested in icathos-owner-route.test.ts.
+    accounts: { get owner() { return { kind: 'named' as const, id: caller }; } },
     desktopProof: { matches: () => false }, // no desktop app here (S4-M4)
     workerFloor: (id) => [...floors.values()].find((f) => f.workers.get(id)),
     floors,
@@ -71,6 +73,8 @@ function office(opts: { pausable?: boolean } = {}) {
 }
 
 let account = 0;
+/** The account of the call under way (the stand-in office names it the owner). */
+let caller = '';
 async function call(ctx: IcathosCtx, body: unknown, over: { headers?: Record<string, string | undefined>; method?: string; raw?: string; account?: string; now?: () => number } = {}) {
   const headers: Record<string, string | undefined> = { origin: ORIGIN, host: HOST, 'content-type': 'application/json', 'x-icathos': '1', ...over.headers };
   for (const k of Object.keys(headers)) if (headers[k] === undefined) delete headers[k];
@@ -79,6 +83,7 @@ async function call(ctx: IcathosCtx, body: unknown, over: { headers?: Record<str
   const out = { status: 0, text: '' };
   const res = { writeHead: (s: number) => { out.status = s; return res; }, end: (b: string) => { out.text = b; } } as unknown as http.ServerResponse;
   const id = over.account ?? `acct-${++account}`; // a fresh rate-limit bucket per call unless shared on purpose
+  caller = id;
   await handleIcathosCommand(ctx, { req, res, url: new URL(`http://x${ICATHOS_COMMAND_PATH}`), path: ICATHOS_COMMAND_PATH, session: { account: { id, name: 'Sky' } } } as never, over.now);
   return { status: out.status, json: out.text ? JSON.parse(out.text) : undefined };
 }

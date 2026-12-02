@@ -12,7 +12,8 @@ const MAX_INVITES = 100;
 
 /**
  * Who the owner is (S4-M4):
- * - none: never named, or cleared at the terminal with `owner none` (pause and resume stay open, decision B);
+ * - none: never named, or cleared at the terminal with `owner none`. Owner commands, pause and resume
+ *   (Sky's G(b)) and shell workers (H(b), option (i)) are refused for everyone;
  * - named: the owner's account exists;
  * - missing: the named account was revoked or is gone. Everything owner-only, pause and resume included,
  *   is refused until the terminal names a new owner or runs `owner none`.
@@ -354,8 +355,21 @@ Works while the office runs: it picks up the changes within seconds.
 
 const day = (t: number) => new Date(t).toISOString().slice(0, 16).replace('T', ' ');
 
+/**
+ * The variables the office puts in every worker's environment, shells included (workers/manager.ts).
+ * LIMIT: they show that this process was started inside an office worker's terminal, not who runs it;
+ * anyone in that terminal can unset them. The real barrier is that shell workers are the owner's alone
+ * (office/shell-access.ts); this refusal is a second line.
+ */
+export const OFFICE_WORKER_ENV = ['AGENT_OFFICE_WORKER_ID', 'AGENT_OFFICE_HOOK_URL', 'AGENT_OFFICE_HOOK_TOKEN'] as const;
+
+/** The first office-worker marker set in `env`, or undefined when this is not an office-opened terminal. */
+export function inOfficeShell(env: Record<string, string | undefined>): string | undefined {
+  return OFFICE_WORKER_ENV.find((k) => !!env[k]);
+}
+
 /** `agent-office accounts`: exits 0 when done, 1 when it couldn't, 2 for a usage error. */
-export function accountsCommand(argv: string[]): number {
+export function accountsCommand(argv: string[], env: Record<string, string | undefined> = process.env): number {
   // An office started in this project keeps its accounts here; one started anywhere else, in its home.
   let dir = existsSync(path.join(process.cwd(), '.agent-office', 'config.json')) ? process.cwd() : officeHome();
   let admin = false;
@@ -434,15 +448,19 @@ export function accountsCommand(argv: string[]): number {
         console.log(`Owner: ${ownerText(accounts)}`);
         return 0;
       }
+      // Never from inside a terminal the office itself opened (a shell worker): those are reachable over
+      // the network. The office marks every worker's environment (workers/manager.ts). See the limit below.
+      const marker = inOfficeShell(env);
+      if (marker) return fail(`refusing to change the owner from inside a terminal the office opened (${marker} is set). Run it in a terminal of your own on this machine.`);
       if (arg === 'none') {
         accounts.setOwner(undefined);
-        console.log('No owner now: merge, deploy and update from Icathos are refused for everyone, and pause and resume are open to anyone signed in (decision B).');
+        console.log('No owner now: merge, deploy and update from Icathos, pause and resume, and shell workers are refused for everyone until an owner is named.');
         return 0;
       }
       const a = accounts.byName(arg);
       if (!a) return fail(`there's no account called ${arg}`);
       accounts.setOwner(a.id);
-      console.log(`${a.name} is the owner now: the one account that may merge, deploy and update from Icathos.`);
+      console.log(`${a.name} is the owner now: the one account that may merge, deploy and update from Icathos, pause and resume workers, and use shell workers.`);
       return 0;
     }
     default:

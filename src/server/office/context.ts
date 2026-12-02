@@ -145,8 +145,10 @@ export interface People {
   stillIn(c: Client): boolean;
   signOut(c: Client): void;
   onlineAccounts(): Set<string>;
-  /** Tells each admin what the accounts are now, and everyone whether they're (still) an admin. */
+  /** Tells each admin what the accounts are now, and everyone whether they're (still) an admin or the owner. */
   accountsChanged(): void;
+  /** Detaches everyone who may no longer use the shell workers they're attached to (office/shell-access.ts); how many. */
+  sweepShellViewers(): number;
 }
 
 /** Going between floors (office/navigation.ts). */

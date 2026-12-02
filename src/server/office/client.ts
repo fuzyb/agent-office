@@ -14,6 +14,8 @@ export interface Client {
   accountId?: string;
   /** Whether this person was last told they're an admin (see `me`). */
   admin: boolean;
+  /** Whether this person was last told they're the owner (see `me`); shells are the owner's alone. */
+  owner?: boolean;
   /** Signed out while connected; whatever it still sends is dropped until the socket closes. */
   out?: boolean;
   attached: Set<string>;

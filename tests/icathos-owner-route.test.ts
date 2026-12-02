@@ -13,7 +13,7 @@ import { Readable } from 'node:stream';
 import { Accounts, accountsCommand } from '../src/server/accounts.js';
 import { handleIcathosCommand, ICATHOS_COMMAND_PATH, type CommandFloor, type IcathosCtx } from '../src/server/http/routes/icathos.js';
 import {
-  confirmRefusal, DESKTOP_ONLY, NOT_WIRED, OWNER_COMMANDS, OWNER_MISSING, OWNER_ONLY_CONFIRM, ownerGate, parseOwnerCommand,
+  APPROVAL_ID_MAX, confirmRefusal, DESKTOP_ONLY, NOT_WIRED, OWNER_COMMANDS, OWNER_MISSING, OWNER_ONLY_CONFIRM, ownerGate, parseOwnerCommand,
 } from '../src/server/http/routes/icathos-owner.js';
 import type { OwnerState } from '../src/server/accounts.js';
 import { createDesktopProof, DESKTOP_PROOF_FILE, DESKTOP_PROOF_HEADER } from '../src/server/desktop-proof.js';
@@ -106,7 +106,8 @@ test('the seven owner commands parse exactly; extra or missing fields and bad va
     merge({ headSha: SHA.slice(0, 7) }), merge({ headSha: SHA.toUpperCase() }), merge({ pr: 0 }), merge({ pr: '42' }), merge({ repo: 'x' }),
     merge({ confirm: '' }), merge({ confirm: 'x'.repeat(21) }), merge({ ownerOnlyConfirm: 5 }),
     { ...VALID['approval.ask-changes'], text: '  ' }, { ...VALID['approval.ask-changes'], text: 'x'.repeat(4001) }, { ...VALID['approval.ask-changes'], workerId: 'u1' },
-    { ...VALID['approval.hold'], reason: 'x'.repeat(301) }, { type: 'approval.release' }, { type: 'approval.release', approvalId: 'a b' },
+    { ...VALID['approval.hold'], reason: 'x'.repeat(301) }, { type: 'approval.release' },
+    { type: 'approval.release', approvalId: '' }, { type: 'approval.release', approvalId: 'x'.repeat(APPROVAL_ID_MAX + 1) }, { type: 'approval.release', approvalId: 101 },
     { ...VALID['site.deploy'], scope: 'api' }, { ...VALID['site.deploy'], siteId: 'Galexii' }, { ...VALID['site.deploy'], commit: 'HEAD' },
     { ...VALID['site.deploy'], commit: '--force' }, { ...VALID['site.deploy'], cwd: '..' }, { ...VALID['site.rollback'], versionId: 'x' },
     { ...VALID['app.update'], when: 'later' }, { ...VALID['app.update'], sha: 'main' },
@@ -114,11 +115,34 @@ test('the seven owner commands parse exactly; extra or missing fields and bad va
   ]) assert.equal(parseOwnerCommand(bad), null, JSON.stringify(bad).slice(0, 100));
 });
 
+test("approval ids follow the contract's rule: a PR card's pr:<owner>/<repo>:<n>, a decision's id, 1 to 200 characters", async () => {
+  // icathos/api/approvals-protocol.ts isId (MAX_ID 200); a PR card's id is approvalIdOf(repo, pr).
+  const ids = ['pr:example/fixture:101', 'pr:fuzyb/agent-office:42', 'decision-fx-1', 'x', 'x'.repeat(APPROVAL_ID_MAX)];
+  for (const approvalId of ids) {
+    assert.deepEqual(parseOwnerCommand({ type: 'approval.release', approvalId }), { type: 'approval.release', approvalId }, approvalId.slice(0, 40));
+    assert.deepEqual(parseOwnerCommand({ type: 'approval.hold', approvalId }), { type: 'approval.hold', approvalId, reason: null });
+    assert.deepEqual(parseOwnerCommand({ type: 'approval.ask-changes', approvalId, text: 'Rename the test.' }), { type: 'approval.ask-changes', approvalId, text: 'Rename the test.' });
+  }
+  // Through the route, the owner's hold, release and ask for changes on a PR card reach the not-built answer, not a 400.
+  const o = office(OWNER);
+  for (const body of [
+    { type: 'approval.hold', approvalId: 'pr:example/fixture:101' },
+    { type: 'approval.release', approvalId: 'pr:example/fixture:101' },
+    { type: 'approval.ask-changes', approvalId: 'pr:example/fixture:101', text: 'Rename the test.' },
+  ]) {
+    const r = await call(o.ctx, body, { account: OWNER, remote: '192.168.1.20' });
+    assert.deepEqual([r.status, r.json.code], [200, 'not-available'], body.type);
+  }
+  for (const approvalId of ['', 'x'.repeat(APPROVAL_ID_MAX + 1)]) {
+    assert.equal((await call(o.ctx, { type: 'approval.release', approvalId }, { account: OWNER })).status, 400, `length ${approvalId.length}`);
+  }
+});
+
 // ── Who ──────────────────────────────────────────────────────────────────────────
 
-test('with no owner named, every owner command is refused for everyone; pause and resume stay as before', async () => {
+test("with no owner named, every owner command AND pause and resume are refused for everyone (Sky's G(b))", async () => {
   const o = office(undefined);
-  for (const body of Object.values(VALID)) {
+  for (const body of [...Object.values(VALID), { type: 'worker.pause', workerId: 'u1' }, { type: 'worker.resume', workerId: 'u1' }]) {
     for (const account of [OWNER, 'someone', null]) {
       const r = await call(o.ctx, body, { account, desktop: true });
       assert.equal(r.status, 403, `${body.type} as ${account}`);
@@ -126,8 +150,7 @@ test('with no owner named, every owner command is refused for everyone; pause an
       assert.match(r.json.message, /No owner account is set/);
     }
   }
-  assert.deepEqual((await call(o.ctx, { type: 'worker.pause', workerId: 'u1' }, { account: 'someone' })).json, { ok: true, delivered: [], refused: [] });
-  assert.deepEqual(o.pauses, ['pause:u1']);
+  assert.deepEqual(o.pauses, [], 'nobody paused anything');
 });
 
 test('another account and a shared-password guest are not the owner; nothing happens', async () => {
@@ -281,9 +304,14 @@ test("the route's own gates come first for owner commands too: same origin, JSON
 test('typed confirmation: the PR number, the owner-only line, the site and commit, the version', async () => {
   const o = office(OWNER);
   const code = async (body: unknown) => (await call(o.ctx, body, { account: OWNER, desktop: true })).json.code;
-  assert.equal(await code(merge({ confirm: '#42' })), 'not-available');
+  // The contract's rule (icathos/api/approvals-protocol.ts): exactly the number, spaces around ignored, no "#".
+  assert.equal(await code(merge({ confirm: '42' })), 'not-available');
   assert.equal(await code(merge({ confirm: ' 42 ' })), 'not-available');
-  for (const typed of ['43', '042', '4 2', 'yes', '#']) assert.equal(await code(merge({ confirm: typed })), 'confirm-mismatch', typed);
+  for (const typed of ['#42', '43', '042', '4 2', 'yes', '#', '42.0', '+42']) assert.equal(await code(merge({ confirm: typed })), 'confirm-mismatch', typed);
+  // The same for a PR card of pr:example/fixture:101: only "101".
+  const card101 = merge({ repo: 'example/fixture', pr: 101 });
+  assert.equal(await code({ ...card101, confirm: '101' }), 'not-available');
+  assert.equal(await code({ ...card101, confirm: '#101' }), 'confirm-mismatch');
   assert.equal(await code(merge({ ownerOnlyConfirm: OWNER_ONLY_CONFIRM })), 'not-available');
   assert.equal(await code(merge({ ownerOnlyConfirm: 'yes' })), 'confirm-mismatch');
   assert.equal(await code({ ...VALID['site.deploy'], confirm: 'GALEXII  F1C2A3B' }), 'not-available');
@@ -316,7 +344,11 @@ test('ownerGate on its own: a missing owner fails closed first, then owner, then
   assert.equal(ownerGate('approval.merge', named, OWNER, false)?.code, 'desktop-only');
   assert.equal(ownerGate('approval.merge', named, 'x', false)?.code, 'not-owner');
   assert.equal(ownerGate('approval.hold', named, OWNER, false), null);
-  assert.equal(ownerGate('worker.pause', none, undefined, false), null, 'never named: open (decision B)');
+  for (const who of [OWNER, 'x', undefined]) {
+    assert.equal(ownerGate('worker.pause', none, who, false)?.code, 'not-owner', "never named: closed (Sky's G(b))");
+    assert.equal(ownerGate('worker.resume', none, who, false)?.code, 'not-owner');
+  }
+  assert.equal(ownerGate('worker.pause', named, OWNER, false), null, 'the named owner pauses');
   assert.equal(ownerGate('worker.pause', named, undefined, false)?.code, 'not-owner');
   for (const type of ['worker.pause', 'worker.resume', ...OWNER_COMMANDS] as const) {
     for (const who of [OWNER, 'x', undefined]) {
@@ -414,7 +446,7 @@ test("network revocation: another admin revoking the owner over the socket leave
   }
 });
 
-test('terminal `owner none` reopens pause and resume to any signed-in session (decision B); naming a new owner makes them the owner\'s', async () => {
+test("terminal `owner none` keeps pause and resume closed for everyone (Sky's G(b)); naming a new owner makes them the owner's", async () => {
   const home = mkdtempSync(path.join(tmpdir(), 'ao-owner-none-'));
   const dataDir = path.join(home, '.agent-office');
   const [log, err] = [console.log, console.error];
@@ -427,17 +459,19 @@ test('terminal `owner none` reopens pause and resume to any signed-in session (d
     a.setOwner(sky.id);
     a.revoke(sky.id);
     assert.equal(new Accounts(dataDir).owner.kind, 'missing');
-    assert.equal(accountsCommand(['owner', 'none', '-d', home]), 0);
+    assert.equal(accountsCommand(['owner', 'none', '-d', home], {}), 0);
     const cleared = new Accounts(dataDir).owner;
     assert.deepEqual(cleared, { kind: 'none' });
-    const open = office(undefined, { owner: cleared });
-    assert.equal((await call(open.ctx, { type: 'worker.pause', workerId: 'u1' }, { account: 'someone' })).json.ok, true);
-    assert.equal((await call(open.ctx, { type: 'worker.resume', workerId: 'u1' }, { account: null })).json.ok, true);
-    assert.deepEqual(open.pauses, ['pause:u1', 'unpause:u1']);
+    const none = office(undefined, { owner: cleared });
+    for (const [type, account] of [['worker.pause', 'someone'], ['worker.resume', null], ['worker.pause', ada.id]] as const) {
+      const r = await call(none.ctx, { type, workerId: 'u1' }, { account });
+      assert.deepEqual([r.status, r.json.code], [403, 'not-owner'], `${type} as ${account}`);
+    }
+    assert.deepEqual(none.pauses, [], 'nobody paused anything');
     // Owner commands stay refused with no owner.
-    assert.equal((await call(open.ctx, VALID['approval.hold'], { account: ada.id })).json.code, 'not-owner');
+    assert.equal((await call(none.ctx, VALID['approval.hold'], { account: ada.id })).json.code, 'not-owner');
     // A new owner, named at the terminal.
-    assert.equal(accountsCommand(['owner', 'Ada', '-d', home]), 0);
+    assert.equal(accountsCommand(['owner', 'Ada', '-d', home], {}), 0);
     const named = new Accounts(dataDir).owner;
     assert.deepEqual(named, { kind: 'named', id: ada.id });
     const closed = office(undefined, { owner: named });
@@ -462,16 +496,16 @@ test('`agent-office accounts owner` names, shows and clears the owner, on this m
     const a = new Accounts(dataDir);
     const sky = await a.join(a.invite('the terminal', 'admin', 'Sky').token as string, '', 'long-enough-password');
     assert.ok(typeof sky !== 'string');
-    assert.equal(accountsCommand(['owner', 'Nobody', '-d', home]), 1);
-    assert.equal(accountsCommand(['owner', 'Sky', '-d', home]), 0);
+    assert.equal(accountsCommand(['owner', 'Nobody', '-d', home], {}), 1);
+    assert.equal(accountsCommand(['owner', 'Sky', '-d', home], {}), 0);
     assert.equal(new Accounts(dataDir).ownerAccountId, sky.id);
-    assert.equal(accountsCommand(['owner', '-d', home]), 0);
+    assert.equal(accountsCommand(['owner', '-d', home], {}), 0);
     assert.ok(out.some((l) => l === 'Owner: Sky'));
     // The terminal says plainly when the named owner's account is gone.
     new Accounts(dataDir).revoke(sky.id);
-    assert.equal(accountsCommand(['owner', '-d', home]), 0);
+    assert.equal(accountsCommand(['owner', '-d', home], {}), 0);
     assert.ok(out.some((l) => /^Owner: MISSING: the owner's account .* was revoked/.test(l)), out.join(' | '));
-    assert.equal(accountsCommand(['owner', 'none', '-d', home]), 0);
+    assert.equal(accountsCommand(['owner', 'none', '-d', home], {}), 0);
     assert.equal(new Accounts(dataDir).ownerAccountId, undefined);
   } finally {
     [console.log, console.error] = [log, err];

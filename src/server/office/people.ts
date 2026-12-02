@@ -2,6 +2,7 @@ import type { Accounts } from '../accounts.js';
 import type { Me } from '../../shared/protocol.js';
 import type { Ctx, People } from './context.js';
 import type { Client } from './client.js';
+import { shellRefusal } from './shell-access.js';
 
 /** WebSocket close code for a session that stopped counting: the account was revoked, or the shared password switched off. */
 const SIGNED_OUT = 4001;
@@ -31,12 +32,34 @@ export function people(ctx: Ctx): People {
         continue;
       }
       const me = meOf(c.accountId);
-      if (me.admin !== c.admin) {
+      if (me.admin !== c.admin || !!me.owner !== !!c.owner) {
         c.admin = me.admin;
+        c.owner = !!me.owner;
         ctx.sendTo(c, { t: 'me', me });
       }
       if (me.admin) ctx.sendTo(c, { t: 'accounts', state: (state ??= ctx.accounts.state(onlineAccounts())) });
     }
+    sweepShellViewers();
   };
-  return { meOf, stillIn, signOut, onlineAccounts, accountsChanged };
+  /**
+   * Detaches everyone who may no longer use the shell workers they are attached to (office/shell-access.ts):
+   * after an owner is named, changed, revoked or cleared at the terminal, or an account changes. Live
+   * terminal output only goes to attached viewers, so this also ends their stream. Returns how many it detached.
+   */
+  const sweepShellViewers = (): number => {
+    let n = 0;
+    for (const c of ctx.clients.values()) {
+      for (const wid of [...c.attached]) {
+        const floor = ctx.workerFloor(wid);
+        if (floor?.workers.get(wid)?.kind !== 'shell' || !shellRefusal(ctx.accounts.owner, c.accountId)) continue;
+        c.attached.delete(wid);
+        c.typingAt.delete(wid);
+        c.stale.delete(wid);
+        floor.workers.detach(wid, c.id);
+        n++;
+      }
+    }
+    return n;
+  };
+  return { meOf, stillIn, signOut, onlineAccounts, accountsChanged, sweepShellViewers };
 }

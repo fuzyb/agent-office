@@ -54,7 +54,13 @@ export type OwnerCommand =
 export type OwnerRefusalCode = 'not-owner' | 'desktop-only' | 'confirm-mismatch' | 'not-available';
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 64 && /^[\w.:-]+$/.test(v);
+/**
+ * An approval id: the contract's own rule, copied because src/ can't import icathos/ (icathos/api/
+ * approvals-protocol.ts `isId`, MAX_ID 200). A PR card's id is `pr:<owner>/<repo>:<n>` (`approvalIdOf`).
+ * The id is an opaque key: it is only compared, never used in a path, a command or a file name.
+ */
+export const APPROVAL_ID_MAX = 200;
+const isApprovalId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= APPROVAL_ID_MAX;
 const isSlug = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,62}$/.test(v);
 const REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const SHA40 = /^[0-9a-f]{40}$/;
@@ -82,18 +88,18 @@ export function parseOwnerCommand(v: unknown): OwnerCommand | null {
       return { type: 'approval.merge', repo: v.repo, pr: v.pr as number, headSha: v.headSha, method: 'squash', confirm: v.confirm, ownerOnlyConfirm: second };
     }
     case 'approval.ask-changes': {
-      if (!keysAre(v, ['type', 'approvalId', 'text']) || !isId(v.approvalId) || !isText(v.text, MAX_CHANGES)) return null;
+      if (!keysAre(v, ['type', 'approvalId', 'text']) || !isApprovalId(v.approvalId) || !isText(v.text, MAX_CHANGES)) return null;
       const text = clean(v.text);
       return text ? { type: 'approval.ask-changes', approvalId: v.approvalId, text } : null;
     }
     case 'approval.hold': {
-      if (!keysAre(v, ['type', 'approvalId'], ['reason']) || !isId(v.approvalId)) return null;
+      if (!keysAre(v, ['type', 'approvalId'], ['reason']) || !isApprovalId(v.approvalId)) return null;
       const reason = v.reason ?? null;
       if (reason !== null && !isText(reason, MAX_REASON)) return null;
       return { type: 'approval.hold', approvalId: v.approvalId, reason: reason === null ? null : clean(reason) };
     }
     case 'approval.release':
-      return keysAre(v, ['type', 'approvalId']) && isId(v.approvalId) ? { type: 'approval.release', approvalId: v.approvalId } : null;
+      return keysAre(v, ['type', 'approvalId']) && isApprovalId(v.approvalId) ? { type: 'approval.release', approvalId: v.approvalId } : null;
     case 'site.deploy':
       if (!keysAre(v, ['type', 'siteId', 'scope', 'commit', 'confirm']) || !isSlug(v.siteId) || (v.scope !== 'all' && v.scope !== 'web')) return null;
       if (typeof v.commit !== 'string' || !COMMIT.test(v.commit) || !isText(v.confirm, 120)) return null;
@@ -134,8 +140,9 @@ export function ownerGate(type: OwnerCommandType | 'worker.pause' | 'worker.resu
   // A named owner whose account is gone: everything owner-only, pause and resume included, fails closed.
   if (owner.kind === 'missing') return { status: 403, code: 'not-owner', message: OWNER_MISSING };
   if (type === 'worker.pause' || type === 'worker.resume') {
-    // Never named, or cleared at the terminal: any signed-in session may pause and resume (decision B).
-    if (owner.kind === 'none' || accountId === owner.id) return null;
+    // Sky's decision G(b) (fuzyb/ai-operations-hq#26 7337531957): fail closed. With no owner named, nobody pauses or resumes.
+    if (owner.kind === 'none') return { status: 403, code: 'not-owner', message: 'No owner account is set, so nobody can pause or resume workers. On the office\'s own machine run: agent-office accounts owner <name>.' };
+    if (accountId === owner.id) return null;
     return { status: 403, code: 'not-owner', message: 'Only the owner can pause or resume workers.' };
   }
   const ownerId = owner.kind === 'named' ? owner.id : undefined;
@@ -152,7 +159,8 @@ export function confirmRefusal(c: OwnerCommand): Refusal | null {
   const no = (message: string): Refusal => ({ status: 200, code: 'confirm-mismatch', message });
   switch (c.type) {
     case 'approval.merge':
-      if (!/^#?[1-9][0-9]{0,9}$/.test(c.confirm.trim()) || Number(c.confirm.trim().replace(/^#/, '')) !== c.pr) return no(`Type the pull request number (${c.pr}) to confirm.`);
+      // Exactly the contract's rule (icathos/api/approvals-protocol.ts): the number as typed, and nothing else (no "#").
+      if (c.confirm.trim() !== String(c.pr)) return no(`Type the pull request number (${c.pr}) to confirm.`);
       if (c.ownerOnlyConfirm !== null && c.ownerOnlyConfirm.trim() !== OWNER_ONLY_CONFIRM) return no(`For an owner-only change, type "${OWNER_ONLY_CONFIRM}".`);
       return null;
     case 'site.deploy':

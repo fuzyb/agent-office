@@ -443,8 +443,11 @@ test('settings, accounts, sign-ins and the boards answer as before', async () =>
 
   a.send({ t: 'worker.spawn', deskId: 'desk-1', provider: 'nope' });
   await warned('Unknown agent provider');
-  a.send({ t: 'worker.spawn', deskId: 'desk-1', kind: 'shell', repos: ['nope'] });
+  a.send({ t: 'worker.spawn', deskId: 'desk-1', repos: ['nope'] });
   await warned('That project is no longer in the building');
+  // A shell is the named owner's alone (S4-M4, H(b) option (i)): with no owner named, nobody opens one.
+  a.send({ t: 'worker.spawn', deskId: 'desk-1', kind: 'shell', repos: ['nope'] });
+  await warned('Shell workers are closed until an owner is named. At the office machine, run `agent-office accounts owner <name>`.');
   a.send({ t: 'worker.kill', workerId: 'nope' });
   a.send({ t: 'worker.detach', workerId: 'nope' });
   a.send({ t: 'worker.attach', workerId: 'nope' });

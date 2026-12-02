@@ -2,8 +2,8 @@
 // The first writes Icathos makes: talk to a worker or a district, pause a worker, resume it. Stage 4
 // (S4-M4) adds the owner's commands, approval.*, site.* and app.* (icathos-owner.ts): owner only, some
 // desktop only, typed confirmation, and none of them runs anything yet. Nothing else is accepted: no
-// assign, send home, hire, review or setting. Once an owner account is named, pause and resume are the
-// owner's too; while the named owner's account is gone, they're refused (fail closed).
+// assign, send home, hire, review or setting. Pause and resume are the named owner's alone (Sky's G(b)):
+// with no owner named, or the named owner's account gone, nobody may (fail closed).
 //
 // Who may: a signed-in session (the router's existing check; no new credential). Against other sites:
 //   1. the request's Origin must be this office's own (sameOrigin, as the WebSocket upgrade checks);
