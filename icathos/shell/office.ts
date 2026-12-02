@@ -45,23 +45,45 @@ export function officeConfig(value: string | undefined): OfficeConfig {
   return { office: u.origin };
 }
 
+/** A resume position as the office reads it (`<epoch>:<seq>`, its observer route's own format), once decoded. */
+const RESUME_VALUE = /^[0-9a-z-]{1,64}:\d{1,15}$/i;
+/** The literal characters a resume value may be sent with: its own, and percent-encoding (the app sends `e%3A12`). */
+const RESUME_LITERAL = /^(?:[0-9A-Za-z:-]|%[0-9A-Fa-f]{2}){1,240}$/;
+
 /**
- * Where an app request goes in the office, or null when the shell doesn't pass it through: only GET, only from
- * the app's own origin, only the two routes, only their parameters.
+ * Where an app request goes in the office, or null when the shell doesn't pass it through. Decided on the LITERAL
+ * URL the protocol handler sees, before any decoding or normalising, so nothing that isn't exactly allowed is ever
+ * fetched:
+ *   - GET only, and the literal app origin (`icathos://app`) followed by exactly `/api/observer` or `/api/whoami`
+ *     (no other spelling: no dot segments, no encoded characters in the path, no trailing slash, no fragment);
+ *   - /api/whoami: no query at all (not even an empty one);
+ *   - /api/observer: no query, or exactly one literal `resume=<value>` pair: no other key, no encoded key, no
+ *     duplicate, no empty or malformed value; the value may be percent-encoded, and decodes to the office's
+ *     `<epoch>:<seq>` form.
+ * The office is then asked for exactly that literal path and query.
  */
 export function officeTarget(office: string | null, appOrigin: string, requestUrl: string, method: string): string | null {
-  if (!office || method !== 'GET') return null;
-  let u: URL;
+  if (!office || method !== 'GET' || typeof requestUrl !== 'string') return null;
+  const prefix = `${appOrigin}/`;
+  if (!requestUrl.startsWith(prefix) || requestUrl.includes('#')) return null;
+  const rest = requestUrl.slice(appOrigin.length); // "/api/..." with its literal query
+  const q = rest.indexOf('?');
+  const path = q < 0 ? rest : rest.slice(0, q);
+  const query = q < 0 ? null : rest.slice(q + 1);
+  if (!Object.prototype.hasOwnProperty.call(OFFICE_ROUTES, path)) return null;
+  if (query === null) return `${office}${path}`;
+  if (path !== '/api/observer') return null; // whoami takes no query, not even an empty one
+  if (!query.startsWith('resume=')) return null; // the one key, literally (no %72esume, no other key first)
+  const value = query.slice('resume='.length);
+  if (!RESUME_LITERAL.test(value)) return null; // non-empty, bounded, no '&' (so no duplicate or second key), well-formed
+  let decoded: string;
   try {
-    u = new URL(requestUrl);
+    decoded = decodeURIComponent(value);
   } catch {
     return null;
   }
-  if (`${u.protocol}//${u.host}` !== appOrigin || u.username || u.password) return null;
-  const allowed = Object.prototype.hasOwnProperty.call(OFFICE_ROUTES, u.pathname) ? OFFICE_ROUTES[u.pathname] : undefined;
-  if (!allowed) return null;
-  for (const key of u.searchParams.keys()) if (!allowed.includes(key)) return null;
-  return `${office}${u.pathname}${u.search}`;
+  if (!RESUME_VALUE.test(decoded)) return null;
+  return `${office}${path}?${query}`;
 }
 
 /** The headers the app's request may pass on to the office: its Accept, nothing else. */

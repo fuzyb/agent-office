@@ -91,14 +91,18 @@ test('3. the office session never reaches the app: no Set-Cookie back, only Acce
   assert.deepEqual(forwardedRequestHeaders('text/event-stream'), { accept: 'text/event-stream' });
   assert.deepEqual(forwardedRequestHeaders(null), { accept: '*/*' });
 
+  const handler = shell('app-protocol.ts');
   const main = shell('main.ts');
   // what the app gets from an office answer is built from appResponseHeaders only, never the answer's own headers
-  const handed = [...main.matchAll(/new Response\(answer\.body, \{([^}]*)\}/g)].map((m) => m[1]);
+  const handed = [...handler.matchAll(/new Response\(answer\.body, \{([^}]*)\}/g)].map((m) => m[1]);
   assert.equal(handed.length, 1, 'one place hands an office answer to the app');
   assert.match(handed[0], /headers: appResponseHeaders\(answer\.headers\.get\('content-type'\)\)/);
-  assert.doesNotMatch(main, /answer\.headers(?!\.get\('content-type'\))/, 'no other header of the answer is read');
-  assert.doesNotMatch(main, /set-cookie|\.cookies\b|getCookie|document\.cookie/i, 'the shell never reads or moves a cookie itself');
-  assert.match(main, /headers: forwardedRequestHeaders\(request\.headers\.get\('accept'\)\)/, 'only the Accept header is forwarded');
+  assert.doesNotMatch(handler, /answer\.headers(?!\.get\('content-type'\))/, 'no other header of the answer is read');
+  assert.match(handler, /deps\.fetchOffice\(target, forwardedRequestHeaders\(request\.headers\.get\('accept'\)\)\)/, 'only the Accept header is forwarded');
+  for (const src of [handler, main]) assert.doesNotMatch(src, /set-cookie|\.cookies\b|getCookie|document\.cookie/i, 'the shell never reads or moves a cookie itself');
+  // main.ts's one office fetch passes on exactly the handler's headers, with the session's own sign-in
+  const fetches = [...main.matchAll(/ses\.fetch\(([^)]*)\)/g)].map((m) => m[1]);
+  assert.deepEqual(fetches, ["url, { credentials: 'include', redirect: 'manual', headers }"]);
   // the app's only door to the main process carries commands, nothing about the office or its session
   for (const f of ['preload.cts', 'ipc.ts']) assert.doesNotMatch(shell(f), /cookie|session|office|whoami|observer/i, f);
   assert.match(shell('preload.cts'), /exposeInMainWorld\('icathos', \{\s*command\(/);

@@ -13,10 +13,10 @@ import { app, BrowserWindow, ipcMain, protocol, session } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { createAppHandler } from './app-protocol.js';
 import { planBackend } from './backend.js';
 import { COMMAND_CHANNEL, handleCommand } from './ipc.js';
-import { appResponseHeaders, forwardedRequestHeaders, officeConfig, officeTarget, signInNavigationAllowed, signInUrl, signInWebPreferences } from './office.js';
-import { contentType, resolveAppFile } from './protocol.js';
+import { officeConfig, signInNavigationAllowed, signInUrl, signInWebPreferences } from './office.js';
 import { APP_ENTRY, APP_ORIGIN, APP_SCHEME, CSP, SCHEME_PRIVILEGES, isAppUrl, webPreferences } from './security.js';
 
 const here = import.meta.dirname; // icathos/dist/shell
@@ -127,30 +127,20 @@ void app.whenReady().then(() => {
   ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
   ses.setPermissionCheckHandler(() => false);
 
-  protocol.handle(APP_SCHEME, async (request) => {
-    // the office's two read-only routes (office.ts): fetched with this session's office sign-in, which stays
-    // here; the app gets the body as it streams, with only allowlisted headers
-    const target = officeTarget(office, APP_ORIGIN, request.url, request.method);
-    if (target) {
-      try {
-        const answer = await ses.fetch(target, { credentials: 'include', redirect: 'manual', headers: forwardedRequestHeaders(request.headers.get('accept')) });
-        const status = answer.status >= 200 && answer.status <= 599 ? answer.status : 502;
-        return new Response(answer.body, { status, headers: appResponseHeaders(answer.headers.get('content-type')) });
-      } catch {
-        return new Response('The office is not reachable', { status: 502 });
-      }
-    }
-    const file = resolveAppFile(rendererRoot, request.url);
-    if (!file) return new Response('Not found', { status: 404 });
-    try {
-      const body = await readFile(file);
-      return new Response(body, {
-        headers: { 'content-type': contentType(file) ?? 'application/octet-stream', 'content-security-policy': CSP, 'x-content-type-options': 'nosniff' },
-      });
-    } catch {
-      return new Response('Not found', { status: 404 });
-    }
-  });
+  // the app's scheme (app-protocol.ts): the bundle's files, and the office's two read-only routes (office.ts,
+  // decided on the literal URL before anything is fetched), fetched with this session's office sign-in, which stays
+  // here; the app gets the answer as it streams, with only allowlisted headers
+  protocol.handle(
+    APP_SCHEME,
+    createAppHandler({
+      office,
+      appOrigin: APP_ORIGIN,
+      rendererRoot,
+      csp: CSP,
+      readFile: (file) => readFile(file),
+      fetchOffice: (url, headers) => ses.fetch(url, { credentials: 'include', redirect: 'manual', headers }),
+    }),
+  );
 
   ipcMain.handle(COMMAND_CHANNEL, (event, payload: unknown) => handleCommand(event.senderFrame?.url, payload));
 
