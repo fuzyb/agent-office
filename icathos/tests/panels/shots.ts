@@ -16,6 +16,7 @@ import { chromium, type Page } from 'playwright-core';
 import { preview } from 'vite';
 import { CaptureRefused, guardedRecorder, guardedScreenshot, type CaptureTarget } from './capture-guard.js';
 import { NEW_TEAM_MESSAGE, sideChecks } from './side-checks.js';
+import { talkChecks } from './talk-checks.js';
 
 interface Shot {
   name: string;
@@ -314,9 +315,12 @@ export async function run(out: string, port: number): Promise<{ failures: string
     // The side panels: rundown, districts, unit card, chat bar, team channel.
     await sideChecks(browser, (page, query) => open(page, port, query), (page, name) => shoot(page, name), (ok, what) => check(failures, ok, what), results);
 
+    // Live Talk: the chat bar's Send through the office's command route, answered here as the route answers.
+    await talkChecks(browser, (page, query) => open(page, port, query), (page, name) => shoot(page, name), (page) => guardedRecorder(page, target, 10), (name) => resolve(out, name), (ok, what) => check(failures, ok, what), results);
+
     // A short recording (page frames only, through the guard): units are selected in turn (as clicks on the map would), the card follows;
-    // the chat bar shows the owner's thread with the Chief, the district and the unit (Send stays
-    // disabled: live Talk waits for the owner); a team message arrives in the team channel; Send home
+    // the chat bar shows the owner's thread with the Chief, the district and the unit (live sends are
+    // in talk-recording.webm); a team message arrives in the team channel; Send home
     // asks to confirm; a usage reading arrives; the store goes "Resyncing · not live" and back.
     {
       const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });

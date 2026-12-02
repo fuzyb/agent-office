@@ -47,8 +47,9 @@ panels.select(workerId);
   say "not live". Nothing from it shows before the first v1 snapshot.
 - `onCommand(command)` sends the unit card's commands (`worker.send-home`) and resolves with the
   contract's `CommandResult`. Without it the panels have no command channel, and Send home says so.
-  Every result, including a refusal such as `busy` or `not-available`, is said on screen. The chat
-  bar sends nothing: live Talk (`talk.send`) waits for the owner's decision.
+  Every result, including a refusal such as `busy` or `not-available`, is said on screen.
+- `talk` is where the chat bar's Send goes (see "Live Talk" below). By default it's the office's
+  command route in a browser, and unavailable inside the desktop shell.
 - `setReducedMotion(r)` follows the scene's `?motion=reduced`; the system setting and the scene's
   `ic-reduced-motion` class already turn transitions off.
 - Every class is prefixed `icp-`; the stylesheets (`panels.css`, `side.css`) are imported by `index.ts`.
@@ -101,8 +102,8 @@ panels.select(workerId);
   the native `disabled` attribute and its reason in the tooltip and a described-by note, and the side
   panels show that reason as text under the buttons. That covers Approvals (not in the feed yet),
   Update & restart (no command until Stage 4), Assign (the office has no assign command), Pause (comes
-  later), Send and the message box (live Talk waits for the owner's decision), and Send home when
-  there's no command channel.
+  later), Send and the message box inside the desktop shell ("Talk isn't available in the desktop app
+  yet.") or before there's a target, and Send home when there's no command channel.
   Nothing here merges anything (merging is Stage 4).
 - Data reaches the DOM through `textContent` only (a test bans `innerHTML`).
 - Keyboard: every available control is reachable with Tab, with a visible cyan focus ring, and data
@@ -121,7 +122,8 @@ panels.select(workerId);
 | Unit card | the selected worker: name, role and provider; its state (Working, Needs you, Done, or "State unavailable"); its blocker; its linked task's title and `progress` ("No task linked", "Its task is not in the snapshot" and "No progress reported" are said as such, never 0%); `lastMessage`, with its age "unknown"; and "provider usage, shared by all Claude/Codex workers" |
 | Team channel | the track stream's `messages` with `channel === 'team'`: time (owner's zone), from → to (coloured by the unit's provider when the v1 snapshot has it), text, and an attachment count; the newest 20, scrolled to the newest. "not in the feed yet" without the stream or its `team` feed; "No worker-to-worker messages yet." when the feed is on and empty |
 | Chat thread | the owner's `chat` messages with the current target, both ways, oldest first (the contract's `threadWith` rule). "not in the feed yet" without the stream or its `chat` feed; "No messages with … yet." when empty |
-| Chat targets | "Chief" is a worker whose role is chief (Claude first); the unit is the selection; the district is the one in view in the top bar (its id in title case). All three only choose the thread: Send is disabled until live Talk |
+| Chat targets | "Chief" is a worker whose role is chief (Claude first); the unit is the selection; the district is the one in view in the top bar (its id in title case). Send sends to the chosen one: the unit, the Chief, or every unit in the district |
+| Chat status line | the office's answer to the last Send, in its own words: "Sending to …", "Sent to …", "Not sent. <each refusal>", "Not sent: <why>" (see "Live Talk") |
 
 ## The contract: icathos/api, on main
 
@@ -155,6 +157,35 @@ Backend's Stage 3 contract (`icathos/api/track.ts`, fuzyb/agent-office#40) is on
 - The temporary mirror (`track-shim.ts`) and its copied fixture (`track-fixture.ts`) are deleted;
   `tests/panels/talk-view.test.ts` checks they're gone.
 
+## Live Talk
+
+The chat bar's Send is live in a browser (`talk-client.ts`, `chatbar.ts`). It sends the contract's
+`talk.send` (`TrackCommand` in `icathos/api/track-protocol.ts`) to the office's command route,
+`POST /api/icathos/command` (fuzyb/agent-office#49):
+- **The request:** same origin, `credentials: 'same-origin'` (the page's existing session, nothing
+  added), `content-type: application/json`, `x-icathos: 1`, and a body of exactly
+  `{ type: 'talk.send', target, text }`. The target is `{ kind: 'worker', workerId }` for the unit or
+  the Chief and `{ kind: 'district', districtId }` for the district.
+- **Nothing shows as sent until the office says it was delivered.** While a send is out, the status line
+  says "Sending to …" and a second Enter or click sends nothing more. Only a 200 answer with `ok: true`
+  and someone in `delivered` counts as sent; then the box clears. Every other answer keeps the text in the
+  box and says why, in the server's own words where it gives them:
+  - refused per worker (`ok: true`, nobody delivered): busy (mid-turn, still starting, or a prompt open
+    in its terminal), paused, not running, a shell: "Not sent. <the server's message>";
+  - the whole command refused (`ok: false`, e.g. an unknown worker or district): "Not sent: <message>";
+  - 429: "Not sent: Too many messages in the last minute; wait a minute and try again.";
+  - any other HTTP status: "Not sent: The office refused the request (HTTP n: …)";
+  - no answer, or one that can't be read: "Not sent: …", never a guess that it went.
+- **A district** may be delivered to some units and refused by others; the status says who got it and
+  who didn't, with each refusal's reason.
+- **Inside the desktop shell** (its preload exposes `window.icathos`), the shell doesn't forward this route
+  yet, so Send and the box are disabled with "Talk isn't available in the desktop app yet." and nothing is
+  requested.
+- The preview has no office behind it, so a send there fails and says so. `tests/panels/talk-checks.ts`
+  answers the route in the browser with the route's own answer shapes and checks every request;
+  `tests/panels/talk-client.test.ts` covers the request and every answer in Node.
+- Pause and Resume stay disabled until the office's Pause (fuzyb/agent-office#47) lands.
+
 ## What came from the Scene desk's HUD branch (reference only)
 
 The Scene desk built an earlier HUD on `icathos/scene-hud` (`bd4c00b`, unapproved, stacked on Scene's
@@ -182,8 +213,8 @@ adapted:
   `updateTrack`; until then they say "not in the feed yet".
 - **Per-worker usage**: the unit card shows "provider usage, shared by all Claude/Codex workers".
 - **A timestamp on the last message**: until there is one, its age is "unknown".
-- **Talk** (to a unit or a district): `talk.send` is in fuzyb/agent-office#40; going live waits for
-  the owner's decision.
+- **Talk** (to a unit or a district): live in a browser through fuzyb/agent-office#49's route (see
+  "Live Talk"); the desktop shell doesn't forward that route yet.
 - **Media**: no screenshots or recordings on workers or tasks, so the card's media box says none are reported.
 
 ## Commands (from the repository root)
@@ -201,7 +232,8 @@ The screenshot run serves the build with `vite preview` on the given port and st
 uses the system Chrome (`ICATHOS_CHROME` to point elsewhere), the fixture's fixed clock, and checks
 what the top bar and side panels say (`side-checks.ts`), that nothing overlaps at 1366×768, the
 chat threads for the Chief, the unit and the district, the team channel (with no track stream, a
-not-live one, and a new message landing in view), Send sending nothing, Send home and its refusal,
+not-live one, and a new message landing in view), live Talk (`talk-checks.ts`: the request, delivered,
+each refusal, the rate limit, a district, one send at a time, the desktop shell), Send home and its refusal,
 Pause doing nothing, the Tab order and focus ring,
 focus surviving a data update, and reduced motion. The recording is encoded by Chrome's own
 MediaRecorder from captured frames, so no ffmpeg or download is needed.

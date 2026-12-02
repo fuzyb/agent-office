@@ -17,7 +17,8 @@
 // Stage 3: `updateTrack(track, status)` takes the track stream (icathos/api/track.ts: messages for the
 // chat thread and the team channel). Without it, those say "not in the feed yet".
 import { mountBoard } from '../board/index.js';
-import { createChatBar } from './chatbar.js';
+import { createChatBar, type TalkChannel } from './chatbar.js';
+import { inDesktopShell, sendTalk, TALK_NOT_IN_SHELL, type FetchLike } from './talk-client.js';
 import type { SyncStatus } from '../api/client.js';
 import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
 import type { WorkerId } from '../api/model.js';
@@ -50,10 +51,25 @@ export interface PanelsOptions {
   /** Turn transitions off (the system setting already does; this is for ?motion=reduced). */
   reducedMotion?: boolean;
   /**
-   * Sends a unit-card or chat command (Talk, Send home) and resolves with the contract's result.
-   * Without it, the panels have no command channel and those buttons say so.
+   * Sends a unit-card command (Send home) and resolves with the contract's result. Without it, the
+   * panels have no command channel and Send home says so.
    */
   onCommand?(command: Command): Promise<CommandResult>;
+  /**
+   * Where the chat bar's Send goes. By default: in a browser, the office's command route
+   * (POST /api/icathos/command, talk-client.ts); inside the desktop shell, which doesn't forward
+   * that route yet, unavailable with that reason. The preview and the tests pass their own.
+   */
+  talk?: TalkChannel;
+}
+
+/** The default talk channel for this page (see `PanelsOptions.talk`). */
+export function defaultTalk(): TalkChannel {
+  const g = globalThis as unknown as { fetch?: FetchLike; window?: unknown };
+  if (inDesktopShell(g.window)) return { unavailable: TALK_NOT_IN_SHELL };
+  const f = g.fetch;
+  if (typeof f !== 'function') return { unavailable: "This page can't reach the office." };
+  return { send: (c) => sendTalk(c, (url, init) => f.call(globalThis, url, init)) };
 }
 
 export interface Panels {
@@ -106,7 +122,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
 
   const send = opts.onCommand ? (c: Command) => opts.onCommand!(c) : undefined;
   const left = createLeftColumn();
-  const chat = createChatBar();
+  const chat = createChatBar(opts.talk ?? defaultTalk());
   const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit') });
 
   const origin = h('div', { class: 'icp-origin', role: 'note', hidden: true });
