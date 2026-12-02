@@ -15,7 +15,7 @@ desk's, and the panels never edit it.
 import { mountPanels } from '../panels/index.js';
 
 const panels = mountPanels(document.getElementById('app')!, {
-  onSelectWorker: (id) => highlightUnit(id), // a panel picked a unit (board card, later PRs)
+  onSelectWorker: (id) => highlightUnit(id), // a panel picked a unit (a Task board card)
   reducedMotion: motion.reduced,
   onCommand: (command) => sendCommand(command), // resolves with the contract's CommandResult
 });
@@ -31,6 +31,13 @@ panels.select(workerId);
   `state`. Before the first snapshot (`state === null`) the panels show "Connecting… · not live"
   and no figures.
 - `select(id)` is the map's unit selection; the unit card shows that unit (or asks for one).
+- **The Task board** (`../board/`) is mounted inside the overlay, hidden. The top bar's **Task board**
+  tab opens it over the map and the HUD (`showBoard(true)`; the HUD behind it is hidden from the eye,
+  the pointer and Tab), on the same snapshots. Back to map and Escape close it, and focus returns to the
+  tab. A click on a card closes it and calls `onSelectWorker(ownerId)`; on the app page that is the
+  map's own `icathos:select-request`, so the map highlights the unit and its `icathos:selection`
+  answer reaches the unit card. Without `onSelectWorker` (the preview, which has no map) the panels
+  select the unit themselves. Nothing changes on the Scene side.
 - `onCommand(command)` sends the unit card's and chat bar's commands (`worker.talk`,
   `worker.send-home`) and resolves with the contract's `CommandResult`. Without it the panels have no
   command channel, and Send and Send home say so. Every result, including a refusal such as `busy` or
@@ -85,7 +92,7 @@ panels.select(workerId);
 - **A command known to be unavailable is disabled, with its reason, and can't be clicked.** It gets
   the native `disabled` attribute and its reason in the tooltip and a described-by note, and the side
   panels show that reason as text under the buttons. That covers Approvals (not in the feed yet),
-  Update & restart (no command until Stage 4), the Task board tab (its screen comes next), Assign (comes with the Task board), Pause (comes
+  Update & restart (no command until Stage 4), Assign (the office has no assign command), Pause (comes
   later), District talk (not in the API), and Send / Send home when there's no command channel.
   Nothing here merges anything (merging is Stage 4).
 - Data reaches the DOM through `textContent` only (a test bans `innerHTML`).
@@ -139,8 +146,7 @@ adapted:
 - **From `hud.css`:** the `max-height: 800px` and `max-width: 1400px` breakpoints. Here they tighten
   the glass panels and the top bar, so 1366×768 stays on one row with nothing overlapping (a browser
   check guards it).
-- **From `hud.ts`:** the mockup's "Task board" tab in the top bar. Here it's disabled, with its
-  reason, until the board screen exists.
+- **From `hud.ts`:** the mockup's "Task board" tab in the top bar. It opens the Task board (see "The mount point").
 
 ## Contract needs (raised through the Claude Chief to the Backend desk)
 
@@ -166,7 +172,8 @@ npx tsc -p icathos/panels/tsconfig.json                      # typecheck (panels
 node --import tsx --test icathos/tests/panels/*.test.ts      # tests
 npx vite build --config icathos/panels/vite.config.ts        # preview build to icathos/dist/panels-preview
 npx vite --config icathos/panels/vite.config.ts              # preview dev server on 127.0.0.1:4805 (ICATHOS_PANELS_PORT)
-node --import tsx icathos/tests/panels/shots.ts <out-dir> 4796  # screenshots, DOM and keyboard checks, recording
+node --import tsx icathos/tests/panels/shots.ts <out-dir> 4796  # screenshots, DOM and keyboard checks, recordings
+node --import tsx icathos/tests/panels/app-board-shots.ts <out-dir> 4813  # the Task board over the real map (see ../board/README.md)
 ```
 
 The screenshot run serves the build with `vite preview` on the given port and stops it afterwards. It
