@@ -184,7 +184,8 @@ The chat bar's Send is live in a browser (`talk-client.ts`, `chatbar.ts`). It se
 - The preview has no office behind it, so a send there fails and says so. `tests/panels/talk-checks.ts`
   answers the route in the browser with the route's own answer shapes and checks every request;
   `tests/panels/talk-client.test.ts` covers the request and every answer in Node.
-- Pause and Resume stay disabled until the office's Pause (fuzyb/agent-office#47) lands.
+- Pause and Resume are not part of live Talk: the unit card's Pause stays disabled here. The office's
+  Pause (fuzyb/agent-office#47) is on main; wiring the buttons to it is its own PR.
 
 ## What came from the Scene desk's HUD branch (reference only)
 

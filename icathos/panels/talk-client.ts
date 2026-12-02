@@ -13,23 +13,23 @@
 // Where it's available: in a browser on the office's origin. Inside the Electron shell (its
 // preload exposes `window.icathos`), the shell doesn't forward this route yet, so Talk is
 // unavailable there, with that reason.
-import type { TrackCommand } from '../api/track-protocol.js';
+import type { TalkRefusal, TrackCommand } from '../api/track-protocol.js';
 
 export const COMMAND_PATH = '/api/icathos/command';
 export const TALK_NOT_IN_SHELL = "Talk isn't available in the desktop app yet.";
 
-/** One worker the server didn't type the message to, and why (the server's own words). */
-export interface TalkRefusal {
-  workerId: string;
-  code: string;
-  message: string;
-}
+/**
+ * One worker the server didn't type the message to, and why (the server's own words): the contract's
+ * `TalkRefusal`, read off the wire, so its `code` is kept as whatever string the server sent (only
+ * the message is shown).
+ */
+export type Refusal = Pick<TalkRefusal, 'workerId' | 'message'> & { code: string };
 
 export type TalkOutcome =
   /** Delivered to at least one worker; `refused` lists any the message didn't reach. */
-  | { kind: 'sent'; delivered: string[]; refused: TalkRefusal[] }
+  | { kind: 'sent'; delivered: string[]; refused: Refusal[] }
   /** Delivered to no one: each refusal says why. */
-  | { kind: 'refused'; refused: TalkRefusal[] }
+  | { kind: 'refused'; refused: Refusal[] }
   /** The whole command was refused, or the request failed: plain words, nothing was sent. */
   | { kind: 'error'; code: string | null; message: string };
 
@@ -38,7 +38,7 @@ export type FetchLike = (url: string, init: { method: string; credentials: 'same
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown, max = 500): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 
-function refusals(v: unknown): TalkRefusal[] {
+function refusals(v: unknown): Refusal[] {
   if (!Array.isArray(v)) return [];
   return v.flatMap((r) => (isObj(r) && str(r.workerId, 64) && str(r.message) ? [{ workerId: str(r.workerId, 64)!, code: str(r.code, 40) ?? 'refused', message: str(r.message)! }] : []));
 }

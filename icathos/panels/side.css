@@ -416,6 +416,22 @@
   font-size: 13px;
 }
 
+/* While the office is answering: Send reads as busy (one send at a time), the status line is cyan. */
+.icp-send[aria-busy='true'] {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.icp-chat[data-sending] .icp-chat-status {
+  color: var(--icp-cyan);
+}
+
+/* Not sent (refused, rate-limited, unreachable): said in the warning colour, never like a send. */
+.icp-chat:not([data-sending])[data-outcome='refused'] .icp-chat-status,
+.icp-chat:not([data-sending])[data-outcome='error'] .icp-chat-status {
+  color: var(--icp-warn);
+}
+
 .icp-channel {
   flex: 0 1 420px;
   background: var(--icp-glass-strong);
