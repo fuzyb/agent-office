@@ -19,7 +19,7 @@ export interface Shot {
   name: string;
   width: number;
   height: number;
-  /** Query string for the page (clock=manual is added). */
+  /** Query string for the page (clock=manual and feed=fixture are added: these shots are of the fixture). */
   query?: string;
   /** Manual-clock milliseconds to run before the shot. */
   at: number;
@@ -64,7 +64,7 @@ export async function takeShots(out: string, port: number, shots: Shot[]): Promi
   try {
     for (const s of shots) {
       // the app page only: opened on its own loopback origin, capture APIs disabled inside it
-      const page = await openAppPage(browser, app, `/?clock=manual${s.query ? `&${s.query}` : ''}`, { viewport: { width: s.width, height: s.height }, deviceScaleFactor: 1, timezoneId: 'America/New_York', locale: 'en-US' });
+      const page = await openAppPage(browser, app, `/?clock=manual&feed=fixture${s.query ? `&${s.query}` : ''}`, { viewport: { width: s.width, height: s.height }, deviceScaleFactor: 1, timezoneId: 'America/New_York', locale: 'en-US' });
       const errors: string[] = [];
       page.on('pageerror', (e) => errors.push(String(e)));
       page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
