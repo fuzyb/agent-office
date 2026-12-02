@@ -208,6 +208,23 @@ test("C's probe 2: a turn starting while the last one settles ends that one now,
   assert.equal(turns.openTurns().length, 0);
 });
 
+test("the Scene desk's probe (blocker 1): a whole next turn inside the read delay; A + B is the real change, not 90 for 50", async (t) => {
+  const dir = tmp(t);
+  const { turns } = office(dir, { t: T0 }, 60);
+  const w = worker({ usage: usage({ output: 100 }) });
+  go(turns, w, 'working');
+  w.info.usage = usage({ output: 110 }); // A's work: 100 → 110
+  go(turns, w, 'done');
+  go(turns, w, 'working'); // B starts at once (the queue's next task, a chained prompt, a /tell)
+  w.info.usage = usage({ output: 150 }); // B's work: 110 → 150
+  go(turns, w, 'done'); // B ends before A's delayed read would have run
+  await new Promise((r) => setTimeout(r, 150)); // A's old timer and B's own read are both past
+  const [a, b] = records(dir).map((r) => r.tokens?.output);
+  assert.deepEqual([a, b], [10, 40], 'A 10 and B 40 (at fc04c71: A 50 and B 40)');
+  assert.equal(a! + b!, 150 - 100, 'the two records add up to the real change');
+  assert.equal(records(dir).length, 2, 'each written once');
+});
+
 test('unknown, not 0: a total still loading (incomplete) makes the turn unknown; reasoning is measured only where reported', (t) => {
   assert.equal(turnTokens(usage({ input: 1 }), usage({ input: 5, incomplete: true })), null);
   assert.equal(turnTokens(usage({ input: 1, incomplete: true }), usage({ input: 5 })), null);
