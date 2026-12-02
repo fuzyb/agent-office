@@ -221,3 +221,44 @@ tstore.connect();
   - **Versioning:** `feeds.standups` is optional, so feeds written for track v1 still type-check and read as "not
     in the feed". **`TRACK_VERSION` is now 2**, because a track-v1 reducer would throw on the new events. Compare
     against the constant, not a literal.
+
+## Stage 4: the approvals stream (API v2, part 1: contract and fixtures only)
+
+The design is `../docs/stage4-plan.md`, section 1.6. **v1 and the track are unchanged:** `API_VERSION` stays `1`
+and `TRACK_VERSION` stays `2`. Approvals are a third stream with its own `APPROVALS_VERSION`, `epoch` and `seq`.
+
+- `approvals.ts`: the `Approval` read model, the events `approval.upsert` and `approval.remove`, the reducer
+  `applyApprovalEvent`, `approvalProblem`, and the tray helpers `mergeBlockers` and `trayOrder`;
+- `approvals-protocol.ts`: `approvals-hello`, `approvals-snapshot`, `approvals-resumed`, `approvals-events`,
+  `approval-command` and `approval-command-result`, the four commands, `parseApprovalCommand` and `approvalRefusal`;
+- `../server/approvals-adapter.ts`: `handleApprovalsMessage` and the FAKE `FakeApprovalsBackend`;
+- `../server/fixtures.ts`: `FIXTURE_APPROVALS` and `createFixtureApprovalsBackend()` (FIXTURE data, on `example/fixture`).
+
+**Nothing executes.** No adapter in this build merges, holds, releases or sends anything. Every valid command is
+refused by `approvalRefusal` or answered `not-available`. Running them needs the owner check and the desktop-only
+route (S4-M4) and the owner's merge service (S4-M3).
+
+- **Kinds.** `pr` carries `repo`, `pr` and the full 40-character `headSha`. `decision` and `spend` carry none of
+  them, have no verdict or merge order, and are read-only in Stage 4: show them and link out (`link` is only ever a
+  GitHub pull request or issue page).
+- **True records only.** `applyApprovalEvent` throws on a record `approvalProblem` refuses:
+  - a review or checks of another commit than the head;
+  - a verdict its reviews don't support (`approve` needs `needed` approvals and no `changes`);
+  - `passing` checks with a failure;
+  - more than 12 owner-only reasons, or one over 300 characters.
+- **Not in the feed.** `inFeed: false` means approvals aren't reported. Say so, and never read the empty list as
+  "nothing waiting". Against an office without this stream, `approvals-hello` gets the v1 `invalid-message`
+  error.
+- **The commands** go as `{ type: 'approval-command', id, command }`:
+  - `approval.merge`: `{ approvalId, repo, pr, headSha, method: 'squash', confirm, ownerOnlyConfirm }`.
+    - `confirm` is what the owner typed: the PR number, with or without `#`.
+    - When `ownerOnly` is not empty, `ownerOnlyConfirm` must be exactly `OWNER_ONLY_CONFIRM`.
+  - `approval.ask-changes`: `{ approvalId, repo, pr, headSha, text }`, for the author worker.
+  - `approval.hold`: `{ approvalId, reason }`.
+  - `approval.release`: `{ approvalId }`.
+- **Refusals.** Each one has a `code`, plain words and `reasons`:
+  - `changed`: the repo, PR or head differs from the card. Say "changed since you looked".
+  - `confirm-mismatch`, `held`, `not-mergeable` (every blocker listed), `invalid-transition`, `unknown-approval`,
+    `not-owner`, `not-available`.
+  - Show every refusal. The tray can call `approvalRefusal` and `mergeBlockers` to disable a button for the
+    same reason the server would refuse, but the office runs every check again, against GitHub, on the click.
