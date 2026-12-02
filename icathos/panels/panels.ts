@@ -18,7 +18,7 @@
 // chat thread and the team channel). Without it, those say "not in the feed yet".
 import { mountBoard } from '../board/index.js';
 import { createChatBar, type TalkChannel } from './chatbar.js';
-import { inDesktopShell, NO_OFFICE, PAUSE_NOT_IN_SHELL, sendControl, sendTalk, TALK_NOT_IN_SHELL, type ControlChannel, type FetchLike } from './talk-client.js';
+import { NO_OFFICE, sendControl, sendTalk, type ControlChannel, type FetchLike } from './talk-client.js';
 import type { SyncStatus } from '../api/client.js';
 import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
 import type { WorkerId } from '../api/model.js';
@@ -67,22 +67,21 @@ export interface PanelsOptions {
    */
   media?(): readonly DeepReadonly<MediaRef>[];
   /**
-   * Where the chat bar's Send goes. By default: in a browser, the office's command route
-   * (POST /api/icathos/command, talk-client.ts); inside the desktop shell, which doesn't forward
-   * that route yet, unavailable with that reason. The preview and the tests pass their own.
+   * Where the chat bar's Send goes. By default, the office's command route (POST /api/icathos/command,
+   * talk-client.ts): in a browser on the office's origin, and inside the desktop shell, which forwards that
+   * one route (icathos/shell/office.ts). The preview and the tests pass their own.
    */
   talk?: TalkChannel;
   /**
-   * Where the unit card's Pause and Resume go. By default, like `talk`: in a browser, the office's
-   * command route; inside the desktop shell, unavailable with that reason.
+   * Where the unit card's Pause and Resume go. By default, like `talk`: the office's command route, in a
+   * browser and inside the desktop shell.
    */
   control?: ControlChannel;
 }
 
-/** This page's way to the office's command route, or why there is none (the desktop shell, no fetch). */
-function officeFetch(inShell: string): FetchLike | { unavailable: string } {
-  const g = globalThis as unknown as { fetch?: FetchLike; window?: unknown };
-  if (inDesktopShell(g.window)) return { unavailable: inShell };
+/** This page's way to the office's command route (a browser's, or the desktop shell's forward), or why there is none. */
+function officeFetch(): FetchLike | { unavailable: string } {
+  const g = globalThis as unknown as { fetch?: FetchLike };
   const f = g.fetch;
   if (typeof f !== 'function') return { unavailable: NO_OFFICE };
   return (url, init) => f.call(globalThis, url, init);
@@ -90,13 +89,13 @@ function officeFetch(inShell: string): FetchLike | { unavailable: string } {
 
 /** The default talk channel for this page (see `PanelsOptions.talk`). */
 export function defaultTalk(): TalkChannel {
-  const f = officeFetch(TALK_NOT_IN_SHELL);
+  const f = officeFetch();
   return typeof f === 'function' ? { send: (c) => sendTalk(c, f) } : f;
 }
 
 /** The default Pause and Resume channel for this page (see `PanelsOptions.control`). */
 export function defaultControl(): ControlChannel {
-  const f = officeFetch(PAUSE_NOT_IN_SHELL);
+  const f = officeFetch();
   return typeof f === 'function' ? { send: (c) => sendControl(c, f) } : f;
 }
 

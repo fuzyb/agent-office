@@ -28,11 +28,7 @@ export const MEDIA_NOT_IN_FEED = `Screenshots and recordings are ${NOT_IN_FEED}.
 export const READ_ONLY_KIND = 'Decision and spend cards are read only in Stage 4: they show the question and link out.';
 /** Why nothing can be sent while there's no card. */
 export const NO_CARD = 'There is no card to act on.';
-/**
- * In the desktop app, the buttons stay off until its shell sends the approval commands with the desktop proof
- * (the shell's own key, S4-M6). A browser sends them to the office, which answers for itself.
- */
-export const DESKTOP_NOT_YET = 'In the desktop app these stay off until its shell sends them with the desktop proof (S4-M6). Nothing is sent from here yet.';
+/** What the Record view says of a command the office didn't carry out. */
 export const NOT_SENT = 'Nothing was merged, held or sent.';
 /** The Record view's honest scope: the office's own record arrives with the owner's merge (S4-M3). */
 export const RECORD_SCOPE = "What this window asked the office, and what it answered: kept in this window only. The office's own record (the merge audit) comes with the owner's merge (S4-M3).";
