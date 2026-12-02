@@ -1,6 +1,11 @@
 // The Icathos desktop shell (Electron main process). It only opens a window on the renderer bundle and
 // guards it; every decision it makes is in a pure, tested module (security.ts, protocol.ts, ipc.ts,
-// backend.ts). It loads no host-native module: the backend, if configured, is a separate host-Node process.
+// backend.ts, office.ts). It loads no host-native module: the backend, if configured, is a separate host-Node process.
+//
+// Live data (office.ts, owner 7329984854): with ICATHOS_OFFICE_URL set to a loopback office, the app reads that
+// office's read-only observer on its own origin, and an office sign-in window shows the office's own /login page
+// when the shell isn't signed in. The session cookie stays in this process's session store: never handed to the
+// app, never logged.
 //
 // Build:  npm run build   (in icathos/: the renderer with Vite, this shell with tsc)
 // Run:    npm start       (in icathos/, after the owner-run install of electron 45.5.0)
@@ -8,14 +13,21 @@ import { app, BrowserWindow, ipcMain, protocol, session } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { createAppHandler } from './app-protocol.js';
 import { planBackend } from './backend.js';
 import { COMMAND_CHANNEL, handleCommand } from './ipc.js';
-import { contentType, resolveAppFile } from './protocol.js';
-import { APP_ENTRY, APP_SCHEME, CSP, SCHEME_PRIVILEGES, isAppUrl, webPreferences } from './security.js';
+import { officeConfig, signInNavigationAllowed, signInUrl, signInWebPreferences } from './office.js';
+import { APP_ENTRY, APP_ORIGIN, APP_SCHEME, CSP, SCHEME_PRIVILEGES, isAppUrl, webPreferences } from './security.js';
 
 const here = import.meta.dirname; // icathos/dist/shell
 const appRoot = path.resolve(here, '../..'); // icathos/
 const rendererRoot = path.join(appRoot, 'dist', 'renderer');
+
+// The office to read live data from: a loopback one only, else none (the app then shows its labelled fixture).
+const officeSetting = officeConfig(process.env.ICATHOS_OFFICE_URL);
+const office = officeSetting.office;
+if (officeSetting.office === null && officeSetting.refused) console.log(`[icathos] office refused (${officeSetting.refused}), showing the fixture`);
+let signInContentsId: number | null = null;
 
 app.enableSandbox(); // every renderer sandboxed, whatever a window asks for
 protocol.registerSchemesAsPrivileged([{ scheme: APP_SCHEME, privileges: { ...SCHEME_PRIVILEGES } }]);
@@ -53,13 +65,59 @@ function createWindow(): BrowserWindow {
   return win;
 }
 
+/** Whether this session is signed in to the office: its /api/whoami answers 200. Nothing about it is logged. */
+async function officeSignedIn(): Promise<boolean> {
+  if (!office) return false;
+  try {
+    const answer = await session.defaultSession.fetch(`${office}/api/whoami`, { credentials: 'include', redirect: 'manual' });
+    await answer.body?.cancel();
+    return answer.status === 200;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The office sign-in window (owner 7329984854, option (a)): the office's own /login page, sandboxed, no preload,
+ * held to that page. It closes as soon as the session is signed in, and the app reloads to read the live feed.
+ */
+function openSignIn(appWindow: BrowserWindow): void {
+  if (!office || signInContentsId !== null) return;
+  const win = new BrowserWindow({
+    width: 460,
+    height: 620,
+    parent: appWindow,
+    modal: true,
+    title: 'Sign in to Agent Office',
+    autoHideMenuBar: true,
+    backgroundColor: '#080a14',
+    webPreferences: signInWebPreferences(),
+  });
+  signInContentsId = win.webContents.id;
+  const poll = setInterval(() => {
+    void officeSignedIn().then((ok) => {
+      if (ok && !win.isDestroyed()) win.close();
+    });
+  }, 1000);
+  win.on('closed', () => {
+    clearInterval(poll);
+    signInContentsId = null;
+    void officeSignedIn().then((ok) => {
+      if (ok && !appWindow.isDestroyed()) appWindow.webContents.reload();
+    });
+  });
+  void win.loadURL(signInUrl(office));
+}
+
 app.on('web-contents-created', (_e, contents) => {
+  // the app may be only on the app; the sign-in window only on the office's sign-in page
+  const allowed = (url: string) => (contents.id === signInContentsId ? signInNavigationAllowed(office, url) : isAppUrl(url));
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
   contents.on('will-navigate', (event) => {
-    if (!isAppUrl(event.url)) event.preventDefault();
+    if (!allowed(event.url)) event.preventDefault();
   });
   contents.on('will-redirect', (event) => {
-    if (!isAppUrl(event.url)) event.preventDefault();
+    if (!allowed(event.url)) event.preventDefault();
   });
   contents.on('will-attach-webview', (event) => event.preventDefault());
 });
@@ -69,23 +127,31 @@ void app.whenReady().then(() => {
   ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
   ses.setPermissionCheckHandler(() => false);
 
-  protocol.handle(APP_SCHEME, async (request) => {
-    const file = resolveAppFile(rendererRoot, request.url);
-    if (!file) return new Response('Not found', { status: 404 });
-    try {
-      const body = await readFile(file);
-      return new Response(body, {
-        headers: { 'content-type': contentType(file) ?? 'application/octet-stream', 'content-security-policy': CSP, 'x-content-type-options': 'nosniff' },
-      });
-    } catch {
-      return new Response('Not found', { status: 404 });
-    }
-  });
+  // the app's scheme (app-protocol.ts): the bundle's files, and the office's two read-only routes (office.ts,
+  // decided on the literal URL before anything is fetched), fetched with this session's office sign-in, which stays
+  // here; the app gets the answer as it streams, with only allowlisted headers
+  protocol.handle(
+    APP_SCHEME,
+    createAppHandler({
+      office,
+      appOrigin: APP_ORIGIN,
+      rendererRoot,
+      csp: CSP,
+      readFile: (file) => readFile(file),
+      fetchOffice: (url, headers) => ses.fetch(url, { credentials: 'include', redirect: 'manual', headers }),
+    }),
+  );
 
   ipcMain.handle(COMMAND_CHANNEL, (event, payload: unknown) => handleCommand(event.senderFrame?.url, payload));
 
   startBackend();
-  createWindow();
+  const appWindow = createWindow();
+  // an office is set but this session isn't signed in to it: the office's sign-in page, in its own window
+  if (office) {
+    void officeSignedIn().then((ok) => {
+      if (!ok) openSignIn(appWindow);
+    });
+  }
 });
 
 app.on('second-instance', () => {

@@ -63,7 +63,7 @@ for (const [width, height] of [
 ] as const) {
   test(`assembled page ${width}x${height}: the paused worker, selected, shows no paused text or cue on the map or in the panels`, { skip, timeout: 120_000 }, async () => {
     assert.ok(PAUSED.length > 0, 'the fixture has a paused worker');
-    const { page, errors } = await open('?clock=manual', width, height);
+    const { page, errors } = await open('?clock=manual&feed=fixture', width, height);
     await page.evaluate(() => window.__icathos!.advance(6000));
     for (const w of PAUSED) {
       await page.evaluate((id) => window.__icathos!.select(id), w.id);
@@ -111,7 +111,7 @@ for (const [width, height] of [
 
 test('assembled page: dispose disconnects everything, twice is safe, and the page mounts again', { skip, timeout: 120_000 }, async () => {
   // the real clock, so the page runs its own animation-frame loop
-  const { page, errors } = await open('', 1366, 768);
+  const { page, errors } = await open('?feed=fixture', 1366, 768);
   await page.waitForTimeout(500);
   const afterDispose = await page.evaluate(async () => {
     const app = window.__icathosApp!.current;

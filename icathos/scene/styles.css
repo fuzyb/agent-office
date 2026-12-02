@@ -115,11 +115,25 @@ body {
 
 .ic-sample-tag {
   position: absolute;
-  left: calc(50% - 380px * var(--ic-k, 1));
+  /* clear of the panels' left column (340 px) on narrower windows */
+  left: max(340px, calc(50% - 380px * var(--ic-k, 1)));
   top: 92px;
   font-size: 11px;
   color: #6c7190;
   pointer-events: none;
+}
+
+/* Live data from the office: said as plainly as fixture data is, and green only while it is live. */
+.ic-sample-tag--live {
+  color: #7fe0b5;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* An office feed that is not live right now (connecting, or resyncing after a drop or a gap): neutral, never green. */
+.ic-sample-tag--down {
+  color: #9aa0bd;
+  font-weight: 600;
 }
 
 /* Not live (connecting or resyncing): the map is dimmed and greyed, and says so. */

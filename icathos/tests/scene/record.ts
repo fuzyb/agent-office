@@ -23,7 +23,7 @@ export async function record(out: string, port: number, seconds: number, query =
   const browser = await launchForCapture(chromium, CHROME); // headless, fixed flags (capture-guard.ts)
   try {
     // 1. the frames, one screenshot per 1/15 s of fixture time
-    const page = await openAppPage(browser, app, `/?clock=manual${query ? `&${query}` : ''}`, { viewport: size, deviceScaleFactor: 1, timezoneId: 'America/New_York', locale: 'en-US' });
+    const page = await openAppPage(browser, app, `/?clock=manual&feed=fixture${query ? `&${query}` : ''}`, { viewport: size, deviceScaleFactor: 1, timezoneId: 'America/New_York', locale: 'en-US' });
     await page.waitForFunction(() => window.__icathos?.ready === true, null, { timeout: 60_000 });
     const frames: string[] = [];
     const picks = [...(select ?? [])].sort((a, b) => a.at - b.at);
