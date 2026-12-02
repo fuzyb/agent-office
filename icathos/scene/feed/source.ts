@@ -1,4 +1,4 @@
-// The map's feed, on the Backend contract (icathos/api; on this work-in-progress branch #21 is merged LOCALLY ONLY).
+// The map's feed, on the Backend contract (icathos/api; on this work-in-progress branch fuzyb/agent-office#21 is merged LOCALLY ONLY).
 //
 // Exactly as icathos/api/README.md describes the Scene's integration: one ClientStore, talking to the contract's
 // fixture backend (icathos/server/fixtures.ts) through `handleClientMessage`, with the backend's pushes fed back
@@ -98,6 +98,8 @@ export const TIMELINE: readonly { at: number; run: (b: FakeBackend) => void }[] 
   { at: 8000, run: (b) => void b.report('fx-reviewer', 'needs-you', { kind: 'needs-owner', text: 'Two findings to look at', since: iso(8000), waitingOn: null }) },
   { at: 13_000, run: (b) => void b.report('fx-codex-chief', 'working') },
   { at: 15_000, run: (b) => void b.say('fx-builder', 'Lighting pass done') },
+  // Reviewer K's pause takes effect when its turn ends (Stage 3: shown only with a track stream, track/source.ts)
+  { at: 18_000, run: (b) => void b.report('fx-reviewer-k', 'paused') },
   { at: 20_000, run: (b) => land(b, 'fx-t5', 20_000) },
   { at: 24_000, run: (b) => void b.report('fx-reviewer', 'working') },
   { at: 26_000, run: (b) => void b.report('fx-builder', 'done') },

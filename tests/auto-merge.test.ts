@@ -8,7 +8,7 @@ import { Readable } from 'node:stream';
 import { TOOLS } from '../bin/office-workers.js';
 import type { PullExtra, ShaChecks } from '../src/server/gh-checks.js';
 import { GitHub } from '../src/server/github.js';
-import type { FreshPull } from '../src/server/gh-merge.js';
+import { MergeOps, type FreshPull } from '../src/server/gh-merge.js';
 import { officeWorkers } from '../src/server/hooks/office-workers.js';
 import { gateOpen } from '../src/server/merge/gate.js';
 import { MergeService } from '../src/server/merge/service.js';
@@ -1374,4 +1374,50 @@ test("an upstream pull request that reaches the list anyway (a fork's floor) is 
   assert.match(String(r.merge.allows(409, SHA2)), /not a pull request of o\/r/);
   assert.ok(!r.audit().some((e) => e.pr === 409), 'nothing about it is recorded as a decision, an assignment or a merge');
   assert.equal(r.prompts.filter((p) => /#409|pull\/409/.test(p.text)).length, 0, 'no worker was sent it');
+});
+
+// --- The real diff read (gh-merge.ts), with only `gh` itself replaced ---------------------------------------------------------------------
+
+/** A stand-in for `gh`: records each call and answers a compare with `answer`. Nothing reaches GitHub. */
+function recordingGh(answer: (sha: string) => string = () => '') {
+  const calls: string[][] = [];
+  const run = async (args: string[]) => {
+    calls.push(args);
+    const sha = /\.\.\.([0-9a-f]+)$/.exec(args[args.length - 1] ?? '')?.[1] ?? '';
+    return answer(sha);
+  };
+  return { calls, run };
+}
+
+test("the diff read accepts real branch names, `main` first, and refuses anything else before asking GitHub", async () => {
+  const gh = recordingGh(() => 'diff --git a/x b/x\n');
+  const ops = new MergeOps(gh.run, tmp('ops'));
+  assert.equal(await ops.diff('main', SHA1), 'diff --git a/x b/x\n');
+  assert.deepEqual(gh.calls, [['api', '-H', 'Accept: application/vnd.github.diff', `repos/{owner}/{repo}/compare/main...${SHA1}`]], 'one read-only compare, pinned to the commit');
+  for (const base of ['master', 'develop', 'release/1.2', 'feature_x', 'dependabot/npm_and_yarn/ws-8.21.3', 'a'.repeat(100)]) {
+    await ops.diff(base, SHA1);
+    assert.equal(gh.calls.at(-1)?.[3], `repos/{owner}/{repo}/compare/${base}...${SHA1}`, base);
+  }
+  const asked = gh.calls.length;
+  for (const base of ['', 'main branch', 'main;x', 'main?x=1', 'main#x', 'main%2F', 'main\n', 'main\\x', 'mä', 'a'.repeat(101)]) {
+    await assert.rejects(ops.diff(base, SHA1), /not a commit and a branch/, JSON.stringify(base));
+  }
+  for (const sha of ['', 'HEAD', 'main', 'abc', SHA1.toUpperCase(), `${SHA1};x`, 'g'.repeat(40)]) {
+    await assert.rejects(ops.diff('main', sha), /not a commit and a branch/, JSON.stringify(sha));
+  }
+  assert.equal(gh.calls.length, asked, 'nothing refused was sent to gh');
+});
+
+test('an eligible pull request into `main` merges with the real diff read: its base is not refused as malformed', async (t) => {
+  const r = rig(t);
+  on(r);
+  // Only `gh` is replaced: the office's own MergeOps.diff checks the base and the commit, then asks for the compare.
+  const gh = recordingGh((sha) => r.ops.diffFor!(sha));
+  const real = new MergeOps(gh.run, r.dir);
+  r.ops.diff = (base: string, sha: string) => real.diff(base, sha);
+  await ready(r, 7, { base: 'main' });
+  await r.merge.onQa();
+  assert.ok(gh.calls.some((c) => c[3] === `repos/{owner}/{repo}/compare/main...${SHA1}`), 'the diff of the exact commit on main was read');
+  assert.deepEqual(r.ops.merges, [[7, SHA1, 'squash']], 'and it merged, once');
+  assert.ok(!r.audit().some((e) => (e.reasons ?? []).some((x) => /diff|not a commit/i.test(x))), 'no refusal for an unreadable diff');
 });
