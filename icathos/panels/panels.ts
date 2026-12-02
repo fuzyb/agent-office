@@ -17,6 +17,9 @@ import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
 import type { WorkerId } from '../api/model.js';
 import type { Command, CommandResult } from '../api/protocol.js';
 import { districtViews } from './derive.js';
+import { createMediaViewer } from './media.js';
+import type { MediaRef } from './media-shim.js';
+import { mediaFor } from './media-view.js';
 import { h, setText } from './dom.js';
 import { createSyncGuard } from './sync-view.js';
 import { createLeftColumn } from './sidepanels.js';
@@ -43,6 +46,13 @@ export interface PanelsOptions {
    * Without it, the panels have no command channel and those buttons say so.
    */
   onCommand?(command: Command): Promise<CommandResult>;
+  /**
+   * TEMPORARY stand-in for the track stream's `media` (fuzyb/agent-office#40) until the panels read it:
+   * every media reference the feed has. Without it, the unit card says screenshots and recordings are
+   * "not in the feed yet". When fuzyb/agent-office#40 merges, the panels read `track.media` and this
+   * option goes.
+   */
+  media?(): readonly MediaRef[];
 }
 
 export interface Panels {
@@ -86,10 +96,11 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
   const send = opts.onCommand ? (c: Command) => opts.onCommand!(c) : undefined;
   const left = createLeftColumn();
   const chat = createChatBar(send);
-  const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit') });
+  const viewer = createMediaViewer();
+  const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit'), onMedia: (items, i, opener) => viewer.open(items, i, opener) });
 
   const origin = h('div', { class: 'icp-origin', role: 'note', hidden: true });
-  const root = h('div', { class: 'icp-overlay', 'data-icathos-panels': '' }, topbar.el, origin, left.el, card.el, chat.el);
+  const root = h('div', { class: 'icp-overlay', 'data-icathos-panels': '' }, topbar.el, origin, left.el, card.el, chat.el, viewer.el);
   root.classList.toggle('icp-reduced', Boolean(opts.reducedMotion));
   host.append(root);
 
@@ -109,7 +120,9 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
     // The rundown, the team channel and the Approvals count are "not in the feed yet" (feed-labels.ts).
     left.update(state !== null, state ? districtRows(state) : []);
     const unit = state ? unitView(state, selected, t, tz) : null;
-    card.update(unit);
+    // The unit's screenshots and recordings: on its current task or made by it.
+    const w = unit && state ? state.workers.find((x) => x.id === unit.id) : undefined;
+    card.update(unit, unit && opts.media ? mediaFor(opts.media(), unit.id, w?.taskId ?? null, tz) : null);
     const chief = state ? chiefOf(state) : null;
     chat.update({
       chief: chief ? { id: chief.id, name: chief.name } : null,
@@ -147,6 +160,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       root.classList.toggle('icp-reduced', reduced);
     },
     destroy() {
+      viewer.close();
       if (timer) clearInterval(timer);
       root.remove();
     },

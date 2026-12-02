@@ -5,13 +5,16 @@
 // with its reason shown as text under the buttons:
 // - Talk aims the chat bar at this unit (sending is the chat bar's `worker.talk`).
 // - Assign is disabled: it comes with the Task board.
-// - Pause is disabled: "Pause comes later" (Sky, #26 7320139175).
+// - Pause and Resume are disabled, with their reason, until the office's Pause lands (Backend's
+//   Stage 3 work; Sky's decision B, fuzyb/ai-operations-hq#26 7331868919). No paused state is shown.
 // - Send home sends `worker.send-home` after a second, confirming press; disabled without a
 //   command channel. Every result, including a refusal, is said in the card's status line.
 // Usage is labelled as the provider's, shared by all its workers (feed-labels.ts).
 import type { Command, CommandResult } from '../api/protocol.js';
 import { h, isUnavailable, markUnavailable, setAttrs, setText, uid } from './dom.js';
 import { LAST_MESSAGE_AGE } from './feed-labels.js';
+import { createMediaStrip } from './media.js';
+import type { MediaItemView } from './media-view.js';
 import type { UnitView } from './side-view.js';
 import { PAUSE_UNAVAILABLE } from './stage.js';
 
@@ -23,11 +26,14 @@ export interface UnitCardOptions {
   onCommand?: (c: Command) => Promise<CommandResult>;
   /** Talk: aim the chat bar at this unit and focus it. */
   onTalk(id: string): void;
+  /** Open the media viewer on one of this unit's files. */
+  onMedia(items: MediaItemView[], index: number, opener: HTMLElement): void;
 }
 
 export interface UnitCard {
   el: HTMLElement;
-  update(u: UnitView | null): void;
+  /** `media`: the unit's screenshots and recordings, or `null` when they aren't in the feed. */
+  update(u: UnitView | null, media?: MediaItemView[] | null): void;
 }
 
 /** Plain words for a command result. Refusals are always shown, never dropped. */
@@ -58,17 +64,21 @@ export function createUnitCard(opts: UnitCardOptions): UnitCard {
   const last = h('div', { class: 'icp-last' }, h('div', { class: 'icp-label icp-last-label' }, `LAST MESSAGE · age ${LAST_MESSAGE_AGE}`), lastText);
   const usageLabel = h('div', { class: 'icp-label icp-usage-label' });
   const usage = h('div', { class: 'icp-unit-usage' });
-  const media = h('div', { class: 'icp-media' }, 'No screenshot or recording reported yet');
+  const media = createMediaStrip((items, i, opener) => opts.onMedia(items, i, opener));
   const status = h('div', { class: 'icp-cmd-status', role: 'status' });
 
   // Reasons for the disabled buttons, shown as visible text under them (a disabled button takes no focus).
   const notes = { assign: h('span', { class: 'icp-why-item', id: uid('icp-assign-why') }), pause: h('span', { class: 'icp-why-item', id: uid('icp-pause-why') }), home: h('span', { class: 'icp-why-item', id: uid('icp-home-why') }) };
+
   const talk = h('button', { type: 'button', class: 'icp-btn icp-btn-primary', 'data-action': 'talk' }, 'Talk');
   const assign = h('button', { type: 'button', class: 'icp-btn', 'data-action': 'assign' }, 'Assign');
   const pause = h('button', { type: 'button', class: 'icp-btn', 'data-action': 'pause' }, 'Pause');
+  const resume = h('button', { type: 'button', class: 'icp-btn', 'data-action': 'resume' }, 'Resume');
   const home = h('button', { type: 'button', class: 'icp-btn', 'data-action': 'home' }, 'Send home');
   markUnavailable(assign, ASSIGN_UNAVAILABLE, notes.assign);
   markUnavailable(pause, PAUSE_UNAVAILABLE, notes.pause);
+  // Pause and Resume share one reason, shown once under the buttons.
+  markUnavailable(resume, PAUSE_UNAVAILABLE, notes.pause);
   markUnavailable(home, opts.onCommand ? null : NO_CHANNEL, notes.home);
 
   const body = h(
@@ -83,8 +93,8 @@ export function createUnitCard(opts: UnitCardOptions): UnitCard {
     last,
     usageLabel,
     usage,
-    media,
-    h('div', { class: 'icp-actions' }, talk, assign, pause, home),
+    media.el,
+    h('div', { class: 'icp-actions' }, talk, assign, pause, resume, home),
     h('div', { class: 'icp-why' }, notes.assign, notes.pause, notes.home),
     status,
   );
@@ -132,8 +142,9 @@ export function createUnitCard(opts: UnitCardOptions): UnitCard {
 
   return {
     el,
-    update(u) {
+    update(u, m = null) {
       const changed = u?.id !== current?.id;
+      media.update(u ? m : []);
       current = u;
       if (changed) {
         resetHome();

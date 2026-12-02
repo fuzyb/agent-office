@@ -5,6 +5,7 @@
 //   ?motion=reduced    transitions off
 //   ?status=connecting show the panels before the first snapshot
 //   ?status=resyncing  show the last synced snapshot while not live
+//   ?media=none        no media references ("not in the feed yet"); default: fuzyb/agent-office#40's fixture references
 //
 // Every snapshot handed to the panels is deep-frozen, so a panel that wrote to one would throw
 // (modules run in strict mode) and the screenshot checks would catch the error.
@@ -16,6 +17,8 @@ import type { ProviderUsage } from '../../api/model.js';
 import type { Command, CommandResult } from '../../api/protocol.js';
 import { deepFreeze } from '../freeze.js';
 import { FIXTURE_NOW, FIXTURE_SNAPSHOT } from '../fixture-snapshot.js';
+import { MEDIA_FIXTURE } from '../media-fixture.js';
+import type { MediaRef } from '../media-shim.js';
 
 declare global {
   interface Window {
@@ -35,6 +38,8 @@ declare global {
       sent(): Command[];
       /** Deliver the snapshot again at another `seq` with the status "live", as a late reply would. */
       deliverAt(seq: number): void;
+      /** Add one media reference, the way a `media.added` event would (fixture driver; tests only). */
+      addMedia(ref: MediaRef): void;
     };
   }
 }
@@ -63,7 +68,12 @@ const onCommand =
         return { ok: false, code: 'not-available', message: 'this is the fixture preview, which has no backend; nothing was sent.' };
       };
 
-const panels = mountPanels(app, { now, timeZone: 'America/New_York', tickMs: manual ? 0 : 30_000, reducedMotion: reduced, onCommand });
+// Media references (fuzyb/agent-office#40's fixture, deep-frozen), standing in for the track stream's
+// `media` until the panels read it. With ?media=none there are none in the feed.
+let media: readonly MediaRef[] = deepFreeze(structuredClone(MEDIA_FIXTURE));
+const mediaSource = params.get('media') === 'none' ? undefined : () => media;
+
+const panels = mountPanels(app, { now, timeZone: 'America/New_York', tickMs: manual ? 0 : 30_000, reducedMotion: reduced, onCommand, media: mediaSource });
 
 let snap: Snapshot = deepFreeze(structuredClone(FIXTURE_SNAPSHOT));
 const asked = params.get('status');
@@ -97,5 +107,9 @@ window.__icathosPanels = {
     snap = deepFreeze({ ...snap, seq });
     status = 'live';
     panels.update(snap, 'live');
+  },
+  addMedia(ref) {
+    media = deepFreeze([...structuredClone(media), structuredClone(ref)]);
+    panels.refresh();
   },
 };

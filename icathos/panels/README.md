@@ -31,6 +31,9 @@ panels.select(workerId);
   `state`. Before the first snapshot (`state === null`) the panels show "Connecting… · not live"
   and no figures.
 - `select(id)` is the map's unit selection; the unit card shows that unit (or asks for one).
+- `media()` (option, TEMPORARY): every media reference the feed has, a stand-in for the track stream's
+  `media` (fuzyb/agent-office#40) until the panels read it. Without it, the card says screenshots and
+  recordings are "not in the feed yet".
 - `onCommand(command)` sends the unit card's and chat bar's commands (`worker.talk`,
   `worker.send-home`) and resolves with the contract's `CommandResult`. Without it the panels have no
   command channel, and Send and Send home say so. Every result, including a refusal such as `busy` or
@@ -70,7 +73,11 @@ panels.select(workerId);
   Pause moves to Stage 3, so "paused" is never shown as a state, label or count, even when a worker
   reports it: no district says "paused"; a unit in any state but those three reads "State
   unavailable", and its own last message (which can describe that state) is left off its card and the
-  team channel, the card saying "Message hidden: its state isn't shown in Stage 2" instead; and the unit card's Pause button stays disabled with "Pause comes later".
+  team channel, the card saying "Message hidden: its state isn't shown in Stage 2" instead. **Pause and
+  Resume** are approved for Stage 3 (Sky's decision B, fuzyb/ai-operations-hq#26 7331868919), and the
+  unit card has both buttons. They stay disabled, sharing one reason ("Pause and Resume wait for the
+  office's Pause, which Backend is building."), and no paused state is shown until the office's Pause
+  lands.
 - **Fixture data says so on screen** (the `origin.label` note under the top bar) until Backend's
   read-only live feed lands.
 - **Until Backend adds the feeds, the panels use the labels both Chiefs agreed** (`feed-labels.ts`):
@@ -85,8 +92,10 @@ panels.select(workerId);
 - **A command known to be unavailable is disabled, with its reason, and can't be clicked.** It gets
   the native `disabled` attribute and its reason in the tooltip and a described-by note, and the side
   panels show that reason as text under the buttons. That covers Approvals (not in the feed yet),
-  Update & restart (no command until Stage 4), the Task board tab (its screen comes next), Assign (comes with the Task board), Pause (comes
-  later), District talk (not in the API), and Send / Send home when there's no command channel.
+  Update & restart (no command until Stage 4), the Task board tab (its screen comes next), Assign (comes with the Task board), Pause
+  and Resume (until the office's Pause lands), District talk (not in the API), and Send / Send home
+  when there's no command channel. The media viewer's zoom buttons are disabled too, with their
+  reason, when there's no screenshot file to zoom.
   Nothing here merges anything (merging is Stage 4).
 - Data reaches the DOM through `textContent` only (a test bans `innerHTML`).
 - Keyboard: every available control is reachable with Tab, with a visible cyan focus ring, and data
@@ -101,7 +110,10 @@ panels.select(workerId);
 | Districts | the `district` ids on workers and tasks, most workers in a Stage 2 state first; names and milestones are "not in the feed yet" (tooltips and accessible names say so) |
 | Approvals count | "not in the feed yet" (no count is derived) |
 | Rundown | "not in the feed yet": the four tiles are empty ("—") |
-| Districts panel | "tasks done / total" per district (task completion); no milestone is claimed |
+| Districts panel | "tasks done / total" per district (task completion); no milestone is claimed. Below it, **progress items done / planned**: `task.progress` summed over the district's tasks that report any, with how many do ("5 of 5 tasks report progress"). For live tasks, that progress is each worker's definition-of-done checklist (Sky's decision F: items ticked ÷ total). A district where no task reports progress has no items bar, never an empty 0% |
+| Task progress | `task.progress`. When its label is `Definition of done` (the office's checklist), it reads "4 of 6 definition-of-done items ticked"; otherwise "3 of 5 steps done · Lighting"; none is "No progress reported", never 0% |
+| Unit card media | the media references on the unit's current task or made by it, oldest first (TEMPORARY `media()` option, see below): one tile each, with its title, role, kind and time. A same-origin `/api/icathos/media/<id>` file shows as a thumbnail; anything else (`null`, or any other URL) reads "not served yet" and is never loaded. A tile opens the viewer. No source: "Screenshots and recordings are not in the feed yet"; none for this unit: "No screenshot or recording reported yet" |
+| Media viewer | a dialog over the map: the file at Fit; zoom out, Fit, 100% and zoom in (buttons, `-`, `0`, `+`, Ctrl+wheel); previous and next through the unit's files; Close or Escape returns focus to the tile. Without a served screenshot the zoom buttons are disabled with their reason. Tab stays inside the dialog |
 | Unit card | the selected worker: name, role and provider; its state (Working, Needs you, Done, or "State unavailable"); its blocker; its linked task's title and `progress` ("No task linked", "Its task is not in the snapshot" and "No progress reported" are said as such, never 0%); `lastMessage`, with its age "unknown"; and "provider usage, shared by all Claude/Codex workers" |
 | Team channel | "not in the feed yet" |
 | Chat targets | "Chief" is a worker whose role is chief (Claude first); the unit is the selection; "District" is unavailable (no command) |
@@ -127,6 +139,34 @@ The panels consume `icathos/api/` and never redefine it. The Backend desk's cont
 nothing taken from the API but its types and its two display helpers. `tests/panels/api-usage.test.ts`
 runs against the real helpers: no other panel decides freshness, resets or days, and an unknown time
 zone reads unknown.
+
+## Media references: a TEMPORARY mirror until fuzyb/agent-office#40 merges
+
+Backend's Stage 3 contract, fuzyb/agent-office#40 (`c9478ef1f9832ca2bd247cd4e038d997cbd60cb4`, still
+unapproved), carries media references in its track stream. Until it's on `main`:
+- `media-shim.ts` declares **only the eight `MediaRef` fields the panels read**, all `readonly`, with
+  fuzyb/agent-office#40's names and types (`MediaKind`, `MediaRole`, `MediaRef`). It has no logic and
+  no values.
+- `media-fixture.ts` holds the three references in fuzyb/agent-office#40's own fixture, generated by
+  running its code. Every `url` is `null`, because the office serves no media files in Stage 3. Only
+  the preview reads it.
+- The TEMPORARY `media()` option stands in for `track.media`; the preview passes the fixture.
+- `media-view.ts`'s `servedUrl` follows the contract's `MEDIA_URL` rule: only a same-origin
+  `/api/icathos/media/<id>` path is ever loaded.
+
+`tests/panels/media-view.test.ts` checks:
+- the mirror's marker and head;
+- that every field is `readonly` and read, and that there's no logic;
+- that only the preview reads the fixture;
+- the URL rule, against off-origin, protocol-relative, `..`, `data:` and `javascript:` values.
+
+**When fuzyb/agent-office#40 merges:**
+- delete both files;
+- import from `icathos/api/track.js`;
+- read `track.media`, with `isMediaUrl` in place of `servedUrl`.
+
+The "no panel redeclares an API name" test in `shim.test.ts` fails as soon as those names are on
+`main`.
 
 ## What came from the Scene desk's HUD branch (reference only)
 
@@ -157,7 +197,10 @@ adapted:
 - **Per-worker usage**: the unit card shows "provider usage, shared by all Claude/Codex workers".
 - **A timestamp on the last message**: until there is one, its age is "unknown".
 - **District talk**: no command to message a whole district.
-- **Media**: no screenshots or recordings on workers or tasks, so the card's media box says none are reported.
+- **Media**: references are in fuzyb/agent-office#40 (mirrored until it merges). Serving the files at
+  `/api/icathos/media/<id>` is Backend's later work; until then every reference reads "not served yet".
+- **Pause and Resume**: the office side is Backend's Stage 3 work. The buttons go live, and a paused
+  state shows, once it lands.
 
 ## Commands (from the repository root)
 
