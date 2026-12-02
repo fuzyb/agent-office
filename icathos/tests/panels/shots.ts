@@ -15,7 +15,7 @@ import { resolve } from 'node:path';
 import { chromium, type Page } from 'playwright-core';
 import { preview } from 'vite';
 import { CaptureRefused, guardedRecorder, guardedScreenshot, type CaptureTarget } from './capture-guard.js';
-import { sideChecks } from './side-checks.js';
+import { NEW_TEAM_MESSAGE, sideChecks } from './side-checks.js';
 
 interface Shot {
   name: string;
@@ -315,8 +315,9 @@ export async function run(out: string, port: number): Promise<{ failures: string
     await sideChecks(browser, (page, query) => open(page, port, query), (page, name) => shoot(page, name), (ok, what) => check(failures, ok, what), results);
 
     // A short recording (page frames only, through the guard): units are selected in turn (as clicks on the map would), the card follows;
-    // a message is typed and sent (the preview refuses it, and says so); Send home asks to confirm;
-    // a usage reading arrives; the store goes "Resyncing · not live" and back.
+    // the chat bar shows the owner's thread with the Chief, the district and the unit (Send stays
+    // disabled: live Talk waits for the owner); a team message arrives in the team channel; Send home
+    // asks to confirm; a usage reading arrives; the store goes "Resyncing · not live" and back.
     {
       const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
       await open(page, port);
@@ -326,11 +327,14 @@ export async function run(out: string, port: number): Promise<{ failures: string
         await page.evaluate((w) => window.__icathosPanels!.select(w), id);
         await rec.hold(900);
       }
+      await page.click('.icp-target[data-target="chief"]');
+      await rec.hold(1600);
+      await page.click('.icp-target[data-target="district"]');
+      await rec.hold(900);
       await page.click('.icp-unit [data-action="talk"]');
-      await page.keyboard.type('Status on the lighting pass?', { delay: 25 });
-      await rec.hold(300);
-      await page.keyboard.press('Enter');
-      await rec.hold(1400);
+      await rec.hold(900);
+      await page.evaluate(NEW_TEAM_MESSAGE);
+      await rec.hold(1500);
       await page.click('.icp-unit [data-action="home"]');
       await rec.hold(1000);
       await page.click('.icp-unit [data-action="home"]');

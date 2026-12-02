@@ -47,11 +47,14 @@ const READ_SIDE = `(() => {
       targets: [...document.querySelectorAll('.icp-target')].map((b) => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? ' [on]' : '') + (b.disabled ? ' [disabled]' : '')),
       placeholder: q('.icp-input').placeholder,
       value: q('.icp-input').value,
+      input: q('.icp-input').disabled,
       send: q('.icp-send').disabled,
-      status: t('.icp-chat-status'),
       why: t('.icp-chat .icp-why'),
+      threadHead: t('.icp-thread-h'),
+      thread: t('.icp-thread'),
     },
     channel: t('.icp-channel'),
+    channelLive: q('.icp-channel-lines').getAttribute('data-live'),
     overlayText: q('.icp-overlay').innerText,
   };
 })()`;
@@ -59,6 +62,16 @@ const READ_SIDE = `(() => {
 const RECTS = `(() => {
   const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; };
   return { top: r('.icp-topbar'), left: r('.icp-left'), unit: r('.icp-unit'), chat: r('.icp-chat'), channel: r('.icp-channel'), vw: innerWidth, vh: innerHeight };
+})()`;
+
+/** A team message the fixture driver posts, as a `message.posted` event would. */
+export const NEW_TEAM_MESSAGE = `window.__icathosPanels.post({ id: 'fx-preview-1', at: '2026-12-01T17:29:00.000Z', channel: 'team', from: { kind: 'worker', workerId: 'fx-builder', name: 'Builder 2' }, to: { kind: 'worker', workerId: 'fx-reviewer', name: 'Reviewer H' }, text: 'Both fixed, ready for another look.', media: [] })`;
+
+const LAST_LINE_IN_VIEW = `(() => {
+  const box = document.querySelector('.icp-channel-lines');
+  const last = box.lastElementChild.getBoundingClientRect();
+  const b = box.getBoundingClientRect();
+  return last.bottom <= b.bottom + 1 && last.top >= b.top - 1;
 })()`;
 
 interface Btn { text: string; disabled: boolean; title: string; why: string | null }
@@ -72,8 +85,9 @@ export interface SideRead {
     lastLabel: string; last: string; usageLabel: string; usage: string; blocker: string | null; why: string; monospace: boolean; status: string | null;
     talk: Btn; assign: Btn; pause: Btn; home: Btn;
   };
-  chat: { targets: string[]; placeholder: string; value: string; send: boolean; status: string | null; why: string };
+  chat: { targets: string[]; placeholder: string; value: string; input: boolean; send: boolean; why: string; threadHead: string; thread: string };
   channel: string;
+  channelLive: string | null;
   overlayText: string;
 }
 
@@ -91,7 +105,12 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     results.side = s;
     // The rundown, the team channel and the Approvals count are "not in the feed yet": no figures.
     check(/^Morning rundown not in the feed yet/.test(s.rundown) && !/\d/.test(s.rundown), `rundown: ${s.rundown}`);
-    check(s.channel === 'TEAM CHANNEL Worker-to-worker messages are not in the feed yet.', `channel: ${s.channel}`);
+    // The team channel, from the track stream's fixture (fuzyb/agent-office#40): who to whom, when, what.
+    check(
+      s.channel ===
+        'TEAM CHANNEL 11:50 AM Builder 2 → Designer: Is the unit art final, or should I wait? 11:52 AM Designer → Builder 2: Final for this stage; it is in review now. · 1 attachment 12:10 PM Reviewer H → Builder 2: Two findings on the scene PR: a missing null check, and a test name.',
+      `channel: ${s.channel}`,
+    );
     // District bars are "tasks done / total", never milestone progress.
     check(JSON.stringify(s.districts) === JSON.stringify(['Icathos 0 / 5 tasks done / total', 'Galexii 0 / 1 tasks done / total']), `districts: ${JSON.stringify(s.districts)}`);
     check(!/milestone/i.test(s.overlayText), 'no "milestone" anywhere on screen');
@@ -119,8 +138,10 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     check(c.pause.disabled === true && c.pause.why === 'Pause comes later' && c.pause.title === 'Pause comes later', `Pause disabled: "Pause comes later" (${c.pause.why})`);
     check(c.why === 'Assign comes with the Task board. Pause comes later', `the reasons are shown as text under the buttons: ${c.why}`);
     check(c.home.disabled === false && c.home.text === 'Send home', 'Send home is available (command channel present)');
-    check(JSON.stringify(s.chat.targets) === JSON.stringify(['Chief', 'Builder 2 [on]', 'District [disabled]']), `chat targets: ${JSON.stringify(s.chat.targets)}`);
-    check(s.chat.why === "Talking to a whole district isn't in the API yet.", `the chat bar shows why District is disabled: ${s.chat.why}`);
+    check(JSON.stringify(s.chat.targets) === JSON.stringify(['Chief', 'Builder 2 [on]', 'Icathos']), `chat targets: ${JSON.stringify(s.chat.targets)}`);
+    // Live Talk waits for the owner's decision: Send and the box are disabled, with the reason shown.
+    check(s.chat.send && s.chat.input && s.chat.why === "Sending waits for the owner's decision on live Talk, so nothing is sent yet.", `Send disabled with its reason: ${s.chat.why}`);
+    check(s.chat.threadHead === 'THREAD WITH BUILDER 2' && s.chat.thread === 'No messages with Builder 2 yet.', `thread with the unit: ${s.chat.threadHead} / ${s.chat.thread}`);
     check(s.chat.placeholder === 'Message Builder 2…', `chat placeholder: ${s.chat.placeholder}`);
     // The mockup's Task board tab is there, disabled with its reason, until the board screen exists.
     const tab = (await page.evaluate("(() => { const b = document.querySelector('.icp-board-tab'); return { text: b.textContent, disabled: b.disabled, title: b.title }; })()")) as { text: string; disabled: boolean; title: string };
@@ -134,25 +155,33 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     check(!overlaps(r.left, r.chat) && !overlaps(r.unit, r.chat) && !overlaps(r.unit, r.channel) && !overlaps(r.left, r.unit) && r.left.top >= r.top.bottom && r.unit.top >= r.top.bottom, 'no panels overlap at 1366×768');
     check(r.chat.bottom <= r.vh && r.unit.bottom <= r.vh && r.left.bottom <= r.vh, 'every panel is inside the window at 1366×768');
 
-    // 2. Chat: type, press Enter, the refusal is shown and the text kept; the command was the contract's talk.
-    await page.click('.icp-input');
+    // 2. The threads: each target shows the owner's thread with it. Sending stays disabled: a forced
+    //    click on Send and typing send nothing and put nothing in the box.
+    await page.click('.icp-target[data-target="chief"]');
+    const chief = await readSide(page);
+    check(
+      chief.chat.threadHead === 'THREAD WITH CLAUDE CHIEF' &&
+        chief.chat.thread === '11:40 AM You: Morning. What shipped overnight? 11:42 AM Claude Chief: Two PRs merged overnight: units walking, and the board columns. The package approval waits on you.',
+      `thread with the Chief: ${chief.chat.threadHead} / ${chief.chat.thread}`,
+    );
+    check(chief.chat.placeholder === 'Message Claude Chief…', `chief placeholder: ${chief.chat.placeholder}`);
+    await shoot(page, 'panels-main-1366x768-chief-thread');
+    await page.click('.icp-target[data-target="district"]');
+    const dist = await readSide(page);
+    check(dist.chat.threadHead === 'THREAD WITH ICATHOS DISTRICT' && dist.chat.thread === 'No messages with Icathos district yet.', `district thread: ${dist.chat.threadHead} / ${dist.chat.thread}`);
+    await page.click('.icp-send', { force: true });
+    await page.click('.icp-input', { force: true });
     await page.keyboard.type('Status on the lighting pass?');
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => (document.querySelector('.icp-chat-status') as HTMLElement).textContent !== '');
-    const afterTalk = await readSide(page);
+    const after = await readSide(page);
     const sent = (await page.evaluate('window.__icathosPanels.sent()')) as unknown[];
-    check(afterTalk.chat.status === 'Not sent: this is the fixture preview, which has no backend; nothing was sent.', `chat refusal shown: ${afterTalk.chat.status}`);
-    check(afterTalk.chat.value === 'Status on the lighting pass?', 'a refused message stays in the box');
-    check(JSON.stringify(sent) === JSON.stringify([{ type: 'worker.talk', workerId: 'fx-builder', text: 'Status on the lighting pass?' }]), `talk command: ${JSON.stringify(sent)}`);
-    await shoot(page, 'panels-main-1366x768-chat-refused');
+    check(after.chat.value === '' && sent.length === 0, `nothing typed or sent while Talk waits (${JSON.stringify(after.chat.value)}, ${JSON.stringify(sent)})`);
+    await page.click('.icp-target[data-target="unit"]');
 
-    // 3. Disabled commands can't be clicked: forced clicks on Pause, Assign and District do nothing.
+    // 3. Disabled commands can't be clicked: forced clicks on Pause and Assign do nothing.
     //    Send home asks to confirm, then shows the refusal.
     await page.click('.icp-unit [data-action="pause"]', { force: true });
     await page.click('.icp-unit [data-action="assign"]', { force: true });
-    await page.click('.icp-target[data-target="district"]', { force: true });
-    const stillUnit = (await readSide(page)).chat.targets[1];
-    check(stillUnit === 'Builder 2 [on]', `a forced click on the disabled District target changes nothing (${stillUnit})`);
     await page.click('.icp-unit [data-action="home"]');
     const confirm = await readSide(page);
     check(confirm.card.home.text === 'Confirm' && /Press Confirm to send Builder 2 home/.test(confirm.card.status ?? ''), 'Send home asks to confirm');
@@ -160,15 +189,15 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     await page.waitForFunction(() => /Not sent/.test((document.querySelector('.icp-cmd-status') as HTMLElement).textContent ?? ''));
     const homed = await readSide(page);
     const sent2 = (await page.evaluate('window.__icathosPanels.sent()')) as { type: string }[];
-    check(sent2.map((c) => c.type).join(',') === 'worker.talk,worker.send-home', `disabled commands sent nothing; send-home sent once (${sent2.map((c) => c.type)})`);
+    check(sent2.map((c) => c.type).join(',') === 'worker.send-home', `disabled commands sent nothing; send-home sent once (${sent2.map((c) => c.type)})`);
     check(homed.card.home.text === 'Send home', 'Send home resets after the result');
 
-    // 4. Talk aims the chat at the unit and focuses the box.
+    // 4. Talk aims the chat at the unit (its thread) and moves focus to the unit's target.
     await page.click('.icp-target[data-target="chief"]');
     await page.click('.icp-unit [data-action="talk"]');
-    const focused = await page.evaluate(() => document.activeElement?.className);
+    const focused = await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.target ?? null);
     const talkAim = await readSide(page);
-    check(focused === 'icp-input' && talkAim.chat.targets[1] === 'Builder 2 [on]', `Talk focuses the chat on the unit (${focused})`);
+    check(focused === 'unit' && talkAim.chat.targets[1] === 'Builder 2 [on]' && talkAim.chat.threadHead === 'THREAD WITH BUILDER 2', `Talk aims the chat at the unit (${focused})`);
     await page.close();
   }
 
@@ -200,7 +229,7 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     const s = await readSide(page);
     const why = 'Not connected to a backend yet, so commands cannot be sent.';
     check(s.card.home.disabled === true && s.card.home.why === why, 'Send home disabled without a channel');
-    check(s.chat.send === true && s.chat.why.includes(why), `Send disabled without a channel, reason shown (${s.chat.why})`);
+    check(s.chat.send === true && s.chat.why.includes("Sending waits for the owner's decision on live Talk"), `Send disabled, with the live Talk reason (${s.chat.why})`);
     await page.close();
   }
 
@@ -211,7 +240,33 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     const empty = await page.evaluate(() => (document.querySelector('.icp-empty') as HTMLElement).hidden);
     const targets = (await readSide(page)).chat.targets;
     check(empty === false, 'the card asks to pick a unit when none is selected');
-    check(JSON.stringify(targets) === JSON.stringify(['Chief [on]', 'Unit [disabled]', 'District [disabled]']), `chat falls back to the Chief: ${JSON.stringify(targets)}`);
+    check(JSON.stringify(targets) === JSON.stringify(['Chief [on]', 'Unit [disabled]', 'Icathos']), `chat falls back to the Chief: ${JSON.stringify(targets)}`);
+    await page.close();
+  }
+
+  // 8. The track stream (Stage 3): without it, the thread and the team channel are "not in the feed
+  //    yet", never "no messages"; while its own store isn't live, they say "not live" and are dimmed;
+  //    a new team message arrives at the bottom, in view.
+  {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    await open(page, 'track=none');
+    const none = await readSide(page);
+    check(none.channel === 'TEAM CHANNEL Worker-to-worker messages are not in the feed yet.', `no track: ${none.channel}`);
+    check(none.chat.thread === 'Your conversations are not in the feed yet.', `no track: thread ${none.chat.thread}`);
+    await shoot(page, 'panels-main-1366x768-no-track');
+    await page.close();
+  }
+  {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    await open(page, 'track=resyncing');
+    const r = await readSide(page);
+    check(r.channel.startsWith('TEAM CHANNEL not live 11:50 AM') && r.channelLive === 'false' && r.chat.threadHead === 'THREAD WITH BUILDER 2 · NOT LIVE', `track not live: ${r.chat.threadHead} / ${r.channel.slice(0, 40)}`);
+    await page.evaluate("window.__icathosPanels.setTrackStatus('live')");
+    await page.evaluate(NEW_TEAM_MESSAGE);
+    const p = await readSide(page);
+    const inView = await page.evaluate(LAST_LINE_IN_VIEW);
+    check(p.channelLive === null && p.channel.endsWith('12:29 PM Builder 2 → Reviewer H: Both fixed, ready for another look.') && inView === true, `a new team message lands at the bottom, in view (${inView})`);
+    await shoot(page, 'panels-main-1366x768-team-message');
     await page.close();
   }
 }

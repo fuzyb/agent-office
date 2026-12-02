@@ -5,6 +5,8 @@
 //   ?motion=reduced    transitions off
 //   ?status=connecting show the panels before the first snapshot
 //   ?status=resyncing  show the last synced snapshot while not live
+//   ?track=none        no track stream (Stage 3 messages "not in the feed yet"); default: its fixture
+//   ?track=resyncing   the track stream's last synced snapshot while its own store isn't live
 //
 // Every snapshot handed to the panels is deep-frozen, so a panel that wrote to one would throw
 // (modules run in strict mode) and the screenshot checks would catch the error.
@@ -16,6 +18,8 @@ import type { ProviderUsage } from '../../api/model.js';
 import type { Command, CommandResult } from '../../api/protocol.js';
 import { deepFreeze } from '../freeze.js';
 import { FIXTURE_NOW, FIXTURE_SNAPSHOT } from '../fixture-snapshot.js';
+import { TRACK_FIXTURE } from '../track-fixture.js';
+import type { TrackMessage, TrackSnapshot } from '../track-shim.js';
 
 declare global {
   interface Window {
@@ -35,6 +39,10 @@ declare global {
       sent(): Command[];
       /** Deliver the snapshot again at another `seq` with the status "live", as a late reply would. */
       deliverAt(seq: number): void;
+      /** Post one track message, the way a `message.posted` event would (fixture driver). */
+      post(message: TrackMessage): void;
+      /** The sync status a TrackStore would report (`connecting` hands over no track). */
+      setTrackStatus(status: SyncStatus): void;
     };
   }
 }
@@ -73,6 +81,12 @@ panels.update(status === 'connecting' ? null : snap, status);
 const pick = params.get('select') ?? 'fx-builder';
 if (pick !== 'none') panels.select(pick);
 
+// The track stream (Stage 3): fuzyb/agent-office#40's fixture, deep-frozen like the snapshot.
+let track: TrackSnapshot = deepFreeze(structuredClone(TRACK_FIXTURE));
+const trackAsked = params.get('track');
+let trackStatus: SyncStatus = trackAsked === 'resyncing' ? 'resyncing' : 'live';
+if (trackAsked !== 'none') panels.updateTrack(track, trackStatus);
+
 window.__icathosPanels = {
   ready: true,
   advance(ms) {
@@ -97,5 +111,13 @@ window.__icathosPanels = {
     snap = deepFreeze({ ...snap, seq });
     status = 'live';
     panels.update(snap, 'live');
+  },
+  post(message) {
+    track = deepFreeze({ ...structuredClone(track), seq: track.seq + 1, messages: [...structuredClone(track.messages), structuredClone(message)] });
+    panels.updateTrack(track, trackStatus);
+  },
+  setTrackStatus(s) {
+    trackStatus = s;
+    panels.updateTrack(s === 'connecting' ? null : track, s);
   },
 };

@@ -13,14 +13,17 @@
 import type { SyncStatus } from '../api/client.js';
 import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
 
-export function shownSync(state: Snapshot | null, status: unknown): SyncStatus {
+/** What the guard reads of a snapshot: its stream position. The v1 snapshot and the track stream's both have one. */
+type Positioned = Pick<Snapshot, 'epoch' | 'seq'>;
+
+export function shownSync(state: Positioned | null, status: unknown): SyncStatus {
   if (state === null) return 'connecting';
   return status === 'live' ? 'live' : 'resyncing';
 }
 
 export interface SyncGuard {
   /** What the panels may show for this snapshot and status; remembers the newest position shown live. */
-  shown(state: Snapshot | null, status: unknown): SyncStatus;
+  shown(state: Positioned | null, status: unknown): SyncStatus;
 }
 
 export function createSyncGuard(): SyncGuard {
