@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { bubbleText, pauseChip } from '../../scene/overlay.js';
-import { TRACK_TIMELINE, applyMirrorEvent, createFixtureTrack } from '../../scene/track/source.js';
+import { TRACK_TIMELINE, createFixtureTrack } from '../../scene/track/source.js';
 import { BEAM_SECONDS, arcPoints, beamOpacity, createBeamsLayer } from '../../scene/world/beams.js';
 
 const at = (x: number, z: number) => new THREE.Vector3(x, 0, z);
@@ -65,7 +65,7 @@ test('the arc rises between the two units and ends at both', () => {
 test('the fixture track (TEMPORARY) sends its events as the clock reaches them, once, in order', () => {
   const track = createFixtureTrack();
   const seen: string[] = [];
-  track.subscribe((_s, e) => seen.push(e.type === 'message.posted' ? `msg:${e.message.id}` : `${e.type}:${e.workerId}`));
+  track.subscribe((_s, e) => seen.push(e.type === 'message.posted' ? `msg:${e.message.id}` : 'workerId' in e ? `${e.type}:${e.workerId}` : e.type));
   track.tick(8_999);
   assert.deepEqual(seen, []);
   track.tick(11_000);
@@ -81,15 +81,27 @@ test('the fixture track (TEMPORARY) sends its events as the clock reaches them, 
   track.tick(90_000);
 });
 
-test('the mirror applies a corrected message in place and never duplicates a pause request', () => {
-  let s = { epoch: 'e', seq: 0, feeds: { team: true, replies: true }, messages: [] as never[], pausing: [] as never[] } as Parameters<typeof applyMirrorEvent>[0];
+test("the fixture track is a contract track snapshot: fixture origin, only the team channel and replies in the feed", () => {
   const m = TRACK_TIMELINE[0].event;
-  s = applyMirrorEvent(s, m, 't1');
-  s = applyMirrorEvent(s, m, 't2');
-  assert.equal(s.messages.length, 1);
-  s = applyMirrorEvent(s, { type: 'pause.requested', workerId: 'w' }, 't3');
-  s = applyMirrorEvent(s, { type: 'pause.requested', workerId: 'w' }, 't4');
-  assert.deepEqual(s.pausing, [{ workerId: 'w', requestedAt: 't3' }]);
+  // a corrected message (same id) replaces the old one, and a repeated pause request keeps its first time
+  const track = createFixtureTrack([
+    { at: 1, event: m },
+    { at: 2, event: m },
+    { at: 3, event: { type: 'pause.requested', workerId: 'w' } },
+    { at: 4, event: { type: 'pause.requested', workerId: 'w' } },
+  ]);
+  assert.equal(track.state.trackVersion, 1);
+  assert.equal(track.state.origin.kind, 'fixture');
+  assert.deepEqual(
+    Object.entries(track.state.feeds).filter(([, on]) => on).map(([k]) => k),
+    ['team', 'replies'],
+  );
+  track.tick(10);
+  assert.equal(track.state.seq, 4);
+  assert.equal(track.state.messages.length, 1);
+  assert.deepEqual(track.state.pausing, [{ workerId: 'w', requestedAt: '2026-12-01T14:00:00.003Z' }]);
+  assert.ok(Object.isFrozen(track.state), 'deep-frozen, as the contract serves it');
+  track.dispose();
 });
 
 test('the pause chip shows only while Pause is in the feed; a paused message stays hidden, as on the unit card', () => {

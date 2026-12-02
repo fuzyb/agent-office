@@ -28,7 +28,7 @@ obelisk and conduits, and its palette. A fixed orthographic camera reproduces th
 | `seats.ts` | Which desk each worker stands at: **scene-local placement**, not assigned by the runtime (the contract has no desk for a worker). Pure. |
 | `paths.ts`, `walk.ts` | A* routes round the ruins; where each unit is over time: walking in from the gate, across, or out (pure). |
 | `world/beams.ts` | Talk beams: an arc of light between two units when one messages the other on the team channel. |
-| `track/mirror.ts`, `track/source.ts` | TEMPORARY: the Stage 3 track stream the scene reads (team messages, pause requests) and its fixture, until the contract lands. |
+| `track/source.ts` | The Stage 3 track stream the scene reads (team messages, pause requests), in the contract's types (`api/track.ts`), and its TEMPORARY fixture timeline. |
 | `world/units.ts` | The hooded units, drawn by the kit's unit crowd, kept in step with the feed; each station shows its unit's state once the unit is there. |
 | `overlay.ts` | Unit names (buttons, so units can be chosen by keyboard) and the selected unit's speech bubble, which shows a message only for a worker in a Stage 2 state (`bubbleText`). |
 | `mount.ts` | `mountScene(container)`: the scene layer at the bottom of a container, under any DOM overlay. |
@@ -129,9 +129,8 @@ Every cue here comes from an event the feed sent. Nothing appears by itself.
 - **With no track stream** (the Stage 2 feed, today's live observer, or `?track=none`), Stage 2's no-paused rule stands.
 - The Art kit has no paused ring or station yet, so the station stays idle.
 
-**The track stream (`track/`) is TEMPORARY until the Backend desk's track contract (fuzyb/agent-office#40) is approved and merged:**
-- `track/mirror.ts` mirrors only the fields the scene reads.
-- `track/source.ts` sends a fixture timeline of team messages and a pause through the same interface the contract's store will have.
+**The track stream (`track/source.ts`)** uses the Backend desk's track contract (`api/track.ts`, from fuzyb/agent-office#40): its snapshot and event types, and `applyTrackEvent` for each event.
+- Its fixture timeline of team messages and a pause is TEMPORARY, until the scene is given the contract's track client over a live track feed.
 - **Fixture mode** has the fixture track. **Live mode** has none yet.
 
 **Stand-ups at the war table:** not here yet. The track contract has no stand-up event, and the scene won't stage one the feed didn't send.
