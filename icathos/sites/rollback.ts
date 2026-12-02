@@ -21,7 +21,7 @@ import { join } from 'node:path';
 import type { Command, RecipeStep, SiteRecipe } from './recipes/recipe.js';
 import { recipeProblems } from './recipes/recipe.js';
 import { cleanEnv, liveVersion, waitUp, writeState, type CheckResult, type ExecResult, type RunEvent, type RunnerDeps, type RunnerLocal } from './runner.js';
-import { redact, rollbackOfferOf, type RollbackOffer } from './status.js';
+import { redact, rollbackOfferOf, whereOf, type RollbackOffer } from './status.js';
 
 /** One click on Roll back, after the owner route's checks. */
 export interface RollbackRequest {
@@ -210,14 +210,18 @@ async function run(
     // The live checks of what was rolled back.
     const rolled = new Set(result.rolledBack.map((r) => r.part));
     const checks = recipe.checks.filter((c) => rolled.has(c.part));
-    result.checks = await Promise.all(checks.map((c) => waitUp(c, deps)));
+    // A rollback restores a recorded Worker version, not a newly built bundle. Keep that check visible,
+    // explicitly not applicable; the API health and every other live check still have to pass.
+    result.checks = await Promise.all(checks.map((c): Promise<CheckResult> => c.expect === 'html-references-bundle'
+      ? Promise.resolve({ id: c.id, label: c.label, where: whereOf(c.url), state: 'not-applicable', detail: 'not applicable (rollback)' })
+      : waitUp(c, deps)));
     for (const c of result.checks) onEvent({ t: 'check', ...c });
     await recordAfter('checks', { checks: result.checks.map((c) => ({ id: c.id, state: c.state, detail: c.detail })) });
-    const down = result.checks.filter((c) => c.state !== 'up');
+    const down = result.checks.filter((c) => c.state !== 'up' && c.state !== 'not-applicable');
     if (down.length) throw new Stop('check-failed', `Rolled back to the recorded versions, but a live check failed (${down.map((c) => c.label).join(', ')}). Look at the site; nothing more was changed.`);
 
     await recordAfter('rollback-finished', { forRunId: offer.runId, code: 'rolled-back', rolledBack: result.rolledBack });
-    return done('rolled-back', `Rolled back ${result.rolledBack.map((r) => r.part).join(' and ')} to the versions recorded before the deploy, and the live checks passed.`);
+    return done('rolled-back', `Rolled back ${result.rolledBack.map((r) => r.part).join(' and ')} to the versions recorded before the deploy, and the applicable live checks passed.`);
   } catch (e) {
     const stop = e instanceof Stop ? e : new Stop('failed', `The rollback stopped: ${redact(e instanceof Error ? e.message : 'unknown error', 160)}.`);
     await recordAfter('rollback-finished', { forRunId: offer.runId, code: stop.code, message: stop.message, rolledBack: result.rolledBack });

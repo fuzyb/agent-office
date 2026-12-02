@@ -176,7 +176,7 @@ export interface RunnerDeps {
 export type RunEvent =
   | { t: 'step'; id: string; title: string; state: 'running' | 'done' | 'skipped' | 'failed'; detail: string | null }
   | { t: 'line'; step: string; text: string }
-  | { t: 'check'; id: string; label: string; where: string; state: HealthState; detail: string | null };
+  | { t: 'check'; id: string; label: string; where: string; state: CheckResult['state']; detail: string | null };
 
 export type DeployCode = 'deployed' | 'nothing-to-deploy' | 'refused' | 'busy' | 'failed' | 'check-failed';
 
@@ -184,7 +184,8 @@ export interface CheckResult {
   id: string;
   label: string;
   where: string;
-  state: HealthState;
+  /** A rollback has no new bundle to verify; it must never report that check as up. */
+  state: HealthState | 'not-applicable';
   detail: string | null;
 }
 

@@ -144,7 +144,13 @@ test('a rollback: the web app then the API, each to its recorded version, verifi
   assert.deepEqual(r.rolledBack, [{ part: 'web', versionId: V.webBefore, already: false }, { part: 'api', versionId: V.apiBefore, already: false }]);
   assert.deepEqual([w.live.api, w.live.web], [V.apiBefore, V.webBefore]);
   assert.deepEqual([w.state().lastApiCommit, w.state().lastWebCommit, w.state().lockHash], [PREV_API, PREV_WEB, 'keep-me'], 'the state file says what is live again');
-  assert.equal(r.checks.length, 4);
+  assert.deepEqual(r.checks.map((c) => [c.id, c.state, c.detail]), [
+    ['api-health', 'up', null], ['db-health', 'up', null],
+    ['app', 'not-applicable', 'not applicable (rollback)'],
+    ['workers-dev', 'not-applicable', 'not applicable (rollback)'],
+  ]);
+  assert.deepEqual(events.filter((e) => e.t === 'check').map((e) => e.state), ['up', 'up', 'not-applicable', 'not-applicable']);
+  assert.deepEqual(w.mine().find((e) => e.kind === 'checks').checks, r.checks.map(({ id, state, detail }) => ({ id, state, detail })));
   assert.match(r.message, /The database stays at migration 0042: no button rolls a migration back/);
   const kinds = w.mine().map((e) => e.kind);
   assert.equal(kinds[0], 'rollback-clicked');
@@ -256,4 +262,35 @@ test('never automatic, never a password: the runner never calls rollback, and ro
   const src = readFileSync(join(dir, 'rollback.ts'), 'utf8').replace(/\/\/.*$/gm, '');
   assert.doesNotMatch(src, /DeployPassword|password|DATABASE_URL/i, 'a rollback takes no password');
   assert.doesNotMatch(src, /setInterval|setTimeout|cron|\.kill\(|process\.kill|shell:\s*true|deploy\(/, 'no timer, kill, shell or deploy');
+});
+
+
+test('rollback marks bundle checks not applicable without fetching pages; API checks remain required', async () => {
+  for (const failedPath of [null, '/health', '/db']) {
+    const w = world();
+    const gets: string[] = [];
+    const get = w.deps.get;
+    w.deps.get = async (url, ...args) => {
+      gets.push(url);
+      assert.ok(url.endsWith('/health') || url.endsWith('/db'), 'no new bundle or page is fetched on rollback');
+      return failedPath && url.endsWith(failedPath) ? { status: 503, body: null } : get(url, ...args);
+    };
+    const r = await rollback(GALEXII, LOCAL, ask(), w.deps);
+    assert.equal(r.code, failedPath ? 'check-failed' : 'rolled-back', r.message);
+    assert.equal(r.ok, failedPath === null);
+    assert.ok(gets.some((url) => url.endsWith('/health')) && gets.some((url) => url.endsWith('/db')));
+    assert.deepEqual(r.checks.filter((c) => c.state === 'not-applicable').map((c) => [c.id, c.detail]), [
+      ['app', 'not applicable (rollback)'], ['workers-dev', 'not applicable (rollback)'],
+    ]);
+  }
+});
+
+test('rollback still requires other live checks, including plain HTTP checks', async () => {
+  const recipe = { ...GALEXII, checks: [...GALEXII.checks, { id: 'other', label: 'Other health', part: 'web', url: 'https://app.galexii.com/other', expect: 'http-200' as const }] };
+  const w = world();
+  const get = w.deps.get;
+  w.deps.get = async (url, ...args) => url.endsWith('/other') ? { status: 503, body: null } : get(url, ...args);
+  const r = await rollback(recipe, LOCAL, ask(), w.deps);
+  assert.equal(r.code, 'check-failed', r.message);
+  assert.equal(r.checks.find((c) => c.id === 'other')?.state, 'down');
 });
