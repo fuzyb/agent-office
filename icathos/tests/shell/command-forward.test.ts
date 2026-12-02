@@ -51,12 +51,12 @@ test('8. the route on the literal URL: the exact path, POST, the app\'s JSON and
   assert.deepEqual(r(URL_, 'GET', 'application/json', '1', null), { kind: 'refused', status: 405, error: 'POST only' });
 });
 
-test('8b. the body: JSON, an object, and a type the app may send (the panels\', the tray\'s and app.update); site.deploy and site.rollback are refused', () => {
-  assert.deepEqual([...COMMAND_TYPES], ['talk.send', 'worker.talk', 'worker.pause', 'worker.resume', 'approval.merge', 'approval.ask-changes', 'approval.hold', 'approval.release', 'app.update']);
-  for (const ok of [PAUSE, '{"type":"worker.resume","workerId":"w"}', '{"type":"talk.send","target":{"kind":"worker","workerId":"w"},"text":"hi"}', '{"type":"worker.talk","workerId":"w","text":"hi"}', '{"type":"approval.merge","repo":"o/r","pr":1,"headSha":"abc","method":"squash","confirm":"1"}', '{"type":"approval.hold","approvalId":"a"}', '{"type":"approval.ask-changes","approvalId":"a","text":"t"}', '{"type":"approval.release","approvalId":"a"}', '{"type":"app.update","sha":"0123456789abcdef0123456789abcdef01234567","confirm":"0123456"}']) {
+test('8b. the body: JSON, an object, and a type the app may send (the panels\', the tray\'s, app.update and the Sites panel\'s two)', () => {
+  assert.deepEqual([...COMMAND_TYPES], ['talk.send', 'worker.talk', 'worker.pause', 'worker.resume', 'approval.merge', 'approval.ask-changes', 'approval.hold', 'approval.release', 'app.update', 'site.deploy', 'site.rollback']);
+  for (const ok of [PAUSE, '{"type":"worker.resume","workerId":"w"}', '{"type":"talk.send","target":{"kind":"worker","workerId":"w"},"text":"hi"}', '{"type":"worker.talk","workerId":"w","text":"hi"}', '{"type":"approval.merge","repo":"o/r","pr":1,"headSha":"abc","method":"squash","confirm":"1"}', '{"type":"approval.hold","approvalId":"a"}', '{"type":"approval.ask-changes","approvalId":"a","text":"t"}', '{"type":"approval.release","approvalId":"a"}', '{"type":"app.update","sha":"0123456789abcdef0123456789abcdef01234567","confirm":"0123456"}', '{"type":"site.deploy","siteId":"galexii","scope":"all","commit":"0123456789abcdef0123456789abcdef01234567","confirm":"galexii 0123456","migrations":{"confirm":"apply 1 migration","password":"placeholder-not-a-password"}}', '{"type":"site.rollback","siteId":"galexii","confirm":"galexii"}']) {
     assert.equal(commandBodyProblem(ok), null, ok);
   }
-  for (const bad of ['', 'x', 'null', '[]', '"worker.pause"', '1', '{}', '{"type":1}', '{"type":"approval.approve"}', '{"type":"approval.mergex"}', '{"type":"site.deploy"}', '{"type":"site.rollback"}', '{"type":"APP.UPDATE"}', '{"type":"app.update "}', '{"type":"app.updatex"}', '{"type":"app.restart"}', '{"type":"worker.send-home","workerId":"w"}', '{"type":"worker.assign"}', '{"type":"WORKER.PAUSE"}', '{"type":"worker.pause "}', '[{"type":"worker.pause"}]']) {
+  for (const bad of ['', 'x', 'null', '[]', '"worker.pause"', '1', '{}', '{"type":1}', '{"type":"approval.approve"}', '{"type":"approval.mergex"}', '{"type":"site.deployx"}', '{"type":"Site.Rollback"}', '{"type":"site.rollback "}', '{"type":"site.delete"}', '{"type":"site.*"}', '{"type":"APP.UPDATE"}', '{"type":"app.update "}', '{"type":"app.updatex"}', '{"type":"app.restart"}', '{"type":"worker.send-home","workerId":"w"}', '{"type":"worker.assign"}', '{"type":"WORKER.PAUSE"}', '{"type":"worker.pause "}', '[{"type":"worker.pause"}]']) {
     assert.notEqual(commandBodyProblem(bad), null, bad);
   }
 });
@@ -126,8 +126,16 @@ test('9. the actual protocol callback: ZERO office requests for every other vari
     [post(URL_, '[]'), 400],
     [post(URL_, 'null'), 400],
     [post(URL_, '{"type":"approval.approve","approvalId":"a"}'), 400],
-    [post(URL_, '{"type":"site.rollback","siteId":"s","confirm":"s"}'), 400],
-    [post(URL_, '{"type":"site.deploy","siteId":"s","commit":"abcdef1","confirm":"s abcdef1"}'), 400],
+    [post(URL_, '{"type":"site.rollbacks","siteId":"s","confirm":"s"}'), 400],
+    [post(URL_, '{"type":"SITE.DEPLOY","siteId":"s","commit":"abcdef1","confirm":"s abcdef1"}'), 400],
+    // site.deploy and site.rollback, but not as the route takes them: another method, the app's headers missing, a query, too large
+    [post(URL_, '{"type":"site.deploy","siteId":"galexii","scope":"all","commit":"0123456789abcdef0123456789abcdef01234567","confirm":"galexii 0123456","migrations":{"confirm":"apply 1 migration","password":"placeholder-not-a-password"}}', { 'content-type': 'application/json', 'x-icathos': '1' }, 'PUT'), 405],
+    [post(URL_, '{"type":"site.rollback","siteId":"galexii","confirm":"galexii"}', { 'content-type': 'application/json', 'x-icathos': '1' }, 'DELETE'), 405],
+    [post(URL_, '{"type":"site.deploy","siteId":"galexii","scope":"all","commit":"0123456789abcdef0123456789abcdef01234567","confirm":"galexii 0123456","migrations":{"confirm":"apply 1 migration","password":"placeholder-not-a-password"}}', { 'content-type': 'text/plain', 'x-icathos': '1' }), 415],
+    [post(URL_, '{"type":"site.rollback","siteId":"galexii","confirm":"galexii"}', { 'content-type': 'application/json' }), 403],
+    [post(`${URL_}?x=1`, '{"type":"site.deploy","siteId":"galexii","scope":"all","commit":"0123456789abcdef0123456789abcdef01234567","confirm":"galexii 0123456","migrations":{"confirm":"apply 1 migration","password":"placeholder-not-a-password"}}'), 404],
+    [post(`${URL_}/`, '{"type":"site.rollback","siteId":"galexii","confirm":"galexii"}'), 404],
+    [post(URL_, `{"type":"site.deploy","siteId":"galexii","scope":"all","commit":"c","confirm":"x","migrations":{"confirm":"y","password":"${'p'.repeat(MAX_COMMAND_BODY)}"}}`), 413],
     [post(URL_, '{"type":"app.updates","sha":"abcdef1","confirm":"abcdef1"}'), 400],
     [post(URL_, '{"type":"App.Update","sha":"abcdef1","confirm":"abcdef1"}'), 400],
     // app.update, but not as the route takes it: another method, the app's headers missing, too large
@@ -155,7 +163,7 @@ test('9. the actual protocol callback: ZERO office requests for every other vari
 
   // allowed: exactly one POST to exactly the office's route, with exactly the shell's headers and the body's text. The
   // app's own Cookie, Authorization and Origin are never passed on.
-  for (const body of [PAUSE, '{"type":"talk.send","target":{"kind":"district","districtId":"icathos"},"text":"Stand-up at 2."}', '{"type":"approval.merge","repo":"fuzyb/agent-office","pr":101,"headSha":"abc1234","method":"squash","confirm":"101"}', '{"type":"app.update","sha":"0123456789abcdef0123456789abcdef01234567","confirm":"0123456"}']) {
+  for (const body of [PAUSE, '{"type":"talk.send","target":{"kind":"district","districtId":"icathos"},"text":"Stand-up at 2."}', '{"type":"approval.merge","repo":"fuzyb/agent-office","pr":101,"headSha":"abc1234","method":"squash","confirm":"101"}', '{"type":"app.update","sha":"0123456789abcdef0123456789abcdef01234567","confirm":"0123456"}', '{"type":"site.deploy","siteId":"galexii","scope":"all","commit":"0123456789abcdef0123456789abcdef01234567","confirm":"galexii 0123456","migrations":{"confirm":"apply 1 migration","password":"placeholder-not-a-password"}}', '{"type":"site.rollback","siteId":"galexii","confirm":"galexii"}']) {
     const before = h.posted.length;
     const ok = await h.handler(post(URL_, body, { 'content-type': 'application/json; charset=utf-8', 'x-icathos': '1', cookie: 'placeholder=from-the-app', authorization: 'Bearer placeholder', origin: 'icathos://app', 'x-icathos-desktop-proof': 'from-the-app' }));
     assert.equal(ok.status, 200);
@@ -167,7 +175,7 @@ test('9. the actual protocol callback: ZERO office requests for every other vari
     });
   }
   assert.equal(h.fetched.length, 0, 'a command never goes through the read path');
-  assert.equal(h.proofReads(), 4, 'the proof is read fresh for each command (the office writes a new one at every start)');
+  assert.equal(h.proofReads(), 6, 'the proof is read fresh for each command (the office writes a new one at every start)');
 
   // the proof can't be read: the command still goes, without the header (the office then refuses desktop-only commands)
   const noProof = harness(OFFICE, null);
@@ -245,4 +253,46 @@ test('12. the cookie and the proof stay in the main process: not in the preload,
   for (const f of files) assert.doesNotMatch(readFileSync(f, 'utf8'), /desktop-proof|desktopProof/i, path.relative(process.cwd(), f));
   // office.ts and app-protocol.ts log nothing
   for (const f of ['office.ts', 'app-protocol.ts']) assert.doesNotMatch(shell(f), /console\.|process\.std(out|err)/, f);
+});
+
+test('15. a site.deploy\'s database password travels only in the body: forwarded byte for byte, never echoed, logged or kept', async () => {
+  const PASSWORD = 'placeholder-not-a-password';
+  const h = harness();
+  const body = '{"type":"site.deploy","siteId":"galexii","scope":"all","commit":"0123456789abcdef0123456789abcdef01234567","confirm":"galexii 0123456","migrations":{"confirm":"apply 1 migration","password":"placeholder-not-a-password"}}';
+  const ok = await h.handler(post(URL_, body));
+  assert.equal(ok.status, 200);
+  assert.equal(h.posted.length, 1);
+  assert.equal(h.posted[0].body, body, 'the exact text, password included, to the office only');
+  assert.ok(!Object.values(h.posted[0].headers).some((v) => v.includes(PASSWORD)), 'never in a header');
+  assert.ok(!h.posted[0].url.includes(PASSWORD), 'never in the URL');
+  // the shell's own refusals never echo the body
+  for (const [req, status] of [
+    [post(URL_, body.replace('"site.deploy"', '"site.deployx"')), 400],
+    [post(URL_, body, { 'content-type': 'text/plain', 'x-icathos': '1' }), 415],
+    [post(URL_, body.replace(PASSWORD, PASSWORD + 'x'.repeat(MAX_COMMAND_BODY))), 413],
+  ] as [Request, number][]) {
+    const res = await h.handler(req);
+    assert.equal(res.status, status);
+    assert.ok(!(await res.text()).includes(PASSWORD), `${status}: the answer doesn't echo the password`);
+  }
+  assert.equal(h.posted.length, 1, 'nothing more was sent');
+  // the shell keeps nothing: no console, no storage, no file write in the code that handles the body
+  for (const f of ['office.ts', 'app-protocol.ts']) {
+    const src = shell(f);
+    assert.doesNotMatch(src, /console\.|process\.std(out|err)|localStorage|sessionStorage|writeFile|appendFile|createWriteStream/, f);
+  }
+});
+
+test('16. until the rollback wiring lands, the office answers site.rollback "not built yet": the shell passes that on as it is', async () => {
+  const notBuilt = { ok: false, code: 'not-available', message: 'Roll back is not built yet: the rollback wiring comes in its own change. Nothing was rolled back.' };
+  const office = createAppHandler({
+    office: OFFICE, appOrigin: APP_ORIGIN, rendererRoot: '/x', csp: '', readFile: async () => assert.fail('read'), fetchOffice: async () => assert.fail('fetched'), desktopProof: async () => PROOF,
+    postOffice: async (_url, _headers, body) => {
+      assert.equal(body, '{"type":"site.rollback","siteId":"galexii","confirm":"galexii"}');
+      return new Response(JSON.stringify(notBuilt), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+  });
+  const res = await office(post(URL_, '{"type":"site.rollback","siteId":"galexii","confirm":"galexii"}'));
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), notBuilt, 'the office\'s own words, unchanged');
 });
