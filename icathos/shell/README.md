@@ -7,12 +7,12 @@ from `icathos/scene`) and guards it. Every decision is in a pure, tested module:
 | --- | --- |
 | `security.ts` | The window's `webPreferences`, the CSP, the app origin (`icathos://app`). |
 | `protocol.ts` | Which file an `icathos://app/...` URL serves. Never anything outside the bundle, and only known types. |
-| `ipc.ts` | The one IPC channel (`icathos:command`): four unit commands, validated, from the app's own page only. |
+| `ipc.ts` | The IPC channels: `icathos:command` (four unit commands, validated, from the app's own page only) and `icathos:app-ready` (no payload: the launcher's ready line, written once). |
 | `backend.ts` | How the backend is started: on the host's Node, never on Electron's executable. |
 | `office.ts` | Live data: which office (loopback only), which two read-only routes reach it, the one command route and what it carries (the desktop proof's file too), what the app gets back, and the sign-in window's rules. |
 | `app-protocol.ts` | The `icathos://app` callback: an exactly allowed office request goes to the office, and everything else is a bundle file or a 404. It's pure, with the office fetch injected, so it's tested without Electron. |
 | `main.ts` | Wires them to Electron. |
-| `preload.cts` | Exposes `window.icathos.command()` and nothing else. |
+| `preload.cts` | Exposes `window.icathos.command()` and `window.icathos.appReady()`, and nothing else. |
 
 ## Security
 
@@ -76,7 +76,7 @@ The app's Talk, Pause and Resume, and the Approvals tray's buttons, go to the of
   - `content-type` is `application/json` (with at most `; charset=utf-8`; else 415);
   - `x-icathos` is `1` (else 403);
   - the body is at most 8 KiB (the office's own limit; else 413, read no further) and UTF-8;
-  - it is a JSON object whose `type` is one the app sends today (else 400): `talk.send`, `worker.talk`, `worker.pause` and `worker.resume` (the panels), and `approval.merge`, `approval.ask-changes`, `approval.hold` and `approval.release` (the Approvals tray). `site.*` and `app.update` have no screen yet, so they're refused.
+  - it is a JSON object whose `type` is one the app sends today (else 400): `talk.send`, `worker.talk`, `worker.pause` and `worker.resume` (the panels), and `approval.merge`, `approval.ask-changes`, `approval.hold` and `approval.release` (the Approvals tray), and `app.update` (S4-U2: desktop only, with its typed confirmation; the office decides). `site.deploy` and `site.rollback` stay refused until the rollback wiring lands.
 - **No office set** (`ICATHOS_OFFICE_URL`): the shell answers in the route's own refusal shape, "This desktop app isn't connected to an office (ICATHOS_OFFICE_URL isn't set), so nothing was sent.", and sends nothing.
 
 **What the office gets:** the body's exact text, with only the shell's own headers (`commandRequestHeaders`):
@@ -95,6 +95,23 @@ Nothing of the app's request is passed on: not its Cookie, Authorization, Origin
 - **Where it never goes:** not to the app, the preload, the IPC, a log, a test or any evidence. `tests/shell/command-forward.test.ts` uses a fixed placeholder, and checks that no renderer file names the proof.
 
 `tests/shell/command-forward.test.ts` holds each rule. It drives the actual protocol callback with injected office calls, and checks **zero office requests** for every refused variant (path, method, content type, `x-icathos`, size, encoding, JSON shape, type, no office), and exactly one, with exactly those headers and that body, for each allowed command.
+
+## The renderer's `app.ready`, for the launcher's health gate (S4-U2)
+
+The plan (`icathos/docs/stage4-plan.md` §3.2): "the renderer sends `app.ready` over IPC after its first live snapshot". The launcher stub's health gate (fuzyb/agent-office#76) waits for the shell to say so on its stdout.
+
+- **The renderer** (`scene/app-ready.ts`, called from `scene/main.ts`) calls `window.icathos.appReady()` once:
+  - when the feed is the office's (live mode), its status is exactly `live`, and it has a snapshot;
+  - never for the fixture feed;
+  - never in a browser, where there is no such door.
+- **The preload's `appReady()`** takes no argument and invokes `icathos:app-ready` with no payload.
+- **The main process** (`ipc.ts` `createAppReady`) writes the line `ICATHOS_APP_READY` on its stdout:
+  - once per shell run;
+  - for the app's own page only;
+  - nothing else ever goes to stdout or stderr from `main.ts` (a test holds it to that one write).
+- `tests/shell/app-ready.test.ts` and `tests/scene/app-ready.test.ts` hold each rule.
+
+**The edge case:** a shell that isn't signed in to its office shows the fixture (with the sign-in window), so it sends no `app.ready` until it is signed in and live. That is by design: only the office's own state counts as ready. A gated start with an expired sign-in would therefore roll back after the gate's 90 s.
 
 ## Install (owner-run) and use
 

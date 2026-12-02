@@ -119,7 +119,8 @@ test('4. nothing about the office access is logged, and nothing is written outsi
     ['`[icathos] office refused (${officeSetting.refused}), showing the fixture`', '`[icathos] backend: ${plan.reason}`', '`[icathos] backend exited (${code})`'],
   );
   assert.doesNotMatch(main, /\b(writeFile|appendFile|createWriteStream|writeFileSync|appendFileSync)\b/, 'main writes no files');
-  assert.doesNotMatch(main, /process\.std(out|err)\.write/);
+  // its one stdout write is the app-ready line for the launcher's health gate (app-ready.test.ts), nothing about the office
+  assert.deepEqual([...main.matchAll(/process\.std(?:out|err)\.write\(([^)]*)\)/g)].map((m) => m[1]), ['`${line}\\n`']);
 });
 
 test('5. the scheme streams; the sign-in window is sandboxed, has no preload, and stays on the office sign-in page', () => {
