@@ -15,8 +15,15 @@ import type { ReadonlySnapshot } from './events.js';
 import type { DataOrigin, DistrictId, FactSource, Iso, TaskId, Worker, WorkerId } from './model.js';
 import { own, type DeepReadonly } from './own.js';
 
-/** Bumped on any breaking change to the track snapshot, events or commands. */
-export const TRACK_VERSION = 1 as const;
+/**
+ * Bumped on any breaking change to the track snapshot, events or commands.
+ * - 1: districts, milestones, messages, media, shipped, pause requests.
+ * - 2: stand-ups (`standup.upserted`, `standup.removed`): a track-v1 reducer would throw on them.
+ */
+export const TRACK_VERSION = 2 as const;
+
+/** The newest stand-ups the state keeps (running ones and the latest finished ones). */
+export const STANDUP_KEEP = 50;
 
 /** The newest messages the state keeps (older ones leave the snapshot; the log may still have them). */
 export const MESSAGE_KEEP = 500;
@@ -111,6 +118,44 @@ export interface PauseRequest {
   requestedAt: Iso;
 }
 
+// ── Stand-ups (track v2) ──────────────────────────────────────────────────────
+
+export type StandUpStatus = 'running' | 'done' | 'stopped';
+
+/** One place at the table: who sits there (when the source says) and their part in it. */
+export interface StandUpSeat {
+  /** `null` when the seat's worker is not known (it went home, or the source does not say). */
+  workerId: WorkerId | null;
+  name: string | null;
+  /** Their part, as the meeting declared it: "Lead", "Skeptic", "Security"... */
+  part: string;
+}
+
+/**
+ * A stand-up at a district's war table: a gathering of named units that REALLY happened or is
+ * happening. The only source in the office today is its meeting room: a meeting called by a person,
+ * with declared seats and a status (the floor's `{ t: 'meeting' }` broadcast). Nothing here is ever
+ * made up from a clock or a schedule; when no source is wired, `feeds.standups` is not `true` and
+ * the scene draws no gathering.
+ */
+export interface StandUp {
+  id: string;
+  district: DistrictId;
+  title: string;
+  /** How the table works, as the source names it (the office's meeting pattern: "lead", "debate", "review"...). Display only. */
+  kind: string;
+  status: StandUpStatus;
+  /** The head of the table first. */
+  seats: StandUpSeat[];
+  /** The round it is on and its limit, when the source counts rounds; else `null`. */
+  round: number | null;
+  rounds: number | null;
+  startedAt: Iso;
+  /** When it finished or stopped; `null` while running. */
+  endedAt: Iso | null;
+  source: FactSource;
+}
+
 /**
  * Which kinds of fact this source provides at all. `false` means "not in the feed yet": the UI
  * says so, and never reads an empty list as "none".
@@ -126,6 +171,11 @@ export interface TrackFeeds {
   shipped: boolean;
   /** Task progress (steps done out of planned) on v1 tasks. */
   progress: boolean;
+  /**
+   * Stand-ups (track v2). Only `true` means the source reports them; absent or `false` means not in
+   * the feed yet (optional, so feeds written for track v1 still type-check and read as "not in the feed").
+   */
+  standups?: boolean;
 }
 
 export interface TrackSnapshot {
@@ -148,6 +198,8 @@ export interface TrackSnapshot {
   shipped: ShippedItem[];
   /** Sorted by worker id. */
   pausing: PauseRequest[];
+  /** Track v2. Sorted by `startedAt` then id, oldest first; at most STANDUP_KEEP. */
+  standUps: StandUp[];
 }
 
 export type TrackEvent =
@@ -163,7 +215,11 @@ export type TrackEvent =
   /** The owner paused a worker mid-turn; `requestedAt` is the envelope's `at`. */
   | { type: 'pause.requested'; workerId: WorkerId }
   /** The pause took effect (v1 state `paused`) or was withdrawn. */
-  | { type: 'pause.cleared'; workerId: WorkerId };
+  | { type: 'pause.cleared'; workerId: WorkerId }
+  /** Track v2: a stand-up began, changed (round, seats) or ended (full replacement by id). */
+  | { type: 'standup.upserted'; standUp: StandUp }
+  /** Track v2: the source no longer has it (the meeting room was cleared). */
+  | { type: 'standup.removed'; standUpId: string };
 
 export type TrackEventType = TrackEvent['type'];
 
@@ -195,6 +251,8 @@ export function applyTrackEvent(
   const env = JSON.parse(JSON.stringify(envelope)) as TrackEnvelope;
   const e = env.event;
   let { districts, milestones, messages, media, shipped, pausing } = snap;
+  // A snapshot written by a track-v1 source has no stand-ups: none known.
+  let standUps = snap.standUps ?? [];
   switch (e.type) {
     case 'district.upserted':
       districts = upsert(districts, e.district);
@@ -236,20 +294,70 @@ export function applyTrackEvent(
     case 'pause.cleared':
       pausing = pausing.filter((p) => p.workerId !== e.workerId);
       break;
+    case 'standup.upserted': {
+      const problem = standUpProblem(e.standUp);
+      if (problem) throw new Error(`stand-up ${e.standUp.id}: ${problem}`);
+      standUps = [...standUps.filter((s) => s.id !== e.standUp.id), e.standUp].sort(byStart);
+      // Keep every running one; drop the oldest finished ones beyond the limit.
+      while (standUps.length > STANDUP_KEEP) {
+        const i = standUps.findIndex((s) => s.status !== 'running');
+        if (i < 0) break;
+        standUps = standUps.filter((_, j) => j !== i);
+      }
+      break;
+    }
+    case 'standup.removed':
+      standUps = standUps.filter((s) => s.id !== e.standUpId);
+      break;
     default: {
       const never: never = e;
       throw new Error(`unknown track event ${(never as { type: string }).type}`);
     }
   }
-  return own({ ...snap, seq: env.seq, generatedAt: env.at, districts, milestones, messages, media, shipped, pausing });
+  return own({ ...snap, seq: env.seq, generatedAt: env.at, districts, milestones, messages, media, shipped, pausing, standUps });
+}
+
+const byStart = (a: StandUp, b: StandUp) => (a.startedAt < b.startedAt ? -1 : a.startedAt > b.startedAt ? 1 : byId(a, b));
+
+/** Why a stand-up record is not a true one, or null: a running one has no end, a finished one has one, and somebody sits at it. */
+export function standUpProblem(s: DeepReadonly<StandUp>): string | null {
+  if (s.seats.length === 0) return 'no seats';
+  if (s.status === 'running' && s.endedAt !== null) return 'running, but it has an end time';
+  if (s.status !== 'running' && s.endedAt === null) return `${s.status}, but it has no end time`;
+  if (s.endedAt !== null && s.endedAt < s.startedAt) return 'ends before it starts';
+  if ((s.round === null) !== (s.rounds === null)) return 'round and rounds are known together or not at all';
+  if (s.round !== null && s.rounds !== null && (s.round < 1 || s.round > s.rounds)) return 'round outside 1..rounds';
+  return null;
 }
 
 /** An empty track snapshot (no events yet). */
 export function emptyTrack(epoch: string, at: Iso, origin: DataOrigin, feeds: TrackFeeds): ReadonlyTrackSnapshot {
   return own<TrackSnapshot>({
     trackVersion: TRACK_VERSION, epoch, seq: 0, generatedAt: at, origin, feeds,
-    districts: [], milestones: [], messages: [], media: [], shipped: [], pausing: [],
+    districts: [], milestones: [], messages: [], media: [], shipped: [], pausing: [], standUps: [],
   });
+}
+
+// ── Stand-up helpers for the scene ───────────────────────────────────────────
+
+/**
+ * What the war table shows: `not-in-feed` when the source does not report stand-ups (draw nothing,
+ * and never guess one), else the stand-ups running now, in one district or all of them.
+ */
+export function standUpsNow(
+  track: ReadonlyTrackSnapshot,
+  district: DistrictId | null = null,
+): { kind: 'not-in-feed' } | { kind: 'known'; running: readonly DeepReadonly<StandUp>[] } {
+  if (track.feeds.standups !== true) return { kind: 'not-in-feed' };
+  const all = track.standUps ?? [];
+  return { kind: 'known', running: all.filter((s) => s.status === 'running' && (district === null || s.district === district)) };
+}
+
+/** The running stand-up a unit sits at, or null (also null when stand-ups are not in the feed). */
+export function standUpOf(track: ReadonlyTrackSnapshot, workerId: WorkerId): DeepReadonly<StandUp> | null {
+  const now = standUpsNow(track);
+  if (now.kind !== 'known') return null;
+  return now.running.find((s) => s.seats.some((seat) => seat.workerId === workerId)) ?? null;
 }
 
 // ── Pure helpers for the panels ──────────────────────────────────────────────
