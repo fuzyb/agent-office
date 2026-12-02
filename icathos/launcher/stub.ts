@@ -33,6 +33,8 @@ import { appendRecord, readCurrent, readRecords, rollbackCurrent, type Current, 
 export const GATE_STEP = 'health-gate';
 /** The record's step for starting and checking the previous release after a rollback. */
 export const ROLLBACK_START_STEP = 'rollback-start';
+/** The record's step for a launch handed off to another instance of the release (not judged). */
+export const HANDED_OFF_STEP = 'health-gate-handed-off';
 /** Who the record names for what the stub does. */
 export const STUB_WHO = 'launcher';
 /** Icathos's office port (plan Decision 23). */
@@ -67,6 +69,8 @@ export type LaunchOutcome =
   | { kind: 'no-release'; message: string }
   /** Another stub is gating a release now: this one started nothing and judged nothing. */
   | { kind: 'busy' }
+  /** An office still held the port after PORT_FREE_MS (a slow quit, or an app already open): nothing started or judged. */
+  | { kind: 'port-busy'; sha: string }
   /** Started without a gate: it already passed one, or there is nothing to roll back to. */
   | { kind: 'started'; sha: string; child: Started }
   /** Just switched to, and it passed the gate. */
@@ -130,6 +134,12 @@ export async function launch(d: StubDeps): Promise<LaunchOutcome> {
     const sha = cur.sha;
     const previous = cur.previous as string;
 
+    // Reviewer C's minor 3: an office still on the port (the old release quitting slowly, or an app already open)
+    // would answer the gate as itself and ban a good release. So the port must be free first; if it doesn't free,
+    // nothing is started and nothing is judged.
+    const free = await until(d.gate, PORT_FREE_MS, async () => (await d.gate.get('/api/health')) === null);
+    if (!free) return { kind: 'port-busy', sha };
+
     const child = d.start(sha);
     const verdict = await runGate(sha, child, d.gate);
     if (verdict.kind === 'keep') {
@@ -138,7 +148,11 @@ export async function launch(d: StubDeps): Promise<LaunchOutcome> {
     }
     // A single-instance quit happens before the shell starts any backend. If ours never reported one and this very
     // release answers on the port, another instance of it runs: not ours to judge.
+    // This rule depends on the shell writing BACKEND_PID_LINE (Reviewer C's finding 2): until it does, a shell that
+    // starts its backend and then crashes reads as handed off too. That's why the stub isn't installed before the
+    // shell writes both lines (the plan, after its task table). The hand-off is recorded, so it's never silent.
     if (verdict.reason === 'exited' && child.backendPid() === null && versionOf(await d.gate.get('/api/version')) === sha) {
+      appendRecord(d.home.recordFile, { who: STUB_WHO, from: previous, to: sha, step: HANDED_OFF_STEP, result: 'refused', reason: 'another instance of this release answered, so it was not judged' }, d.now);
       return { kind: 'handed-off', sha };
     }
 

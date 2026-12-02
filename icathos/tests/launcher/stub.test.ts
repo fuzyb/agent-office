@@ -7,15 +7,15 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { EXIT_WATCH_MS, GATE_MS } from '../../launcher/decide.js';
 import { APP_READY_LINE, type GateDeps, type OfficeAnswer } from '../../launcher/gate.js';
-import { LOCK_NAME, takeLock } from '../../launcher/lock.js';
+import { LOCK_MAX_MS, LOCK_NAME, parseLock, staleWhy, takeLock, type LockEnv } from '../../launcher/lock.js';
 import { launcherHome, readCurrent, readRecords, rolledBackShas, writeCurrent } from '../../launcher/release.js';
 import {
-  backendPidOf, bannerFile, GATE_STEP, launch, OFFICE_PORT, PORT_FREE_MS, ROLLBACK_START_STEP, shellEnv, type Started, type StubDeps,
+  backendPidOf, bannerFile, GATE_STEP, HANDED_OFF_STEP, launch, OFFICE_PORT, PORT_FREE_MS, PREVIOUS_CHECK_MS, ROLLBACK_START_STEP, shellEnv, type Started, type StubDeps,
 } from '../../launcher/stub.js';
 
 const OLD = 'a'.repeat(40);
@@ -44,6 +44,8 @@ interface Scenario {
   otherInstance?: boolean;
   /** What the previous release answers as its version (default: itself). */
   previousVersion?: string;
+  /** The old release's office still holds the port at first, and leaves it after this many ms (a slow quit). */
+  oldOfficeQuitsAfter?: number;
 }
 
 /** A stand-in shell. Like the real one (stub.ts nodeShell), an exit that already happened is told to late listeners. */
@@ -70,7 +72,9 @@ function world(t: { after(fn: () => void): void }, current: { sha: string; previ
   const clock = { now: 1_000_000 };
   const started: FakeShell[] = [];
   let startedAt = clock.now;
-  let office: Office | null = sc.otherInstance ? { owner: 'other', health: healthy, version: versionIs(NEW) } : null;
+  const t0 = clock.now;
+  let office: Office | null = sc.otherInstance ? { owner: 'other', health: healthy, version: versionIs(NEW) }
+    : sc.oldOfficeQuitsAfter !== undefined ? { owner: 'other', health: healthy, version: versionIs(OLD) } : null;
   const stopShell = (s: FakeShell) => {
     if (office && office.owner === s && !sc.unkillable) office = null;
   };
@@ -78,6 +82,7 @@ function world(t: { after(fn: () => void): void }, current: { sha: string; previ
     now: () => clock.now,
     sleep: async (ms) => {
       clock.now += ms;
+      if (sc.oldOfficeQuitsAfter !== undefined && office?.owner === 'other' && clock.now - t0 >= sc.oldOfficeQuitsAfter) office = null;
       const shell = started[started.length - 1];
       if (shell && shell.sha === NEW && sc.appReadyAt !== undefined && clock.now - startedAt >= sc.appReadyAt) shell.say(APP_READY_LINE);
     },
@@ -210,29 +215,145 @@ test('a stub that waited for the lock reads again under it: what the first decid
   assert.equal(existsSync(path.join(w.home.home, LOCK_NAME)), false, 'the lock is released on that path too');
 });
 
-test('a stale lock (its stub is gone) is taken over; a live one is not; a release never removes a lock taken over', (t) => {
+// ── Reviewer C (comment 7354068340): a lock never locks Icathos out, and a live holder's is never taken ──
+
+const BOOT = 1_700_000_000_000;
+const NOW = BOOT + 3_600_000;
+/** A stand-in machine: this stub's pid, the clock, when the machine started, and which pids run. */
+const machine = (pid: number, o: Partial<{ now: number; boot: number; runs: (p: number) => boolean }> = {}): LockEnv => ({
+  pid, now: () => o.now ?? NOW, boot: () => o.boot ?? BOOT, runs: o.runs ?? (() => true),
+});
+const lockDir = (t: { after(fn: () => void): void }) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'icathos-lock-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  writeFileSync(path.join(dir, LOCK_NAME), '999999 2026-12-01T00:00:00.000Z\n');
-  const stale = takeLock(dir, 1234, (pid) => pid !== 999999);
-  assert.ok(stale, 'taken over from a stub that no longer runs');
-  assert.equal(takeLock(dir, 5678, () => true), null, 'held by a running stub: not taken');
-  stale!.release();
+  return dir;
+};
+const lockText = (pid: number, at: number, boot = BOOT) => `${JSON.stringify({ pid, at, boot })}\n`;
+
+test('the lock records its pid, when it was taken and when the machine started; a release removes only its own', (t) => {
+  const dir = lockDir(t);
+  const lock = takeLock(dir, machine(1234))!;
+  assert.ok(lock);
+  assert.deepEqual(parseLock(readFileSync(path.join(dir, LOCK_NAME), 'utf8')), { pid: 1234, at: NOW, boot: BOOT });
+  lock.release();
   assert.equal(existsSync(path.join(dir, LOCK_NAME)), false);
-  const mine = takeLock(dir, 1111, () => false)!;
-  writeFileSync(path.join(dir, LOCK_NAME), '2222 later\n');
+  const mine = takeLock(dir, machine(1111))!;
+  writeFileSync(path.join(dir, LOCK_NAME), lockText(2222, NOW)); // a later stub took it over
   mine.release();
-  assert.equal(readFileSync(path.join(dir, LOCK_NAME), 'utf8'), '2222 later\n');
+  assert.equal(readFileSync(path.join(dir, LOCK_NAME), 'utf8'), lockText(2222, NOW), 'never removes a lock taken over');
 });
 
-test("a single-instance quit is told apart from a crash: our shell quit before any backend while this release answers, so it's handed off", async (t) => {
-  const w = world(t, { sha: NEW, previous: OLD }, { otherInstance: true, exitsAtOnce: true, reportsBackend: false });
+test('stale after a reboot: a lock from before the machine started again is taken over, even though its pid now runs', (t) => {
+  const dir = lockDir(t);
+  // Taken a minute before a reboot; after it, the pid belongs to some unrelated live process.
+  writeFileSync(path.join(dir, LOCK_NAME), lockText(4321, NOW - 60_000, BOOT - 86_400_000));
+  const lock = takeLock(dir, machine(1234, { runs: () => true }));
+  assert.ok(lock, 'taken over');
+  assert.equal(parseLock(readFileSync(path.join(dir, LOCK_NAME), 'utf8'))?.pid, 1234);
+  assert.equal(staleWhy({ pid: 4321, at: NOW - 60_000, boot: BOOT - 86_400_000 }, machine(1)), 'the machine has started again since it was taken');
+});
+
+test('stale by age, by a gone pid, or unreadable and old; a live holder (running, same boot, within the limit) is never taken', (t) => {
+  const cases: [string, string, LockEnv, boolean][] = [
+    ['a live holder', lockText(4321, NOW - 60_000), machine(1234), false],
+    ['a live holder at the very limit', lockText(4321, NOW - LOCK_MAX_MS), machine(1234), false],
+    ['a live holder whose boot reading jittered', lockText(4321, NOW - 60_000, BOOT + 30_000), machine(1234), false],
+    ['older than any stub holds it, though its pid runs', lockText(4321, NOW - LOCK_MAX_MS - 1), machine(1234), true],
+    ['its stub no longer runs', lockText(4321, NOW - 1_000), machine(1234, { runs: (p) => p !== 4321 }), true],
+    ['taken in the future', lockText(4321, NOW + 3_600_000), machine(1234), true],
+    ['the old format (pid and time), a crashed write or junk: unreadable and old', '4321 2026-12-01T00:00:00.000Z\n', machine(1234, { now: Date.now() + 60_000 }), true],
+  ];
+  for (const [why, text, env, taken] of cases) {
+    const dir = lockDir(t);
+    writeFileSync(path.join(dir, LOCK_NAME), text);
+    const lock = takeLock(dir, env);
+    assert.equal(lock !== null, taken, why);
+    if (!taken) assert.equal(readFileSync(path.join(dir, LOCK_NAME), 'utf8'), text, `${why}: left exactly as it was`);
+  }
+  // Unreadable but just written: a holder may be writing it this moment, so it isn't taken.
+  const dir = lockDir(t);
+  writeFileSync(path.join(dir, LOCK_NAME), '');
+  assert.equal(takeLock(dir, machine(1234, { now: Date.now() })), null);
+  // The limit covers everything a stub does while it holds the lock.
+  assert.ok(LOCK_MAX_MS >= PORT_FREE_MS + GATE_MS + PORT_FREE_MS + PREVIOUS_CHECK_MS + 60_000);
+});
+
+test('the race: two stubs judge the same stale lock; the one that finds a fresh lock already there backs off and puts it back', (t) => {
+  const dir = lockDir(t);
+  const file = path.join(dir, LOCK_NAME);
+  writeFileSync(file, lockText(4321, NOW - 60_000));
+  const fresh = lockText(5555, NOW);
+  // Stub B judges the old lock stale (its pid is gone); right then, stub A takes it over and writes a fresh one.
+  const b = takeLock(dir, machine(1234, {
+    runs: (p) => {
+      if (p === 4321) writeFileSync(file, fresh);
+      return p !== 4321;
+    },
+  }));
+  assert.equal(b, null, 'B backs off');
+  assert.equal(readFileSync(file, 'utf8'), fresh, "A's fresh lock stands, put back as it was");
+  assert.deepEqual(readdirSync(dir).filter((f) => f !== LOCK_NAME), [], 'nothing left aside');
+  // And two stubs one after the other on a stale lock: the first takes it, the second finds a live holder.
+  writeFileSync(file, lockText(4321, NOW - 60_000));
+  const gone = (p: number) => p !== 4321;
+  const first = takeLock(dir, machine(1111, { runs: gone }));
+  const second = takeLock(dir, machine(2222, { runs: gone }));
+  assert.ok(first);
+  assert.equal(second, null);
+  assert.equal(parseLock(readFileSync(file, 'utf8'))?.pid, 1111);
+});
+
+test('a launch after a reboot mid-gate starts again: the stale lock is taken over and the release is gated', async (t) => {
+  const w = world(t, { sha: NEW, previous: OLD }, { health: healthy, version: versionIs(NEW), appReadyAt: 5_000 });
+  writeFileSync(path.join(w.home.home, LOCK_NAME), lockText(4321, NOW - 60_000, BOOT - 86_400_000));
+  const out = await launch({ ...w.deps, lock: () => takeLock(w.home.home, machine(process.pid)) });
+  assert.equal(out.kind, 'kept');
+  assert.equal(existsSync(path.join(w.home.home, LOCK_NAME)), false, 'released after');
+});
+
+// ── Reviewer C's finding 2 and minor 3 ───────────────────────────────────────────
+
+test("a single-instance quit is told apart from a crash: our shell quit before any backend while this release answers, so it's handed off, and recorded", async (t) => {
+  // Our shell exits before reporting a backend, and an office answers as this very release.
+  const w = world(t, { sha: NEW, previous: OLD }, { health: healthy, version: versionIs(NEW), exitsAtOnce: true, reportsBackend: false });
   const out = await launch(w.deps);
   assert.deepEqual(out, { kind: 'handed-off', sha: NEW });
   assert.equal(w.started[0].stopped, false, 'nothing was stopped');
   assert.equal(readCurrent(w.home.currentFile)?.sha, NEW, 'current.json unchanged');
-  assert.deepEqual(readRecords(w.home.recordFile), [], 'nothing judged or recorded');
+  assert.deepEqual(records(w), [[HANDED_OFF_STEP, 'refused', OLD, NEW, 'another instance of this release answered, so it was not judged']], 'recorded, never silent');
+  assert.deepEqual([...rolledBackShas(readRecords(w.home.recordFile))], [], 'not banned');
   assert.equal(existsSync(bannerFile(w.home.home)), false);
+  // The next launch still gates it: a hand-off is not a pass.
+  const again = world(t, null, { health: healthy, version: versionIs(NEW), appReadyAt: 5_000 }, w.dir);
+  assert.equal((await launch(again.deps)).kind, 'kept');
+});
+
+test('the dependency on the pid line is written down: the plan and the stub say not to install before the shell writes both lines', () => {
+  const plan = readFileSync(path.join(import.meta.dirname, '..', '..', 'docs', 'stage4-plan.md'), 'utf8');
+  assert.match(plan, /ICATHOS_APP_READY/);
+  assert.match(plan, /ICATHOS_BACKEND_PID/);
+  assert.match(plan, /a crash reads as a hand-off/i);
+  assert.match(plan, /health-gate-handed-off/);
+});
+
+test('an office still on the port before a gated start (an app already open): nothing is started or judged', async (t) => {
+  const w = world(t, { sha: NEW, previous: OLD }, { otherInstance: true, health: healthy, version: versionIs(NEW) });
+  const before = w.clock.now;
+  const out = await launch(w.deps);
+  assert.deepEqual(out, { kind: 'port-busy', sha: NEW });
+  assert.deepEqual(w.started, [], 'no shell started');
+  assert.deepEqual(readRecords(w.home.recordFile), [], 'nothing judged or recorded');
+  assert.equal(readCurrent(w.home.currentFile)?.sha, NEW);
+  assert.ok(w.clock.now - before >= PORT_FREE_MS, 'it waited for the port first');
+  assert.equal(existsSync(path.join(w.home.home, LOCK_NAME)), false, 'the lock is released');
+});
+
+test("Reviewer C's minor 3: the old release's office quitting slowly doesn't ban the new one; it is gated once the port frees", async (t) => {
+  const w = world(t, { sha: NEW, previous: OLD }, { oldOfficeQuitsAfter: 8_000, health: healthy, version: versionIs(NEW), appReadyAt: 5_000 });
+  const out = await launch(w.deps);
+  assert.equal(out.kind, 'kept');
+  assert.deepEqual(records(w), [[GATE_STEP, 'ok', OLD, NEW, null]]);
+  assert.deepEqual([...rolledBackShas(readRecords(w.home.recordFile))], []);
 });
 
 // ── Reviewer D, major 2: a failed office that outlives its shell ─────────────────
