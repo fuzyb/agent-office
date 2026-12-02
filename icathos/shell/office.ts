@@ -4,8 +4,8 @@
 //   - The office is ICATHOS_OFFICE_URL, and only a LOOPBACK one: http(s)://127.0.0.1 or http(s)://localhost,
 //     with an optional port and nothing else (no credentials, path, query or fragment). Anything else is refused,
 //     and the app shows its labelled fixture.
-//   - The app (icathos://app) reads exactly two office routes through the shell, GET only: /api/observer (the
-//     live feed, with at most a `resume` parameter) and /api/whoami. No other route, method or parameter.
+//   - The app reads GET /api/observer (resume only), /api/whoami and /api/icathos/sites (no query).
+//     Sky approved exactly the Sites GET forward in fuzyb/ai-operations-hq#26 7360053785.
 //   - The office session cookie stays in the main process's session store: the shell fetches with that session,
 //     and the answer handed to the app carries only an allowlisted set of headers (never Set-Cookie). The app's
 //     request passes on only its Accept header (never a Cookie or Authorization of its own). Nothing here logs.
@@ -23,6 +23,7 @@
 export const OFFICE_ROUTES: Readonly<Record<string, readonly string[]>> = Object.freeze({
   '/api/observer': Object.freeze(['resume']),
   '/api/whoami': Object.freeze([]),
+  '/api/icathos/sites': Object.freeze([]),
 });
 
 /** The office's sign-in page (the office's own; the shell only shows it). */
@@ -61,7 +62,7 @@ const RESUME_LITERAL = /^(?:[0-9A-Za-z:-]|%[0-9A-Fa-f]{2}){1,240}$/;
  * Where an app request goes in the office, or null when the shell doesn't pass it through. Decided on the LITERAL
  * URL the protocol handler sees, before any decoding or normalising, so nothing that isn't exactly allowed is ever
  * fetched:
- *   - GET only, and the literal app origin (`icathos://app`) followed by exactly `/api/observer` or `/api/whoami`
+ *   - GET only, and the literal app origin (`icathos://app`) followed by exactly `/api/observer`, `/api/whoami` or `/api/icathos/sites`
  *     (no other spelling: no dot segments, no encoded characters in the path, no trailing slash, no fragment);
  *   - /api/whoami: no query at all (not even an empty one);
  *   - /api/observer: no query, or exactly one literal `resume=<value>` pair: no other key, no encoded key, no
@@ -79,7 +80,7 @@ export function officeTarget(office: string | null, appOrigin: string, requestUr
   const query = q < 0 ? null : rest.slice(q + 1);
   if (!Object.prototype.hasOwnProperty.call(OFFICE_ROUTES, path)) return null;
   if (query === null) return `${office}${path}`;
-  if (path !== '/api/observer') return null; // whoami takes no query, not even an empty one
+  if (path !== '/api/observer') return null; // whoami and Sites take no query, not even an empty one
   if (!query.startsWith('resume=')) return null; // the one key, literally (no %72esume, no other key first)
   const value = query.slice('resume='.length);
   if (!RESUME_LITERAL.test(value)) return null; // non-empty, bounded, no '&' (so no duplicate or second key), well-formed
