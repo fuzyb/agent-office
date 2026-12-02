@@ -9,8 +9,8 @@
 // the office's POST /api/icathos/command). Nothing is shown as sent until the server says it was
 // delivered; every refusal (busy, paused, an open prompt, rate-limited, an unknown worker, a failed
 // request) is said under the bar in the server's own words, and the typed text stays in the box.
-// One send at a time. Where Talk isn't available (inside the desktop app, for now), Send and the box
-// are disabled with that reason. The thread itself only ever shows what the feed reports.
+// One send at a time. Where Talk isn't available (a talk channel with a reason, e.g. a page that can't
+// reach the office), Send and the box are disabled with that reason. The thread itself only ever shows what the feed reports.
 import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
 import type { WorkerId } from '../api/model.js';
 import { h, isUnavailable, markUnavailable, setAttrs, setText, uid } from './dom.js';

@@ -7,8 +7,8 @@
 //   tray.update(snapshot, status);   // the API's ApprovalsSnapshot (live with S4-M5), or null when none was read
 //
 // The cards come from the contract's Approval records only. The buttons send the contract's approval.* commands
-// through `channel` (client.ts): the office's command route from a browser, or nothing from the desktop app until
-// its shell sends the desktop proof (S4-M6), with that reason shown. Approve and merge first opens a confirmation
+// through `channel` (client.ts): the office's command route, from a browser or from the desktop app (its shell
+// forwards the route with the desktop proof, icathos/shell/office.ts). Approve and merge first opens a confirmation
 // sheet: the PR number typed exactly (and the owner-only line when the card needs it). Every answer is shown in the
 // office's words, and nothing reads as done unless the office says `ok: true`. The Record view lists what this
 // window asked and what the office answered.

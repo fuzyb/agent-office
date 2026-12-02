@@ -12,15 +12,13 @@
 // any other HTTP error or a network failure is said as such, with the server's own words when it
 // gives them.
 //
-// Where it's available: in a browser on the office's origin. Inside the Electron shell (its
-// preload exposes `window.icathos`), the shell doesn't forward this route yet, so Talk, Pause and
-// Resume are unavailable there, with that reason.
+// Where it's available: in a browser on the office's origin, and inside the Electron shell, which
+// forwards exactly this route to its office with its own session and desktop proof (icathos/shell/office.ts,
+// Sky 7340653569). The shell answers locally, in the route's own refusal shape, when it has no office.
 import type { Command } from '../api/protocol.js';
 import type { TalkRefusal, TrackCommand } from '../api/track-protocol.js';
 
 export const COMMAND_PATH = '/api/icathos/command';
-export const TALK_NOT_IN_SHELL = "Talk isn't available in the desktop app yet.";
-export const PAUSE_NOT_IN_SHELL = "Pause and Resume aren't available in the desktop app yet.";
 export const NO_OFFICE = "This page can't reach the office.";
 
 /**
@@ -61,9 +59,14 @@ function refusals(v: unknown): Refusal[] {
   return v.flatMap((r) => (isObj(r) && str(r.workerId, 64) && str(r.message) ? [{ workerId: str(r.workerId, 64)!, code: str(r.code, 40) ?? 'refused', message: str(r.message)! }] : []));
 }
 
-/** The HTTP-level answers both readers share: a rate limit, any other status, an unreadable body. */
+/**
+ * The HTTP-level answers both readers share: a rate limit, a refusal in the route's own shape at any status (the
+ * owner gate answers 403 `{ ok: false, code, message }`: its own words are shown), any other status, an
+ * unreadable body.
+ */
 function httpError(status: number, body: unknown, what: string): { kind: 'error'; code: string | null; message: string } | null {
   if (status === 429) return { kind: 'error', code: 'rate-limited', message: `Too many ${what} in the last minute; wait a minute and try again.` };
+  if (isObj(body) && body.ok === false && str(body.message)) return { kind: 'error', code: str(body.code, 40), message: str(body.message)! };
   const said = isObj(body) ? str(body.error) : null;
   if (status !== 200) return { kind: 'error', code: `http-${status}`, message: `The office refused the request (HTTP ${status}${said ? `: ${said}` : ''}).` };
   if (!isObj(body)) return { kind: 'error', code: 'bad-answer', message: unreadable(what === 'messages' ? 'sent' : 'done') };
@@ -119,9 +122,4 @@ export async function sendTalk(command: Extract<TrackCommand, { type: 'talk.send
 export async function sendControl(command: ControlCommand, fetchImpl: FetchLike): Promise<ControlOutcome> {
   const r = await post({ type: command.type, workerId: command.workerId }, fetchImpl);
   return 'failed' in r ? { kind: 'error', code: 'network', message: r.failed } : readControlAnswer(r.status, r.body);
-}
-
-/** Whether the page runs inside the Icathos desktop shell (its preload exposes `window.icathos`). */
-export function inDesktopShell(w: unknown): boolean {
-  return isObj(w) && isObj((w as Record<string, unknown>).icathos);
 }

@@ -48,13 +48,15 @@ Owner: the Icathos Panels lane (`icathos/panels/tray/`, tests in `icathos/tests/
 The rules are checked here first, so a request the office would refuse anyway isn't sent; the Record
 view marks it "(not sent)".
 
-**In the desktop app, nothing is sent yet.** `approvalChannel(window, fetch)` gives the desktop shell
-no channel: the buttons stay disabled with "In the desktop app these stay off until its shell sends them
-with the desktop proof (S4-M6). Nothing is sent from here yet." When the shell sends the proof, it passes
-its own channel.
+**In the desktop app, the same route.** The shell forwards exactly `POST /api/icathos/command` to its office,
+with its own session and this office run's desktop proof (`icathos/shell/office.ts`, Sky
+fuzyb/ai-operations-hq#26 7340781547), so `approvalChannel(fetch)` is the one channel in a browser and in
+the app. The office decides, and the tray says it in the office's words: a merge is desktop only (the
+proof is how the office knows), owner only, and needs the typed number; today a checked and confirmed
+command is answered "not built yet".
 
 ```ts
-const tray = mountTray(host, { onBack, channel: approvalChannel(window, fetch.bind(window)) });
+const tray = mountTray(host, { onBack, channel: approvalChannel(fetch.bind(window)) });
 tray.update(approvalsSnapshot, status);   // null until approvals are in the feed
 ```
 
@@ -70,7 +72,7 @@ Nothing reaches an office.
 | (default) | a browser, as the owner: a merge is refused as desktop only; Hold and the rest "not built yet" |
 | `?route=main` | the office as on `main`: it doesn't take approval commands (HTTP 400) |
 | `?account=guest` | a shared-password guest: owner only |
-| `?shell=1` | the desktop app before the desktop proof: the buttons are off, with why |
+| `?shell=1` | the desktop app (the same as `?shell=proof`: its shell sends the desktop proof) |
 | `?shell=proof` | the desktop app with the proof: a merge is checked and confirmed, "not built yet" |
 | `?feed=off`, `?feed=empty` | not in the feed yet; in the feed with nothing waiting |
 | `?select=<id>`, `?status=resyncing`, `?motion=reduced` | another card; not live; transitions off |

@@ -7,8 +7,9 @@
 // delivered. Every request the page makes to it is captured and checked: POST, same origin, JSON,
 // `x-icathos: 1`, exactly the talk.send fields. The unit card's Pause and Resume go the same way
 // (the v1 worker.pause / worker.resume; the office's pause is fuzyb/agent-office#47). Inside the
-// desktop shell (a page whose preload exposes `window.icathos`), Send, Pause and Resume stay disabled
-// with their reasons and nothing is requested. "Paused" is drawn only when the feed reports it (the
+// desktop shell (a page whose preload exposes `window.icathos`), which forwards that one route, Send, Pause
+// and Resume are available too, and the shell's and the office's refusals are said in their own words.
+// "Paused" is drawn only when the feed reports it (the
 // preview's fixture driver stands in for the feed), never after a press.
 import type { Browser, Page, Request } from 'playwright-core';
 import type { Recorder } from './record.js';
@@ -135,25 +136,37 @@ export async function talkChecks(browser: Browser, open: Open, shoot: Shoot, rec
     await page.close();
   }
 
-  // 5. Inside the desktop shell (its preload exposes window.icathos): Send and the box are disabled with
-  //    the reason, and even a forced click and Enter request nothing.
+  // 5. Inside the desktop shell (its preload exposes window.icathos): the shell forwards the command route
+  //    (icathos/shell/office.ts), so Send, Pause and Resume are available with no desktop-app reason, the request
+  //    is exactly the browser's, and the answers are said in their own words: the shell's own "not connected to an
+  //    office" (when it has none), and the office's owner gate (403, fuzyb/agent-office#63).
   {
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
     await page.addInitScript("window.icathos = { command: () => Promise.resolve({ ok: false }) };");
     await open(page);
-    const seen = await answer(page, [{ status: 200, body: { ok: true, delivered: ['fx-builder'], refused: [] } }]);
+    const origin = new URL(page.url()).origin;
+    const noOffice = "This desktop app isn't connected to an office (ICATHOS_OFFICE_URL isn't set), so nothing was sent.";
+    const seen = await answer(page, [
+      { status: 200, body: { ok: false, code: 'not-available', message: noOffice } },
+      { status: 403, body: { ok: false, code: 'not-owner', message: 'Only the owner can pause or resume workers.' } },
+    ]);
     const s = (await page.evaluate("(() => { const b = document.querySelector('.icp-send'); return { send: b.disabled, input: document.querySelector('.icp-input').disabled, title: b.title, why: document.querySelector('.icp-chat .icp-why').innerText.trim() }; })()")) as { send: boolean; input: boolean; title: string; why: string };
     const p = (await page.evaluate("(() => { const q = (a) => document.querySelector('.icp-unit [data-action=\"' + a + '\"]'); return { pause: q('pause').disabled, resume: q('resume').disabled, title: q('pause').title, why: document.querySelector('.icp-unit .icp-why').innerText.trim() }; })()")) as { pause: boolean; resume: boolean; title: string; why: string };
-    await page.click('.icp-send', { force: true });
-    await page.press('.icp-input', 'Enter', { timeout: 1000 }).catch(() => undefined);
-    await page.click('.icp-unit [data-action="pause"]', { force: true });
-    await page.click('.icp-unit [data-action="resume"]', { force: true });
-    await page.waitForTimeout(300);
-    check(s.send && s.input && s.title === "Talk isn't available in the desktop app yet." && s.why.includes("Talk isn't available in the desktop app yet."), `in the desktop app: Send disabled with its reason (${JSON.stringify(s)})`);
-    check(p.pause && p.resume && p.title === "Pause and Resume aren't available in the desktop app yet." && p.why.includes("Pause and Resume aren't available in the desktop app yet."), `in the desktop app: Pause and Resume disabled with their reason (${JSON.stringify(p)})`);
-    const cmdStatus = (await page.evaluate("document.querySelector('.icp-cmd-status').textContent")) as string;
-    check(seen.length === 0 && cmdStatus === '', `in the desktop app nothing is requested (${seen.length}, ${JSON.stringify(cmdStatus)})`);
+    check(!s.send && !s.input && s.title === '' && !/desktop app/i.test(s.why), `in the desktop app: Send and the box available, no desktop-app reason (${JSON.stringify(s)})`);
+    check(!p.pause && !p.resume && p.title === '' && !/desktop app/i.test(p.why), `in the desktop app: Pause and Resume available, no desktop-app reason (${JSON.stringify(p)})`);
+    await say(page, MSG);
+    const talked = await settled(page);
+    check(seen.length === 1 && seen[0].method() === 'POST' && new URL(seen[0].url()).origin === origin && new URL(seen[0].url()).pathname === '/api/icathos/command', `in the desktop app: one POST to this page's own /api/icathos/command (${seen.length})`);
+    check(seen[0]?.postData() === JSON.stringify({ type: 'talk.send', target: { kind: 'worker', workerId: 'fx-builder' }, text: MSG }), `in the desktop app: exactly the talk.send fields (${seen[0]?.postData()})`);
+    check(talked === `Not sent: ${noOffice}` && (await value(page)) === MSG, `the shell's "not connected" said as such, text kept (${talked})`);
     await shoot(page, 'talk-desktop-app-1366x768');
+    await page.click('.icp-unit [data-action="pause"]');
+    await page.waitForFunction(() => !document.querySelector('.icp-unit [aria-busy]') && /^Not paused/.test(document.querySelector('.icp-cmd-status')!.textContent ?? ''));
+    const refused = await cardState(page);
+    const cmdStatus = (await page.evaluate("document.querySelector('.icp-cmd-status').textContent")) as string;
+    check(seen[1]?.postData() === JSON.stringify({ type: 'worker.pause', workerId: 'fx-builder' }), `in the desktop app: exactly worker.pause (${seen[1]?.postData()})`);
+    check(cmdStatus === 'Not paused: Only the owner can pause or resume workers.' && refused.pill === 'Working', `the office's owner gate said in its own words, nothing drawn (${cmdStatus})`);
+    await shoot(page, 'pause-desktop-app-refused-1366x768');
     await page.close();
   }
 
