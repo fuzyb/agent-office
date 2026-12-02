@@ -1,10 +1,11 @@
 // A worker's last reply, for Icathos: the last assistant text in ITS OWN session transcript, read
 // locally and read-only (owner decision E, fuzyb/ai-operations-hq#26 7331868919).
 //
-// - Only the transcript of the worker's own session: the file must be named after its session id,
-//   in its provider's own transcript folder (Claude: <config>/projects/<project>/<session>.jsonl;
-//   Codex: <CODEX_HOME>/sessions|archived_sessions/.../rollout-...-<session>.jsonl). Anything else
-//   is refused, so a hook payload naming another file is never read.
+// - Only the transcript of the worker's own session, under the worker's OWN config folder: the file
+//   must be named after its session id, in that folder's transcript place (Claude:
+//   <its config folder>/projects/<project>/<session>.jsonl; Codex: <its CODEX_HOME>/sessions or
+//   archived_sessions/.../rollout-...-<session>.jsonl). Anything else is refused, so a hook payload
+//   naming another file (another worker's transcript included) is never read.
 // - At most TAIL_BYTES from the end of the file; nothing is written, kept on disk or sent anywhere
 //   but the read-only observer (GET /api/observer, the signed-in Icathos reader).
 // - The text is cleaned before it leaves: well-known token shapes, private keys and
@@ -24,31 +25,34 @@ export const TAIL_BYTES = 256 * 1024;
 export const MAX_CHARS = 500;
 const SESSION = /^[A-Za-z0-9-]{1,160}$/;
 
-/** Where a transcript may be, for one worker: its provider, its own session, and (Codex) its home. */
+/** Where a transcript may be, for one worker: its provider, its own session, and its own home. */
 export interface TranscriptRef {
   provider: 'claude' | 'codex';
   file: string;
   sessionId: string;
-  /** CODEX_HOME for a Codex worker. */
+  /**
+   * The worker's OWN config folder, as its launch environment sets it: Claude's CLAUDE_CONFIG_DIR
+   * (else ~/.claude; an account's own folder for a worker an account hired), or CODEX_HOME. Required:
+   * without it nothing is read.
+   */
   home?: string;
 }
 
 /** The real path of `ref.file` when it is that worker's own session transcript; otherwise undefined. */
 export function ownTranscript(ref: TranscriptRef): string | undefined {
   try {
-    if (!path.isAbsolute(ref.file) || !SESSION.test(ref.sessionId)) return undefined;
+    if (!path.isAbsolute(ref.file) || !SESSION.test(ref.sessionId) || !ref.home) return undefined;
     const target = realpathSync(ref.file);
     const base = path.basename(target);
-    if (ref.provider === 'claude') {
-      // <config dir>/projects/<project folder>/<session id>.jsonl
-      if (base !== `${ref.sessionId}.jsonl`) return undefined;
-      if (path.basename(path.dirname(path.dirname(target))) !== 'projects') return undefined;
-      return target;
-    }
-    if (!ref.home) return undefined;
     const root = realpathSync(ref.home);
-    const rel = path.relative(root, target).split(path.sep);
-    if (!['sessions', 'archived_sessions'].includes(rel[0]) || rel.includes('..') || path.isAbsolute(path.relative(root, target))) return undefined;
+    const relPath = path.relative(root, target);
+    const rel = relPath.split(path.sep);
+    if (!relPath || path.isAbsolute(relPath) || rel.includes('..')) return undefined;
+    if (ref.provider === 'claude') {
+      // Exactly <its config folder>/projects/<project folder>/<session id>.jsonl
+      return rel.length === 3 && rel[0] === 'projects' && base === `${ref.sessionId}.jsonl` ? target : undefined;
+    }
+    if (!['sessions', 'archived_sessions'].includes(rel[0])) return undefined;
     if (!base.endsWith(`-${ref.sessionId}.jsonl`)) return undefined;
     return target;
   } catch {

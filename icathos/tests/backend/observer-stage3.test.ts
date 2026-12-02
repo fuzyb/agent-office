@@ -34,8 +34,10 @@ function floor(id: string, workers: WorkerInfo[], reads: { said?: unknown; list?
     def: { name: `Floor ${id}`, repo: 'example/fixture', ...({ dir: SECRET, branch: SECRET } as object) } as ObservableFloor['def'],
     workers: {
       list: () => workers,
-      lastSaid: () => { asked.lastSaid++; return (reads.said ?? null) as never; },
-      checklist: () => { asked.checklist++; return (reads.list ?? null) as never; },
+      icathos: {
+        lastSaid: () => { asked.lastSaid++; return (reads.said ?? null) as never; },
+        checklist: () => { asked.checklist++; return (reads.list ?? null) as never; },
+      },
     },
     queue: { state: () => ({ tasks: [qtask()] }) },
   };

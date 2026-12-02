@@ -2,12 +2,16 @@
 // items ticked out of the total (owner decision F, fuzyb/ai-operations-hq#26 7331868919).
 //
 // HQ workers save their handoff as their first commit (AGENTS.md: work/<slug>/<objective>/<task>/handoff.md;
-// some projects keep it elsewhere, e.g. icathos/docs/<lane>/<name>-handoff.md). So the handoff is the
-// newest `handoff.md` (or `<name>-handoff.md`) in the folder the worker works in, written since it was
-// hired. Its "Definition of done" section is read for `- [ ]` and `- [x]` items.
+// some projects keep it elsewhere, e.g. icathos/docs/<lane>/<name>-handoff.md). The candidates are the
+// `handoff.md` (or `<name>-handoff.md`) files in the folder the worker works in that were written since it
+// was hired. When the worker's own task id is known (the `task-id:` line of the handoff it was given), the
+// handoff naming that task is taken (its folder is the task id, or its own `task-id:` line says so), so a
+// handoff another task brought in (a merge of main, a shared project folder) is never mistaken for its own;
+// otherwise the newest candidate is taken, a best effort. Its "Definition of done" section is read for
+// `- [ ]` and `- [x]` items.
 //
 // Read-only and bounded: a walk of at most MAX_ENTRIES entries and MAX_DEPTH levels that never
-// follows a link and skips dependency, build and VCS folders; at most MAX_BYTES of the one file.
+// follows a link and skips dependency, build and VCS folders; at most MAX_BYTES of a file.
 // Only the two counts leave this module; no text, no path. No checklist means unknown (null).
 
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync, type Dirent } from 'node:fs';
@@ -23,6 +27,9 @@ export const MAX_ENTRIES = 5000;
 export const MAX_BYTES = 128 * 1024;
 const SKIP = new Set(['node_modules', '.git', '.agent-office', 'dist', 'build', 'out', 'coverage', '.next', '.cache', 'vendor', 'private']);
 const NAME = /(^|[-_.])handoff\.md$/i;
+const TASK_ID = /^[A-Za-z0-9][\w.-]{0,80}$/;
+/** `task-id: <id>` at the start of a line (front matter, or an assignment's first lines); what follows the id is ignored. */
+const TASK_LINE = /^\s*task-id:\s*([A-Za-z0-9][\w.-]{0,80})/im;
 
 /** Ticked and total items in the "Definition of done" section of a Markdown handoff; null when it has none. */
 export function parseChecklist(md: string): Checklist | null {
@@ -46,9 +53,15 @@ export function parseChecklist(md: string): Checklist | null {
   return total ? { done, total } : null;
 }
 
-/** The newest handoff file under `root` modified at or after `sinceMs`, by a bounded walk that follows no links. */
-export function findHandoff(root: string, sinceMs: number): string | undefined {
-  let best: { file: string; mtime: number } | undefined;
+/** The task id a handoff text names on its `task-id:` line, or null. */
+export function taskIdOf(text: string | undefined): string | null {
+  const m = text ? TASK_LINE.exec(text) : null;
+  return m ? m[1] : null;
+}
+
+/** Handoff files under `root` modified at or after `sinceMs`, newest first, by a bounded walk that follows no links. */
+export function handoffCandidates(root: string, sinceMs: number): string[] {
+  const found: { file: string; mtime: number }[] = [];
   let seen = 0;
   const walk = (dir: string, depth: number) => {
     if (depth > MAX_DEPTH || seen >= MAX_ENTRIES) return;
@@ -63,19 +76,16 @@ export function findHandoff(root: string, sinceMs: number): string | undefined {
       } else if (e.isFile() && NAME.test(e.name)) {
         try {
           const m = lstatSync(full).mtimeMs;
-          if (m >= sinceMs && (!best || m > best.mtime)) best = { file: full, mtime: m };
+          if (m >= sinceMs) found.push({ file: full, mtime: m });
         } catch { /* gone meanwhile */ }
       }
     }
   };
   walk(root, 0);
-  return best?.file;
+  return found.sort((a, b) => b.mtime - a.mtime).map((f) => f.file);
 }
 
-/** The checklist of the worker's handoff under `root` (its worktree or project folder), or null. */
-export function readChecklist(root: string, sinceMs: number): Checklist | null {
-  const file = findHandoff(root, sinceMs);
-  if (!file) return null;
+function readHead(file: string): string | null {
   let fd: number | undefined;
   try {
     fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
@@ -84,10 +94,27 @@ export function readChecklist(root: string, sinceMs: number): Checklist | null {
     const len = Math.min(stat.size, MAX_BYTES);
     const buf = Buffer.alloc(len);
     readSync(fd, buf, 0, len, 0);
-    return parseChecklist(buf.toString('utf8'));
+    return buf.toString('utf8');
   } catch {
     return null;
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
+}
+
+/**
+ * The worker's own handoff under `root`: with `taskId`, the newest candidate whose folder is that task
+ * id or whose `task-id:` line names it (none: undefined, never another task's); without it, the newest.
+ */
+export function findHandoff(root: string, sinceMs: number, taskId?: string | null): string | undefined {
+  const all = handoffCandidates(root, sinceMs);
+  if (!taskId || !TASK_ID.test(taskId)) return all[0];
+  return all.find((f) => path.basename(path.dirname(f)) === taskId || taskIdOf(readHead(f) ?? '') === taskId);
+}
+
+/** The checklist of the worker's handoff under `root` (its worktree or project folder), or null. */
+export function readChecklist(root: string, sinceMs: number, taskId?: string | null): Checklist | null {
+  const file = findHandoff(root, sinceMs, taskId);
+  const text = file ? readHead(file) : null;
+  return text === null ? null : parseChecklist(text);
 }

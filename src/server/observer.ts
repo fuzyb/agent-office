@@ -10,8 +10,8 @@
 // whitelisted: a queue task's title; a worker's task name and PR number; the floors' names and
 // repositories; each floor's pull requests (number, title, state, draft, checks, branch, update
 // time: never the body, author or labels); a worker's last reply from its own transcript
-// (`workers.lastSaid`, cleaned of secrets) and its handoff's definition-of-done counts
-// (`workers.checklist`). The two last are read only while someone watches, from the floor's own
+// (`workers.icathos.lastSaid`, cleaned of secrets) and its handoff's definition-of-done counts
+// (`workers.icathos.checklist`). The two last are read only while someone watches, from the floor's own
 // worker manager; nothing here reads a file.
 //
 // Office types only: no import from icathos/ (tsconfig.server.json's rootDir is src).
@@ -116,8 +116,11 @@ export interface ObserverEnvelope {
 /** What the observer may ask a floor's workers for: the list, and the two read-only Icathos reads. */
 export interface ObservableWorkers {
   list(): WorkerInfo[];
-  lastSaid?(id: string): ObservedSaid | null;
-  checklist?(id: string): ObservedChecklist | null;
+  /** The two reads (workers/icathos-reads.ts); absent on a floor that has none. */
+  icathos?: {
+    lastSaid(id: string): ObservedSaid | null;
+    checklist(id: string): ObservedChecklist | null;
+  };
 }
 
 /** A floor as the observer may read it: its name, its worker list and reads, and its queue. */
@@ -298,9 +301,9 @@ export class Observer {
     if (w.kind !== 'agent') return;
     const id = String(w.id);
     const prev = this.workers.get(id);
-    const reads = read ? this.reads.get(floor) : undefined;
+    const reads = read ? this.reads.get(floor)?.icathos : undefined;
     const extra = reads
-      ? { lastSaid: reads.lastSaid?.(id) ?? null, checklist: reads.checklist?.(id) ?? null }
+      ? { lastSaid: reads.lastSaid(id) ?? null, checklist: reads.checklist(id) ?? null }
       : { lastSaid: prev?.lastSaid ?? null, checklist: prev?.checklist ?? null };
     const next = projectWorker(floor, w, extra);
     if (!next) return;

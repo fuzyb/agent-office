@@ -38,8 +38,8 @@ function task(p: Partial<QueueTask> = {}): QueueTask {
 }
 
 /**
- * A floor that allows ONLY its name (def), workers.list() and the two Icathos reads (lastSaid,
- * checklist), and queue.state(). Touching anything else (wakeAll, arrived, workers.get, spawn,
+ * A floor that allows ONLY its name (def), workers.list() and the two Icathos reads
+ * (workers.icathos.lastSaid, .checklist), and queue.state(). Touching anything else (wakeAll, arrived, workers.get, spawn,
  * prompt, …) throws, so a test passing proves it wasn't touched.
  */
 function guardedFloor(id: string, workers: WorkerInfo[], tasks: QueueTask[] = [], touched: string[] = []): ObservableFloor {
@@ -54,7 +54,7 @@ function guardedFloor(id: string, workers: WorkerInfo[], tasks: QueueTask[] = []
   return trap('floor', {
     id,
     def: { name: `Floor ${id}`, repo: `example/${id}` },
-    workers: trap('workers', { list: () => workers, lastSaid: () => null, checklist: () => null }),
+    workers: trap('workers', { list: () => workers, icathos: trap('icathos', { lastSaid: () => null, checklist: () => null }) }),
     queue: trap('queue', { state: () => ({ tasks, maxWorkers: 1 }) }),
   }) as unknown as ObservableFloor;
 }
@@ -161,7 +161,7 @@ test('sync() learns workers that never changed, drops vanished ones, and reads n
   o.sync([guardedFloor('f', [worker({ id: 'w1' }), worker({ id: 'sh', kind: 'shell' })], [task()], touched)]);
   assert.deepEqual(o.snapshot().workers.map((w) => w.id), ['w1']);
   assert.deepEqual([...new Set(touched)].sort(), [
-    'floor.def', 'floor.id', 'floor.queue', 'floor.workers', 'queue.state', 'workers.checklist', 'workers.lastSaid', 'workers.list',
+    'floor.def', 'floor.id', 'floor.queue', 'floor.workers', 'icathos.checklist', 'icathos.lastSaid', 'queue.state', 'workers.icathos', 'workers.list',
   ]);
 });
 
@@ -188,7 +188,7 @@ test('connect: a snapshot, then live events; no wake, arrival, join or broadcast
 
   c.req.emit('close');
   assert.equal(o.watching(), false, 'the reader is gone; limit polls stop');
-  assert.ok(touched.every((t) => /^(floor\.(id|def|workers|queue)|workers\.(list|lastSaid|checklist)|queue\.state)$/.test(t)), touched.join());
+  assert.ok(touched.every((t) => /^(floor\.(id|def|workers|queue)|workers\.(list|icathos)|icathos\.(lastSaid|checklist)|queue\.state)$/.test(t)), touched.join());
   assert.equal(c.res.body.includes(SECRET), false);
 });
 

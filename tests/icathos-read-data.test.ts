@@ -23,20 +23,32 @@ const claudeLine = (text: string, timestamp: string, extra: Record<string, unkno
 
 // ── E: the worker's own transcript only ────────────────────────────────────────
 
-test('ownTranscript: only the Claude session file named after its session id, in a projects folder', (t) => {
-  const root = tmp(t);
-  const dir = path.join(root, 'projects', 'proj-a');
+test("ownTranscript (Claude): only <the worker's own config folder>/projects/<project>/<its session>.jsonl", (t) => {
+  const home = tmp(t); // the worker's own CLAUDE_CONFIG_DIR
+  const dir = path.join(home, 'projects', 'proj-a');
   mkdirSync(dir, { recursive: true });
   const own = path.join(dir, `${SID}.jsonl`);
   writeFileSync(own, '');
   writeFileSync(path.join(dir, 'other.jsonl'), '');
-  writeFileSync(path.join(root, `${SID}.jsonl`), '');
-  assert.ok(ownTranscript({ provider: 'claude', file: own, sessionId: SID }));
-  assert.equal(ownTranscript({ provider: 'claude', file: path.join(dir, 'other.jsonl'), sessionId: SID }), undefined, 'another session');
-  assert.equal(ownTranscript({ provider: 'claude', file: path.join(root, `${SID}.jsonl`), sessionId: SID }), undefined, 'not in projects/<project>/');
-  assert.equal(ownTranscript({ provider: 'claude', file: `projects/proj-a/${SID}.jsonl`, sessionId: SID }), undefined, 'relative');
-  assert.equal(ownTranscript({ provider: 'claude', file: own, sessionId: '../x' }), undefined, 'bad session id');
-  assert.equal(ownTranscript({ provider: 'claude', file: path.join(dir, 'missing.jsonl'), sessionId: 'missing' }), undefined);
+  writeFileSync(path.join(home, `${SID}.jsonl`), '');
+  mkdirSync(path.join(dir, 'deeper'), { recursive: true });
+  writeFileSync(path.join(dir, 'deeper', `${SID}.jsonl`), '');
+  assert.ok(ownTranscript({ provider: 'claude', file: own, sessionId: SID, home }));
+  assert.equal(ownTranscript({ provider: 'claude', file: own, sessionId: SID }), undefined, 'no config folder known: nothing read');
+  assert.equal(ownTranscript({ provider: 'claude', file: path.join(dir, 'other.jsonl'), sessionId: SID, home }), undefined, 'another session');
+  assert.equal(ownTranscript({ provider: 'claude', file: path.join(home, `${SID}.jsonl`), sessionId: SID, home }), undefined, 'not in projects/<project>/');
+  assert.equal(ownTranscript({ provider: 'claude', file: path.join(dir, 'deeper', `${SID}.jsonl`), sessionId: SID, home }), undefined, 'one level too deep');
+  assert.equal(ownTranscript({ provider: 'claude', file: `projects/proj-a/${SID}.jsonl`, sessionId: SID, home }), undefined, 'relative');
+  assert.equal(ownTranscript({ provider: 'claude', file: own, sessionId: '../x', home }), undefined, 'bad session id');
+  assert.equal(ownTranscript({ provider: 'claude', file: path.join(dir, 'missing.jsonl'), sessionId: 'missing', home }), undefined);
+  // Reviewer C's case: a transcript under ANOTHER config folder (another account's, or anywhere else that has a
+  // projects/ folder) is never read, whatever the hook payload names.
+  const otherHome = tmp(t);
+  const elsewhere = path.join(otherHome, 'projects', 'proj-a');
+  mkdirSync(elsewhere, { recursive: true });
+  writeFileSync(path.join(elsewhere, `${SID}.jsonl`), jsonl([claudeLine('someone else', '2026-12-01T10:00:00.000Z')]));
+  assert.equal(ownTranscript({ provider: 'claude', file: path.join(elsewhere, `${SID}.jsonl`), sessionId: SID, home }), undefined);
+  assert.equal(readLastSaid({ provider: 'claude', file: path.join(elsewhere, `${SID}.jsonl`), sessionId: SID, home }), null);
 });
 
 test('ownTranscript: a link named like the session but pointing elsewhere is refused', (t) => {
@@ -47,8 +59,8 @@ test('ownTranscript: a link named like the session but pointing elsewhere is ref
   writeFileSync(elsewhere, '{"token":"x"}');
   const link = path.join(dir, `${SID}.jsonl`);
   try { symlinkSync(elsewhere, link, 'file'); } catch { t.skip('no symlink permission on this machine'); return; }
-  assert.equal(ownTranscript({ provider: 'claude', file: link, sessionId: SID }), undefined);
-  assert.equal(readLastSaid({ provider: 'claude', file: link, sessionId: SID }), null);
+  assert.equal(ownTranscript({ provider: 'claude', file: link, sessionId: SID, home: root }), undefined);
+  assert.equal(readLastSaid({ provider: 'claude', file: link, sessionId: SID, home: root }), null);
 });
 
 test('ownTranscript: a Codex rollout only under its own CODEX_HOME sessions folders, named for its session', (t) => {
@@ -67,7 +79,8 @@ test('ownTranscript: a Codex rollout only under its own CODEX_HOME sessions fold
 });
 
 test('readLastSaid (Claude): the last assistant text, with its time; tool calls, users and side chains say nothing', (t) => {
-  const dir = path.join(tmp(t), 'projects', 'p');
+  const home = tmp(t);
+  const dir = path.join(home, 'projects', 'p');
   mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${SID}.jsonl`);
   writeFileSync(file, jsonl([
@@ -78,9 +91,9 @@ test('readLastSaid (Claude): the last assistant text, with its time; tool calls,
     claudeLine('a subagent talking', '2026-12-01T10:04:00.000Z', { isSidechain: true }),
     'not json at all',
   ]).replace('"not json at all"', 'not json at all'));
-  assert.deepEqual(readLastSaid({ provider: 'claude', file, sessionId: SID }), { text: 'Done: the board shows live columns.', at: Date.parse('2026-12-01T10:02:00.000Z') });
+  assert.deepEqual(readLastSaid({ provider: 'claude', file, sessionId: SID, home }), { text: 'Done: the board shows live columns.', at: Date.parse('2026-12-01T10:02:00.000Z') });
   writeFileSync(file, jsonl([{ type: 'user', message: { role: 'user', content: 'hi' } }]));
-  assert.equal(readLastSaid({ provider: 'claude', file, sessionId: SID }), null, 'no reply yet: unknown');
+  assert.equal(readLastSaid({ provider: 'claude', file, sessionId: SID, home }), null, 'no reply yet: unknown');
 });
 
 test('readLastSaid (Codex): response items and agent messages', (t) => {
@@ -98,14 +111,15 @@ test('readLastSaid (Codex): response items and agent messages', (t) => {
 });
 
 test('readLastSaid reads only the tail of a long transcript', (t) => {
-  const dir = path.join(tmp(t), 'projects', 'p');
+  const home = tmp(t);
+  const dir = path.join(home, 'projects', 'p');
   mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${SID}.jsonl`);
   const filler = jsonl([{ type: 'user', message: { role: 'user', content: 'x'.repeat(1000) } }]).repeat(Math.ceil((TAIL_BYTES * 2) / 1000));
   writeFileSync(file, jsonl([claudeLine('far too old to be read', '2026-12-01T08:00:00.000Z')]) + filler);
-  assert.equal(readLastSaid({ provider: 'claude', file, sessionId: SID }), null, 'beyond the tail: unknown, not read');
+  assert.equal(readLastSaid({ provider: 'claude', file, sessionId: SID, home }), null, 'beyond the tail: unknown, not read');
   writeFileSync(file, jsonl([claudeLine('recent', '2026-12-01T11:00:00.000Z')]), { flag: 'a' });
-  assert.equal(readLastSaid({ provider: 'claude', file, sessionId: SID })?.text, 'recent');
+  assert.equal(readLastSaid({ provider: 'claude', file, sessionId: SID, home })?.text, 'recent');
 });
 
 test('cleanSaid withholds secrets and credential paths, keeps one line, and is bounded', () => {
