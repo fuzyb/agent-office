@@ -273,6 +273,36 @@
   border-style: dashed;
 }
 
+/* Paused (Stage 3, from the feed only; stage.ts): a cool violet ring, a pause mark in the pill, the
+   avatar and the task bar dimmed (it takes no new turn), and a note saying what that means. */
+.icp-unit[data-state='paused'] { --icp-ring: #b9a7ff; }
+.icp-unit[data-state='paused'] .icp-pill {
+  background: rgba(185, 167, 255, 0.12);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.icp-unit[data-state='paused'] .icp-pill::before {
+  content: '';
+  width: 6px;
+  height: 9px;
+  border-left: 2px solid currentColor;
+  border-right: 2px solid currentColor;
+  box-sizing: border-box;
+}
+.icp-unit[data-state='paused'] .icp-avatar { filter: saturate(0.35) brightness(0.8); }
+.icp-unit[data-state='paused'] .icp-unit-bar .icp-bar-fill { opacity: 0.55; }
+
+.icp-state-note {
+  margin-top: 10px;
+  font-size: 12px;
+  color: #d6ccff;
+  background: rgba(185, 167, 255, 0.1);
+  border-left: 2px solid #b9a7ff;
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
 .icp-blocker {
   margin-top: 10px;
   font-size: 12px;

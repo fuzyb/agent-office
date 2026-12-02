@@ -10,7 +10,9 @@
 //   pause is fuzyb/agent-office#47). Pause holds new turns and never interrupts one; Resume lifts the
 //   hold and sends nothing. The office's answer, done or refused, is said in the status line. Without
 //   a control channel (inside the desktop shell, or with no office) both are disabled with the reason.
-//   No paused state is drawn: the live feed doesn't report one yet.
+//   The office's answer never draws a state: "Paused" (the pill, the look and its note) comes only from
+//   the feed reporting the worker `paused` (stage.ts), so the status line says "Pause accepted", not
+//   "Paused".
 // - Send home sends `worker.send-home` after a second, confirming press; disabled without a
 //   command channel. Every result, including a refusal, is said in the card's status line.
 // Usage is labelled as the provider's, shared by all its workers (feed-labels.ts).
@@ -54,12 +56,15 @@ export function resultText(c: Command, name: string, r: CommandResult): string {
   return `Not sent: ${r.message}`;
 }
 
-/** Plain words for the office's answer to Pause or Resume. A refusal is always shown, in its own words. */
+/**
+ * Plain words for the office's answer to Pause or Resume. A refusal is always shown, in its own words.
+ * An accepted one is said as accepted, never as a state: the card shows "Paused" only when the feed does.
+ */
 export function controlText(type: ControlCommand['type'], name: string, out: ControlOutcome): string {
   if (out.kind === 'error') return `${type === 'worker.pause' ? 'Not paused' : 'Not resumed'}: ${out.message}`;
   return type === 'worker.pause'
-    ? `Paused ${name}: it takes no new turn until you resume it. A turn already running isn't interrupted.`
-    : `Resumed ${name}. Nothing is sent; it takes its next turn when someone talks to it.`;
+    ? `Pause accepted for ${name}: it takes no new turn until you resume it. A turn already running isn't interrupted.`
+    : `Resume accepted for ${name}. Nothing is sent; it takes its next turn when someone talks to it.`;
 }
 
 export function createUnitCard(opts: UnitCardOptions): UnitCard {
@@ -68,6 +73,8 @@ export function createUnitCard(opts: UnitCardOptions): UnitCard {
   const subtitle = h('div', { class: 'icp-sub' });
   const pill = h('span', { class: 'icp-pill' });
   const blocker = h('div', { class: 'icp-blocker', hidden: true });
+  // A paused unit's note (from the feed only): what Paused means for it.
+  const stateNote = h('div', { class: 'icp-state-note', hidden: true });
   const taskTitle = h('div', { class: 'icp-task' });
   const stepsText = h('span', {});
   const pctText = h('span', {});
@@ -102,6 +109,7 @@ export function createUnitCard(opts: UnitCardOptions): UnitCard {
     'div',
     { class: 'icp-unit-body' },
     h('div', { class: 'icp-unit-head' }, avatar, h('div', { class: 'icp-unit-id' }, name, subtitle), pill),
+    stateNote,
     blocker,
     h('div', { class: 'icp-label' }, 'CURRENT TASK'),
     taskTitle,
@@ -193,6 +201,8 @@ export function createUnitCard(opts: UnitCardOptions): UnitCard {
       setText(subtitle, u.subtitle);
       setText(pill, u.stateLabel);
       setAttrs(pill, { title: u.stateTitle });
+      stateNote.hidden = !u.stateNote;
+      setText(stateNote, u.stateNote ?? '');
       blocker.hidden = !u.blocker;
       setText(blocker, u.blocker ?? '');
       setText(taskTitle, u.task.title);

@@ -8,7 +8,8 @@
 // `x-icathos: 1`, exactly the talk.send fields. The unit card's Pause and Resume go the same way
 // (the v1 worker.pause / worker.resume; the office's pause is fuzyb/agent-office#47). Inside the
 // desktop shell (a page whose preload exposes `window.icathos`), Send, Pause and Resume stay disabled
-// with their reasons and nothing is requested.
+// with their reasons and nothing is requested. "Paused" is drawn only when the feed reports it (the
+// preview's fixture driver stands in for the feed), never after a press.
 import type { Browser, Page, Request } from 'playwright-core';
 import type { Recorder } from './record.js';
 
@@ -51,6 +52,13 @@ async function settled(page: Page): Promise<string> {
 }
 
 const value = (page: Page) => page.evaluate("document.querySelector('.icp-input').value") as Promise<string>;
+
+/** The unit card's state as drawn: the pill, `data-state` and the paused note. */
+const cardState = (page: Page) =>
+  page.evaluate("(() => { const n = document.querySelector('.icp-state-note'); return { pill: document.querySelector('.icp-pill').textContent, state: document.querySelector('.icp-unit').dataset.state, note: n.hidden ? null : n.textContent, last: document.querySelector('.icp-last-text').textContent }; })()") as Promise<{ pill: string; state: string; note: string | null; last: string }>;
+
+/** The feed reports a worker's state, as a `worker.updated` event would (the preview's fixture driver). */
+const feedReports = (page: Page, id: string, state: string, source: string) => page.evaluate(`window.__icathosPanels.setWorkerState(${JSON.stringify(id)}, ${JSON.stringify(state)}, ${JSON.stringify(source)})`);
 
 export async function talkChecks(browser: Browser, open: Open, shoot: Shoot, record: (page: Page) => Recorder, out: (name: string) => string, check: Check, results: Record<string, unknown>): Promise<void> {
   // 1. Delivered: "Sending…" while the office answers (a second Enter sends nothing more), then
@@ -177,13 +185,27 @@ export async function talkChecks(browser: Browser, open: Open, shoot: Shoot, rec
     check(seen.length === 1, `one request for one Pause, even with more presses while it's out (${seen.length})`);
     check(r?.method() === 'POST' && new URL(r.url()).origin === origin && new URL(r.url()).pathname === '/api/icathos/command' && headers['content-type'] === 'application/json' && headers['x-icathos'] === '1', `Pause: POST, this origin, JSON, x-icathos: 1 (${r?.url()})`);
     check(r?.postData() === JSON.stringify({ type: 'worker.pause', workerId: 'fx-builder' }), `Pause: exactly worker.pause (${r?.postData()})`);
-    check(paused === "Paused Builder 2: it takes no new turn until you resume it. A turn already running isn't interrupted.", `Pause done, said so (${paused})`);
+    check(paused === "Pause accepted for Builder 2: it takes no new turn until you resume it. A turn already running isn't interrupted.", `Pause accepted, said so (${paused})`);
+    // "Paused" only from the feed: the press draws no paused look; Builder 2 is still mid-turn, as the feed says.
+    const afterPress = await cardState(page);
+    check(afterPress.pill === 'Working' && afterPress.state === 'working' && afterPress.note === null, `after the press, no "Paused" until the feed says so (${JSON.stringify(afterPress)})`);
     await shoot(page, 'pause-done-1366x768');
+    // Its turn ends and the feed reports it paused (the live adapter: source `command`): now the card says so.
+    await feedReports(page, 'fx-builder', 'paused', 'command');
+    const fromFeed = await cardState(page);
+    check(fromFeed.pill === 'Paused' && fromFeed.state === 'paused' && fromFeed.note === 'Paused by the owner: it takes no new turn until it is resumed.' && fromFeed.last === 'Ruins pass done, lighting next', `the feed's paused: the paused look, its note and its last message (${JSON.stringify(fromFeed)})`);
+    await shoot(page, 'pause-from-feed-1366x768');
     await page.click('.icp-unit [data-action="resume"]');
     await settle();
     const resumed = await cmd();
     check(seen[1]?.postData() === JSON.stringify({ type: 'worker.resume', workerId: 'fx-builder' }), `Resume: exactly worker.resume (${seen[1]?.postData()})`);
-    check(resumed === 'Resumed Builder 2. Nothing is sent; it takes its next turn when someone talks to it.', `Resume done, said so (${resumed})`);
+    check(resumed === 'Resume accepted for Builder 2. Nothing is sent; it takes its next turn when someone talks to it.', `Resume accepted, said so (${resumed})`);
+    // Resume's press doesn't clear it either: the card stays Paused until the feed reports otherwise.
+    const stillPaused = await cardState(page);
+    check(stillPaused.pill === 'Paused' && stillPaused.state === 'paused', `after Resume's press, still Paused until the feed says otherwise (${JSON.stringify(stillPaused)})`);
+    await feedReports(page, 'fx-builder', 'done', 'hook');
+    const back = await cardState(page);
+    check(back.pill === 'Done' && back.state === 'done' && back.note === null, `the feed reports it done: the paused look is gone (${JSON.stringify(back)})`);
     await page.click('.icp-unit [data-action="resume"]');
     await settle();
     const notPaused = await cmd();
@@ -231,12 +253,18 @@ export async function talkChecks(browser: Browser, open: Open, shoot: Shoot, rec
     await rec.hold(2400);
     const end = (await page.evaluate("document.querySelector('.icp-chat-status').textContent")) as string;
     check(end.startsWith('Sent to 2 units (Builder 2, Designer).'), `the recording shows the district send (${end})`);
+    // Pause: accepted, but the card stays Working until the feed reports Builder 2 paused; then the paused
+    // look. Resume: accepted, Paused until the feed reports it done.
     await page.click('.icp-unit [data-action="pause"]');
+    await rec.hold(1800);
+    await feedReports(page, 'fx-builder', 'paused', 'command');
     await rec.hold(1800);
     await page.click('.icp-unit [data-action="resume"]');
     await rec.hold(1800);
+    await feedReports(page, 'fx-builder', 'done', 'hook');
+    await rec.hold(1200);
     const last = (await page.evaluate("document.querySelector('.icp-cmd-status').textContent")) as string;
-    check(last.startsWith('Resumed Builder 2.'), `the recording ends on Resume (${last})`);
+    check(last.startsWith('Resume accepted for Builder 2.') && (await cardState(page)).pill === 'Done', `the recording ends on Resume, then the feed's done (${last})`);
     results.talkRecordingFrames = await rec.save(browser, out('talk-recording.webm'));
     await page.close();
   }

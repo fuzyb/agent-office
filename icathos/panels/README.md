@@ -86,14 +86,18 @@ panels.select(workerId);
   - with a snapshot and any other status, they show "Resyncing · not live". That includes a status a
     later API might add, or a bad value. The last synced figures are dimmed, and their tooltips and
     labels say so.
-- **Stage 2 has three real states: working, needs you and done** (Sky, #26 7320139175; `stage.ts`).
-  Pause moves to Stage 3, so "paused" is never shown as a state, label or count, even when a worker
-  reports it: no district says "paused"; a unit in any state but those three reads "State
-  unavailable", and its own last message (which can describe that state) is left off its card and the
-  team channel, the card saying "Message hidden: its state isn't shown in Stage 2" instead. **Pause and
-  Resume** are approved for Stage 3 (Sky's decision B, fuzyb/ai-operations-hq#26 7331868919) and are
-  live in a browser (see "Live Talk, Pause and Resume"). No paused state is drawn yet: the office's live
-  feed doesn't report one, so the card's status line says what the office answered instead.
+- **Stage 2 has three real states: working, needs you and done** (Sky, fuzyb/ai-operations-hq#26
+  7320139175; `stage.ts`). A unit in any other state reads "State unavailable", and its own last message
+  (which can describe that state) is left off its card, the card saying "Message hidden: its state isn't
+  shown in Stage 2" instead. Districts count and order by those three only.
+- **Stage 3 lifts that rule for `paused` only, on the unit card** (Pause and Resume, Sky's decision B,
+  fuzyb/ai-operations-hq#26 7331868919). When the feed reports a worker `paused` (the live adapter does
+  once a held worker is at rest, with the source `command`), its card reads **Paused**: a violet ring, a
+  pause mark in the pill, the avatar and task bar dimmed, the note "Paused by the owner: it takes no new
+  turn until it is resumed.", and its last message shown. **"Paused" comes from the feed only:** pressing
+  Pause draws nothing (the status line says "Pause accepted for …"), and the card stays Paused after
+  Resume's press until the feed reports otherwise. A paused worker isn't busy, so no district counts it or
+  says "paused".
 - **Fixture data says so on screen** (the `origin.label` note under the top bar) until Backend's
   read-only live feed lands.
 - **Until Backend adds the feeds, the panels use the labels both Chiefs agreed** (`feed-labels.ts`):
@@ -134,7 +138,7 @@ panels.select(workerId);
 | Task progress | `task.progress`. When its label is `Definition of done` (the office's checklist), it reads "4 of 6 definition-of-done items ticked"; otherwise "3 of 5 steps done · Lighting"; none is "No progress reported", never 0% |
 | Unit card media | the media references (`icathos/api/track.ts`) on the unit's current task or made by it, oldest first (the `media()` option): one tile each, with its title, role, kind and time. A same-origin `/api/icathos/media/<id>` file shows as a thumbnail; anything else (`null`, or any URL the contract's `isMediaUrl` refuses) reads "not served yet" and is never loaded. A tile opens the viewer. No source: "Screenshots and recordings are not in the feed yet"; none for this unit: "No screenshot or recording reported yet" |
 | Media viewer | a dialog over the map: the file at Fit; zoom out, Fit, 100% and zoom in (buttons, `-`, `0`, `+`, Ctrl+wheel); previous and next through the unit's files; Close or Escape returns focus to the tile. Without a served screenshot the zoom buttons are disabled with their reason. Tab stays inside the dialog |
-| Unit card | the selected worker: name, role and provider; its state (Working, Needs you, Done, or "State unavailable"); its blocker; its linked task's title and `progress` ("No task linked", "Its task is not in the snapshot" and "No progress reported" are said as such, never 0%); `lastMessage`, with its age "unknown"; and "provider usage, shared by all Claude/Codex workers" |
+| Unit card | the selected worker: name, role and provider; its state (Working, Needs you, Done, Paused when the feed reports it, or "State unavailable"); a paused unit's note; its blocker; its linked task's title and `progress` ("No task linked", "Its task is not in the snapshot" and "No progress reported" are said as such, never 0%); `lastMessage`, with its age "unknown"; and "provider usage, shared by all Claude/Codex workers" |
 | Team channel | the track stream's `messages` with `channel === 'team'`: time (owner's zone), from → to (coloured by the unit's provider when the v1 snapshot has it), text, and an attachment count; the newest 20, scrolled to the newest. "not in the feed yet" without the stream or its `team` feed; "No worker-to-worker messages yet." when the feed is on and empty |
 | Chat thread | the owner's `chat` messages with the current target, both ways, oldest first (the contract's `threadWith` rule). "not in the feed yet" without the stream or its `chat` feed; "No messages with … yet." when empty |
 | Chat targets | "Chief" is a worker whose role is chief (Claude first); the unit is the selection; the district is the one in view in the top bar (its id in title case). Send sends to the chosen one: the unit, the Chief, or every unit in the district |
@@ -217,15 +221,16 @@ The chat bar's Send is live in a browser (`talk-client.ts`, `chatbar.ts`). It se
   headers: the body is exactly `{ type: 'worker.pause', workerId }` or `{ type: 'worker.resume', workerId }`
   (the contract's v1 commands; the office's pause is fuzyb/agent-office#47). One at a time: the status line
   says "Pausing …" / "Resuming …" while the office answers. Only `ok: true` is done:
-  - Pause: "Paused Builder 2: it takes no new turn until you resume it. A turn already running isn't
-    interrupted." (the office's pause holds new turns and never interrupts one);
-  - Resume: "Resumed Builder 2. Nothing is sent; it takes its next turn when someone talks to it."
-    (resuming sends nothing);
+  - Pause: "Pause accepted for Builder 2: it takes no new turn until you resume it. A turn already
+    running isn't interrupted." (the office's pause holds new turns and never interrupts one);
+  - Resume: "Resume accepted for Builder 2. Nothing is sent; it takes its next turn when someone talks to
+    it." (resuming sends nothing);
   - refused, in the office's words: "Not paused: Builder 2 is already paused", "Not resumed: Builder 2 is
     not paused", a shell, an unknown worker; the rate limit and HTTP errors as for Talk.
-  The office's live feed doesn't report a paused state yet, so the card can't tell paused from not:
-  both buttons stay available and the office says which applies. Inside the desktop shell both are
-  disabled with "Pause and Resume aren't available in the desktop app yet."
+  An accepted press is said as accepted, never as a state: the card reads **Paused** only once the feed
+  reports the worker `paused` (see the Stage 3 rule above), and stays Paused after Resume's press until the
+  feed reports otherwise. Both buttons stay available and the office says which applies. Inside the
+  desktop shell both are disabled with "Pause and Resume aren't available in the desktop app yet."
 
 ## Media references: on the contract
 
@@ -271,10 +276,10 @@ adapted:
   "Live Talk, Pause and Resume"); the desktop shell doesn't forward that route yet.
 - **Media**: references are in the contract (`icathos/api/track.ts`). Serving the files at
   `/api/icathos/media/<id>` is Backend's later work; until then every reference reads "not served yet".
-- **A paused state in the live feed**: the office pauses (fuzyb/agent-office#47) and the card's Pause and
-  Resume are live, but the live v1 feed doesn't report `paused` (only the fixture and fake adapter do),
-  so the card can't show it or pick between the two buttons. Until it does, the office's answer is said
-  instead.
+- **A paused state in the live feed**: in since fuzyb/agent-office#62. The live adapter reports a held
+  worker at rest as `paused` (source `command`), and the card shows it. A held worker still mid-turn keeps
+  its real state until the turn ends (the track stream's `pausing` list covers that), so the card shows
+  Working until then.
 
 ## Commands (from the repository root)
 

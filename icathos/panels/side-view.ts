@@ -11,7 +11,7 @@ import type { DeepReadonly } from '../api/own.js';
 import { districtViews } from './derive.js';
 import { DISTRICT_BAR_LABEL, LAST_MESSAGE_AGE, providerUsageLabel } from './feed-labels.js';
 import { titleCase } from './format.js';
-import { isStage2State } from './stage.js';
+import { isCardState } from './stage.js';
 import { usageViews } from './usage-view.js';
 
 // ── Districts panel ─────────────────────────────────────────────────────────
@@ -71,18 +71,25 @@ export function districtRows(s: Snapshot): DistrictRow[] {
 
 // ── Unit card ───────────────────────────────────────────────────────────────
 
-export type ShownState = 'working' | 'needs-you' | 'done' | 'unavailable';
+export type ShownState = 'working' | 'needs-you' | 'done' | 'paused' | 'unavailable';
 
 export const STATE_LABEL: Record<ShownState, string> = {
   working: 'Working',
   'needs-you': 'Needs you',
   done: 'Done',
+  paused: 'Paused',
   unavailable: 'State unavailable',
 };
 
-/** Stage 2 shows working, needs you and done; every other reported state reads "State unavailable". */
+/** What the card says under the name of a paused unit (only when the feed reports it paused). */
+export const PAUSED_NOTE = 'Paused by the owner: it takes no new turn until it is resumed.';
+
+/**
+ * The card shows working, needs you and done (Stage 2) and paused (Stage 3, from the feed only); every
+ * other reported state reads "State unavailable".
+ */
 export function shownState(s: WorkerState): ShownState {
-  return isStage2State(s) ? (s as ShownState) : 'unavailable';
+  return isCardState(s) ? (s as ShownState) : 'unavailable';
 }
 
 export interface UnitView {
@@ -94,6 +101,8 @@ export interface UnitView {
   state: ShownState;
   stateLabel: string;
   stateTitle: string;
+  /** `PAUSED_NOTE` when the feed reports the unit paused; otherwise null. */
+  stateNote: string | null;
   /** The worker's own blocker text, if it reported one. */
   blocker: string | null;
   task: {
@@ -117,8 +126,11 @@ export interface UnitView {
   usage: string;
 }
 
-/** The card's words for a message it hides because Stage 2 doesn't show the worker's state. */
+/** The card's words for a message it hides because the panels don't show the worker's state. */
 export const MESSAGE_HIDDEN = "Message hidden: its state isn't shown in Stage 2";
+
+/** The pill's title for a state the card doesn't show by name (it never names another state). */
+export const UNAVAILABLE_TITLE = "This state isn't one the card shows by name.";
 export const NO_MESSAGE = 'No message reported yet.';
 
 function steps(t: DeepReadonly<Task>): { steps: string; pct: number | null } {
@@ -155,11 +167,13 @@ export function unitView(s: Snapshot, id: WorkerId | null, nowMs: number, timeZo
     provider: w.provider,
     state,
     stateLabel: STATE_LABEL[state],
-    stateTitle: state === 'unavailable' ? 'Stage 2 shows working, needs you and done only.' : `${STATE_LABEL[state]}, reported by ${w.stateSource}.`,
+    stateTitle: state === 'unavailable' ? UNAVAILABLE_TITLE : `${STATE_LABEL[state]}, reported by ${w.stateSource}.`,
+    // Only the feed's `paused` says so: a Pause press never reaches here (stage.ts).
+    stateNote: state === 'paused' ? PAUSED_NOTE : null,
     blocker: w.blocker && state !== 'unavailable' ? w.blocker.text : null,
     task,
-    // A unit whose state Stage 2 doesn't show keeps its words off the card too (they can describe
-    // that state, e.g. "Paused, work saved").
+    // A unit whose state the card doesn't show keeps its words off the card too (they can describe
+    // that state). A paused unit's own words are shown: its state is.
     lastMessage: state === 'unavailable' ? null : w.lastMessage,
     // Never claim "no message" when one was hidden (review of #26, finding 3).
     lastMessageNote: state === 'unavailable' && w.lastMessage ? MESSAGE_HIDDEN : NO_MESSAGE,
