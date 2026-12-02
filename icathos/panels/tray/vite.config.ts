@@ -20,7 +20,8 @@ export default defineConfig({
     host: '127.0.0.1',
     port,
     strictPort: true,
-    fs: { allow: [resolve(here, '..'), resolve(repo, 'node_modules')] },
+    // The tray, the contract it reads (icathos/api) and the FIXTURE approvals the preview shows (icathos/server).
+    fs: { allow: [resolve(here, '..'), resolve(here, '../../api'), resolve(here, '../../server'), resolve(repo, 'node_modules')] },
   },
   preview: { host: '127.0.0.1', port, strictPort: true },
 });
