@@ -1,25 +1,28 @@
-// The Task board's stand-alone preview, on FIXTURE data: the workers and tasks #21's fixture backend
-// serves (see ../fixture.ts). Used for development and the deterministic screenshots.
+// The Task board's stand-alone preview, on FIXTURE data: the snapshot the Backend desk's fixture backend
+// serves (`createFixtureBackend().snapshot()` from icathos/server/fixtures.ts, the browser use that
+// icathos/api/README.md shows). Nothing is copied or edited. Used for development and the deterministic
+// screenshots.
 //
 //   ?motion=reduced    transitions off
 //   ?status=connecting show the board before the first snapshot
 //   ?status=resyncing  show the last synced snapshot while not live
 //   ?tab=<district>    open on another district tab ("all" for every district)
 //
-// The preview has no map, so "Back to map" is disabled with its reason, and "Show on map" only
+// The preview has no map, so "Back to map" is disabled with its reason, and a click on a card only
 // records which unit was asked for. Every snapshot handed over is deep-frozen, so a write would throw.
 import { mountBoard } from '../index.js';
-import type { BoardSnapshot, SyncStatus, Task } from '../contract.js';
-import { BOARD_FIXTURE } from '../fixture.js';
+import type { SyncStatus } from '../../api/client.js';
+import type { ReadonlySnapshot } from '../../api/events.js';
+import { createFixtureBackend } from '../../server/fixtures.js';
 
 declare global {
   interface Window {
     __icathosBoard?: {
       ready: boolean;
-      snapshot(): BoardSnapshot;
+      snapshot(): ReadonlySnapshot;
       setStatus(status: SyncStatus): void;
       /** Replace or add one task, the way a `task.upserted` event would (fixture driver). */
-      upsertTask(task: Task): void;
+      upsertTask(task: ReadonlySnapshot['tasks'][number]): void;
       /** Deliver the snapshot again at another `seq` with the status "live", as a late reply would. */
       deliverAt(seq: number): void;
       /** Units the board asked the (absent) map to highlight. */
@@ -44,7 +47,8 @@ const highlighted: string[] = [];
 const reduced = params.get('motion') === 'reduced' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const board = mountBoard(app, { onSelectWorker: (id) => highlighted.push(id), tab: params.get('tab') ?? undefined, reducedMotion: reduced });
 
-let snap: BoardSnapshot = deepFreeze(structuredClone(BOARD_FIXTURE));
+// The backend's own fixture snapshot (already a detached, deep-frozen copy).
+let snap: ReadonlySnapshot = createFixtureBackend().snapshot();
 const asked = params.get('status');
 let status: SyncStatus = asked === 'connecting' || asked === 'resyncing' ? asked : 'live';
 board.update(status === 'connecting' ? null : snap, status);
@@ -57,11 +61,12 @@ window.__icathosBoard = {
     board.update(s === 'connecting' ? null : snap, s);
   },
   upsertTask(task) {
-    snap = deepFreeze({ ...snap, seq: snap.seq + 1, tasks: [...snap.tasks.filter((t) => t.id !== task.id), structuredClone(task)].sort((a, b) => (a.id < b.id ? -1 : 1)) });
+    const tasks = [...snap.tasks.filter((t) => t.id !== task.id), structuredClone(task)].sort((a, b) => (a.id < b.id ? -1 : 1));
+    snap = deepFreeze({ ...structuredClone(snap), seq: snap.seq + 1, tasks: structuredClone(tasks) }) as ReadonlySnapshot;
     board.update(snap, status);
   },
   deliverAt(seq) {
-    snap = deepFreeze({ ...snap, seq });
+    snap = deepFreeze({ ...structuredClone(snap), seq }) as ReadonlySnapshot;
     status = 'live';
     board.update(snap, 'live');
   },

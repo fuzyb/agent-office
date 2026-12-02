@@ -4,7 +4,7 @@
 // Buttons (Stage 2). A command known to be unavailable is disabled (it can't be clicked or focused),
 // with its reason shown as text under the buttons:
 // - Talk aims the chat bar at this unit (sending is the chat bar's `worker.talk`).
-// - Assign is disabled: it comes with the Task board.
+// - Assign is disabled: the office has no assign command yet (the Task board can't move cards either).
 // - Pause and Resume are disabled, with their reason, until the office's Pause lands (Backend's
 //   Stage 3 work; Sky's decision B, fuzyb/ai-operations-hq#26 7331868919). No paused state is shown.
 // - Send home sends `worker.send-home` after a second, confirming press; disabled without a
@@ -18,7 +18,7 @@ import type { MediaItemView } from './media-view.js';
 import type { UnitView } from './side-view.js';
 import { PAUSE_UNAVAILABLE } from './stage.js';
 
-export const ASSIGN_UNAVAILABLE = 'Assign comes with the Task board.';
+export const ASSIGN_UNAVAILABLE = "Assign isn't available yet: the office has no assign command.";
 export const NO_CHANNEL = 'Not connected to a backend yet, so commands cannot be sent.';
 
 export interface UnitCardOptions {
