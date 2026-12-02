@@ -44,13 +44,15 @@ export interface ReadDeps {
   git(repo: string, args: readonly string[]): Promise<GitResult>;
   readText(path: string, maxBytes: number): Promise<string>;
   mtime(path: string): Promise<number | null>;
-  /** One GET. */
-  get(url: string, timeoutMs: number): Promise<{ status: number; body: string | null }>;
+  /** One GET. At most `maxBytes` of the body are read (4 KB by default, never more than 64 KB). */
+  get(url: string, timeoutMs: number, maxBytes?: number): Promise<{ status: number; body: string | null }>;
   now(): number;
 }
 
 const STATE_MAX = 64 * 1024;
 const BODY_MAX = 4096;
+/** The most of a body any check reads: a page's script tag can sit at the end of its HTML (the deploy's bundle check). */
+export const BODY_MAX_PAGE = 64 * 1024;
 const WAITING_MAX = 50;
 const HEALTH_TIMEOUT = 10_000;
 const SHA = /^[0-9a-f]{7,40}$/;
@@ -84,7 +86,8 @@ export function nodeDeps(): ReadDeps {
         return null;
       }
     },
-    async get(url, timeoutMs) {
+    async get(url, timeoutMs, maxBytes = BODY_MAX) {
+      const cap = Math.max(1, Math.min(Number.isFinite(maxBytes) ? Math.floor(maxBytes) : BODY_MAX, BODY_MAX_PAGE));
       const r = await fetch(url, {
         method: 'GET', redirect: 'manual', credentials: 'omit', cache: 'no-store',
         headers: { accept: 'application/json, text/html;q=0.9' }, signal: AbortSignal.timeout(timeoutMs),
@@ -94,14 +97,14 @@ export function nodeDeps(): ReadDeps {
         const reader = r.body.getReader();
         const chunks: Uint8Array[] = [];
         let size = 0;
-        while (size < BODY_MAX) {
+        while (size < cap) {
           const { done, value } = await reader.read();
           if (done) break;
           chunks.push(value);
           size += value.length;
         }
         await reader.cancel().catch(() => undefined);
-        body = new TextDecoder().decode(concat(chunks).slice(0, BODY_MAX));
+        body = new TextDecoder().decode(concat(chunks).slice(0, cap));
       } else {
         await r.body?.cancel().catch(() => undefined);
       }

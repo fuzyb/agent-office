@@ -1,7 +1,8 @@
 // Icathos commands: POST /api/icathos/command (owner decision C, fuzyb/ai-operations-hq#26 7331868919).
 // The first writes Icathos makes: talk to a worker or a district, pause a worker, resume it. Stage 4
 // (S4-M4) adds the owner's commands, approval.*, site.* and app.* (icathos-owner.ts): owner only, some
-// desktop only, typed confirmation, and none of them runs anything yet. Nothing else is accepted: no
+// desktop only, typed confirmation. Of those, only site.deploy runs anything (decision K: the deploy runner,
+// icathos-deploy.ts, which re-checks the owner rule before every change). Nothing else is accepted: no
 // assign, send home, hire, review or setting. Pause and resume are the named owner's alone (Sky's G(b)):
 // with no owner named, or the named owner's account gone, nobody may (fail closed).
 //
@@ -27,7 +28,9 @@ import type { OwnerState } from '../../accounts.js';
 import type { OwnerMergeRequest } from '../../merge/owner.js';
 import type { OwnerMergeResult } from '../../../shared/protocol/merge.js';
 import { readBody, sameOrigin, send } from '../util.js';
-import { confirmRefusal, fromDesktop, isOwnerCommandType, mergeAnswerCode, NOT_WIRED, OWNER_COMMANDS, ownerGate, parseOwnerCommand, type OwnerCommand, type OwnerRefusalCode } from './icathos-owner.js';
+import { confirmRefusal, desktopNetwork, fromDesktop, isOwnerCommandType, mergeAnswerCode, NOT_WIRED, OWNER_COMMANDS, ownerGate, parseOwnerCommand, type OwnerCommand, type OwnerRefusalCode } from './icathos-owner.js';
+import type { DeployAnswer, SiteDeploys } from '../../icathos-deploy.js';
+import { DESKTOP_PROOF_HEADER } from '../../desktop-proof.js';
 
 export const ICATHOS_COMMAND_PATH = '/api/icathos/command';
 export const MAX_BODY = 8 * 1024;
@@ -50,7 +53,9 @@ export type CommandAnswer =
   | { ok: true; delivered: string[]; refused: { workerId: string; code: RefusalCode; message: string }[] }
   /** The owner's merge went through (S4-M3). `tree: 'mismatch'` is merged too, and says so. */
   | { ok: true; seq: number; mergeCommit: string; tree: 'verified' | 'mismatch' | 'unverified'; message: string }
-  | { ok: false; code: RefusalCode | OwnerRefusalCode; message: string };
+  | { ok: false; code: RefusalCode | OwnerRefusalCode; message: string }
+  /** A deploy that ran (decision K): the runner's result. */
+  | DeployAnswer;
 
 /** What the route uses of a floor's workers. `pause` and `unpause` arrive with the pause change. */
 export interface CommandWorkers {
@@ -79,6 +84,8 @@ export interface IcathosCtx {
   desktopProof: { matches(presented: unknown): boolean };
   workerFloor(id: string): CommandFloor | undefined;
   floors: { get(id: string): CommandFloor | undefined; values(): Iterable<CommandFloor> };
+  /** The deploy runner (decision K, icathos-deploy.ts); absent in an office without Icathos's runner. */
+  siteDeploys?: SiteDeploys | null;
 }
 
 // ── The owner's merge (S4-M3; icathos/docs/stage4-m3-design.md §2.1 step 5) ──────
@@ -244,10 +251,25 @@ export async function handleIcathosCommand(ctx: IcathosCtx, { req, res, session 
     const owned = parseOwnerCommand(body);
     if (!owned) return send(res, 400, { error: `Not an allowed command (${[...ALLOWED, ...OWNER_COMMANDS].join(', ')})` });
     const no = ownerGate(owned.type, owner, accountId, fromDesktop(req, ctx.cfg.trustProxy, ctx.desktopProof)) ?? confirmRefusal(owned);
+    // The password (a deploy's, when migrations wait) is never kept past a refusal. Nothing logged here holds a value.
+    if (no && owned.type === 'site.deploy') owned.migrations?.password.drop();
+    // site.deploy (decision K): the deploy runner, which asks the owner rule again before each change.
+    if (owned.type === 'site.deploy' && !no && ctx.siteDeploys && accountId) {
+      const migrations = owned.migrations;
+      const answer = await ctx.siteDeploys.run({
+        siteId: owned.siteId, scope: owned.scope, commit: owned.commit, confirm: owned.confirm, by: { id: accountId, name: by },
+        migrationsConfirmed: migrations !== null, network: desktopNetwork(req, ctx.cfg.trustProxy), proof: String(req.headers[DESKTOP_PROOF_HEADER] ?? ''),
+      }, migrations?.password ?? null).catch((): DeployAnswer => ({ ok: false, code: 'failed', message: 'The deploy could not be run. Check the run record before deploying again.', deploy: null }));
+      migrations?.password.drop();
+      console.log(`  icathos: ${by} asked site.deploy: ${answer.code}`);
+      return send(res, 200, answer satisfies CommandAnswer);
+    }
+    if (owned.type === 'site.deploy') owned.migrations?.password.drop();
     if (no) {
       console.log(`  icathos: ${by} asked ${owned.type}: ${no.code}`);
       return send(res, no.status, { ok: false, code: no.code, message: no.message } satisfies CommandAnswer);
     }
+    // approval.merge (S4-M3): the floor's owner merge, which asks the owner rule again after every wait.
     if (owned.type === 'approval.merge') {
       const { status, answer } = await runOwnerMerge(ctx, owned, session, req);
       console.log(`  icathos: ${by} asked approval.merge: ${answer.ok ? 'merged' : answer.code}`);

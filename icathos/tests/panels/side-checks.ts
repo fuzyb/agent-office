@@ -235,7 +235,7 @@ export async function sideChecks(browser: Browser, open: Open, shoot: Shoot, che
     await page.evaluate("window.__icathosPanels.select('fx-paused')");
     const p = await readSide(page);
     check(p.card.pill === 'Paused' && p.card.state === 'paused', `a unit the feed reports paused reads "Paused" (${p.card.pill}, ${p.card.state})`);
-    check(p.card.ring === 'rgb(185, 167, 255)', `the paused look: its own ring colour (${p.card.ring})`);
+    check(p.card.ring === 'rgb(127, 134, 163)', `the paused look: the mockup's paused grey #7f86a3 (${p.card.ring})`);
     check(p.card.stateNote === 'Paused by the owner: it takes no new turn until it is resumed.', `the paused note (${p.card.stateNote})`);
     check(p.card.last === 'Paused, work saved', `its last message is shown (${p.card.last})`);
     check(/^Paused, reported by /.test(p.card.pillTitle), `the pill says who reported it (${p.card.pillTitle})`);

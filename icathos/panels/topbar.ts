@@ -1,6 +1,12 @@
-// The top bar: the ICATHOS wordmark, the districts, the Claude and Codex usage bars, the gold
-// Approvals button, and Update & restart. Built once; `update` changes text and attributes in place,
-// so keyboard focus survives every data change.
+// The top bar: the ICATHOS wordmark, the districts, the Task board and Sites tabs, the Claude and Codex usage
+// bars, the gold Approvals button, and Update & restart. Built once; `update` changes text and attributes in
+// place, so keyboard focus survives every data change.
+//
+// The ways into the Stage 4 screens, each only when the host gives the screen a source (panels.ts):
+// - Approvals opens the Approvals tray; its badge is the count the approvals stream reports ("N waiting"), or
+//   "not in the feed yet" when the office's feed has no approvals list;
+// - the usage bars open the Ledger (they are its way in, as the plan has it);
+// - the Sites tab opens the Sites panel.
 import type { SyncStatus } from '../api/client.js';
 import type { DistrictView } from './derive.js';
 import { brandMark, h, markUnavailable, setAttrs, setText, uid } from './dom.js';
@@ -17,6 +23,11 @@ export interface TopBarModel {
   selectedDistrict: string | null;
   /** `null` until a snapshot arrives. */
   usage: ProviderView[] | null;
+  /**
+   * The approvals stream's counts, when the host gives one: `inFeed` false when the office's feed has no approvals
+   * list (said as "not in the feed yet", never as 0). Absent: no approvals source (the button stays off).
+   */
+  approvals?: { inFeed: boolean; waiting: number; held: number };
 }
 
 export interface TopBarOptions {
@@ -27,12 +38,22 @@ export interface TopBarOptions {
   onBoard(): void;
   /** Why Update & restart is disabled; the API has no update command (Stage 4). */
   updateUnavailable: string;
+  /** The Approvals button was pressed: open the tray. Absent: the button is off, with `approvalsUnavailable`. */
+  onApprovals?(): void;
+  /** A usage bar was pressed: open the Ledger. Absent: the bars are display only. */
+  onLedger?(): void;
+  /** The Sites tab was pressed: open the Sites panel. Absent: no Sites tab. */
+  onSites?(): void;
 }
 
 export interface TopBar {
   el: HTMLElement;
   /** The Task board tab, so focus can come back to it when the board closes. */
   boardTab: HTMLButtonElement;
+  /** The Approvals button, the Sites tab and the usage bars, so focus can come back to them when a screen closes. */
+  approvalsButton: HTMLButtonElement;
+  sitesTab: HTMLButtonElement | null;
+  ledgerEntry: HTMLElement;
   update(m: TopBarModel): void;
 }
 
@@ -64,7 +85,9 @@ interface UsageBlock {
   waiting(): void;
 }
 
-function usageBlock(provider: 'claude' | 'codex', name: string): UsageBlock {
+function usageBlock(provider: 'claude' | 'codex', name: string, onLedger?: () => void): UsageBlock {
+  // With a Ledger, the bar is its way in (a button); without one, display only.
+  const what = onLedger ? 'opens the Ledger' : 'display only';
   const sessionValue = h('span', { class: 'icp-usage-value' });
   const weeklyValue = h('b', {});
   const todayValue = h('b', {});
@@ -73,12 +96,21 @@ function usageBlock(provider: 'claude' | 'codex', name: string): UsageBlock {
   const el = h(
     'div',
     // Provider usage, shared by all of that provider's workers (the Chiefs' agreed label), never one worker's.
-    { class: 'icp-usage', 'data-provider': provider, role: 'group', 'aria-label': `${name} usage, ${providerUsageLabel(provider)}, display only`, tabindex: 0 },
+    { class: 'icp-usage', 'data-provider': provider, role: onLedger ? 'button' : 'group', 'aria-label': `${name} usage, ${providerUsageLabel(provider)}, ${what}`, tabindex: 0, 'data-opens': onLedger ? 'ledger' : null },
     h('div', { class: 'icp-usage-row' }, h('span', { class: 'icp-usage-name' }, `${name} · session`), sessionValue),
     session.el,
     h('div', { class: 'icp-usage-row icp-usage-sub' }, h('span', {}, 'weekly ', weeklyValue), h('span', { class: 'icp-today' }, 'today ', todayValue)),
     weekly.el,
   );
+  if (onLedger) {
+    el.addEventListener('click', () => onLedger());
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        onLedger();
+      }
+    });
+  }
   return {
     el,
     update(v) {
@@ -89,7 +121,7 @@ function usageBlock(provider: 'claude' | 'codex', name: string): UsageBlock {
         'data-session': v.session.status,
         'data-weekly': v.weekly.status,
         'data-today': v.today.status,
-        title: `${name} usage: ${providerUsageLabel(provider)} (display only).\n${v.session.describe}\n${v.weekly.describe}\n${v.today.describe}`,
+        title: `${name} usage: ${providerUsageLabel(provider)} (${what}).\n${v.session.describe}\n${v.weekly.describe}\n${v.today.describe}`,
       });
       setMeter(session, v.session);
       setMeter(weekly, v.weekly);
@@ -106,14 +138,18 @@ function usageBlock(provider: 'claude' | 'codex', name: string): UsageBlock {
 
 export function createTopBar(opts: TopBarOptions): TopBar {
   const nav = h('nav', { class: 'icp-districts', 'aria-label': 'Districts' });
-  const usage = { claude: usageBlock('claude', 'Claude'), codex: usageBlock('codex', 'Codex') };
+  const usage = { claude: usageBlock('claude', 'Claude', opts.onLedger), codex: usageBlock('codex', 'Codex', opts.onLedger) };
 
-  // Approvals aren't in the feed yet (the Chiefs' agreed label), so there is no count to show and no
-  // tray to open: the button says so and is disabled.
+  // Without an approvals source there is no count to show and no tray to open: the button says so and is
+  // disabled. With one, it opens the tray, and its badge is what the stream reports (update below).
   const count = h('span', { class: 'icp-count' }, APPROVALS_LABEL);
   const approvalsNote = h('span', { class: 'icp-sr', id: uid('icp-approvals-why') });
   const approvals = h('button', { type: 'button', class: 'icp-approvals', 'aria-label': `Approvals: ${APPROVALS_LABEL}` }, 'Approvals ', count);
-  markUnavailable(approvals, opts.approvalsUnavailable, approvalsNote);
+  markUnavailable(approvals, opts.onApprovals ? null : opts.approvalsUnavailable, approvalsNote);
+  if (opts.onApprovals) {
+    setAttrs(approvals, { 'aria-expanded': 'false' });
+    approvals.addEventListener('click', () => opts.onApprovals?.());
+  }
 
   const updateNote = h('span', { class: 'icp-sr', id: uid('icp-update-why') });
   const update = h('button', { type: 'button', class: 'icp-update' }, 'Update & restart');
@@ -123,6 +159,9 @@ export function createTopBar(opts: TopBarOptions): TopBar {
   // Task board screen (../board/) over the map; the board's "Back to map" closes it again.
   const board = h('button', { type: 'button', class: 'icp-board-tab', 'aria-expanded': 'false' }, 'Task board');
   board.addEventListener('click', () => opts.onBoard());
+  // The mockup's "Sites" tab: the Sites panel over the map (read only), when the host gives it a source.
+  const sites = opts.onSites ? h('button', { type: 'button', class: 'icp-board-tab icp-sites-tab', 'aria-expanded': 'false' }, 'Sites') : null;
+  sites?.addEventListener('click', () => opts.onSites?.());
 
   const conn = h('span', { class: 'icp-conn', role: 'status', tabindex: 0 });
   const usageGroup = h('div', { class: 'icp-usage-group', role: 'group' }, usage.claude.el, usage.codex.el);
@@ -133,6 +172,7 @@ export function createTopBar(opts: TopBarOptions): TopBar {
     h('div', { class: 'icp-brand' }, brandMark(), h('span', { class: 'icp-wordmark' }, 'ICATHOS')),
     nav,
     board,
+    sites,
     h('div', { class: 'icp-spacer' }),
     conn,
     usageGroup,
@@ -148,6 +188,9 @@ export function createTopBar(opts: TopBarOptions): TopBar {
   return {
     el,
     boardTab: board,
+    approvalsButton: approvals,
+    sitesTab: sites,
+    ledgerEntry: usage.claude.el,
     update(m) {
       // Fail closed: only exactly `live` drops the badge. Anything else is said plainly; the figures
       // below are then the last synced ones (or none).
@@ -194,6 +237,15 @@ export function createTopBar(opts: TopBarOptions): TopBar {
         }
       }
       else for (const b of Object.values(usage)) b.waiting();
+
+      // The approvals stream's count, said as the stream reports it: "N waiting" (and held), or not in the feed.
+      if (opts.onApprovals && m.approvals) {
+        const a = m.approvals;
+        const said = !a.inFeed ? APPROVALS_LABEL : a.held ? `${a.waiting} waiting · ${a.held} held` : `${a.waiting} waiting`;
+        setText(count, a.inFeed ? String(a.waiting) : APPROVALS_LABEL);
+        setAttrs(count, { 'data-in-feed': a.inFeed ? 'true' : 'false' });
+        setAttrs(approvals, { 'aria-label': `Approvals: ${said}. Opens the Approvals tray.`, title: `Approvals: ${said}` });
+      }
 
     },
   };

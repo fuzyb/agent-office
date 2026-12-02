@@ -323,6 +323,18 @@
   visibility: hidden;
 }
 
+/* The Stage 4 screens (the Approvals tray, the Ledger, Sites) open over the map like the Task board: they take the
+   pointer, and everything else in the overlay is hidden while one is open. */
+.icp-overlay .ict-tray,
+.icp-overlay .icl-ledger,
+.icp-overlay .ics-sites {
+  pointer-events: auto;
+}
+
+.icp-overlay[data-screen] > :not(.icb-board):not(.ict-tray):not(.icl-ledger):not(.ics-sites) {
+  visibility: hidden;
+}
+
 /* Narrower windows (up to 1400px): tighter top-bar gaps, so the bar stays on one row even with the
    "Resyncing · not live" badge. Adapted from the Scene desk's icathos/scene-hud hud.css
    (max-width: 1400px rule). */
