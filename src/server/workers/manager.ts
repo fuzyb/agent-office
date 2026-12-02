@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { statSync } from 'node:fs';
 import path from 'node:path';
 import type { AgentChoice, AgentEffort, AgentProvider, TerminalHit, WorkerInfo, WorkerKind, WorkerRepo, WorkerStatus } from '../../shared/protocol.js';
 import { AGENT_PROVIDERS, takesEffort, takesModel } from '../../shared/providers.js';
@@ -31,6 +32,8 @@ import { SHELL_MARK, workerSlug } from '../../shared/worker-identity.js';
 import { WorkerIdentity } from './identity.js';
 import { COLORS, NAMES, newWorker, syncViewers } from './worker.js';
 import { WorkerTrees, lostMessage } from './worktree.js';
+import { readLastSaid, type LastSaid, type TranscriptRef } from './last-message.js';
+import { readChecklist, type Checklist } from './handoff-checklist.js';
 
 const SCREEN_INTERVAL_MS = 250;
 /** How often a steady typist's "last typed" time is refreshed for everyone. */
@@ -44,12 +47,18 @@ const SAVE_SCROLLBACK_MS = 15_000;
 /** Between a worker's saved scrollback and what it prints after the office restarted. */
 const RESTORED_NOTE = '\x1b[2m──── the office restarted · earlier output above ────\x1b[0m\r\n';
 
+/** How often a worker's handoff checklist is looked up again, at most (see checklist()). */
+const CHECKLIST_TTL_MS = 30_000;
+
 export class WorkerManager {
   private workers = new Map<string, Worker>();
   private statePath: string;
   private trees: Worktrees;
   private agentPath: string | null = null;
   readonly defaultProvider: AgentProvider;
+  /** Icathos reads (lastSaid, checklist): what was last read, so an unchanged file is not read again. */
+  private saidCache = new Map<string, { key: string; value: LastSaid | null }>();
+  private checklistCache = new Map<string, { at: number; value: Checklist | null }>();
   /** What each provider set up on this floor, for its launches (see ProviderAdapter.prepare). */
   private setups: Partial<Record<AgentProvider, unknown>> = {};
   /** Where the office-queue and office-workers commands are, for the workers' PATH (see writeOfficeCommands). */
@@ -188,6 +197,53 @@ export class WorkerManager {
 
   get(id: string): WorkerInfo | undefined {
     return this.workers.get(id)?.info;
+  }
+
+  /**
+   * Icathos (the read-only observer): a worker's last reply, from ITS OWN session transcript only
+   * (see last-message.ts). Read when asked, never stored on the worker or sent to the floor; re-read
+   * only when the transcript changed.
+   */
+  lastSaid(id: string): LastSaid | null {
+    const w = this.workers.get(id);
+    if (!w) this.saidCache.delete(id);
+    if (!w || w.info.kind !== 'agent' || !w.info.sessionId) return null;
+    let ref: TranscriptRef | undefined;
+    if (w.info.provider === 'claude' && w.tracker.transcript) ref = { provider: 'claude', file: w.tracker.transcript, sessionId: w.info.sessionId };
+    else if (w.info.provider === 'codex') {
+      const s = w.state as { transcript?: string; home?: string } | undefined;
+      if (s?.transcript && s.home) ref = { provider: 'codex', file: s.transcript, sessionId: w.info.sessionId, home: s.home };
+    }
+    if (!ref) return null;
+    let key: string;
+    try {
+      const st = statSync(ref.file);
+      key = `${ref.file}:${st.size}:${st.mtimeMs}`;
+    } catch {
+      return null;
+    }
+    const hit = this.saidCache.get(id);
+    if (hit?.key === key) return hit.value;
+    const value = readLastSaid(ref);
+    this.saidCache.set(id, { key, value });
+    return value;
+  }
+
+  /**
+   * Icathos (the read-only observer): the definition-of-done checklist in the worker's own handoff,
+   * ticked out of total (see handoff-checklist.ts); null when it has none. Looked up at most every
+   * CHECKLIST_TTL_MS per worker.
+   */
+  checklist(id: string): Checklist | null {
+    const w = this.workers.get(id);
+    if (!w) this.checklistCache.delete(id);
+    if (!w || w.info.kind !== 'agent') return null;
+    const now = Date.now();
+    const hit = this.checklistCache.get(id);
+    if (hit && now - hit.at < CHECKLIST_TTL_MS) return hit.value;
+    const value = readChecklist(this.cwd(w.info), w.info.createdAt);
+    this.checklistCache.set(id, { at: now, value });
+    return value;
   }
 
   /** The account a worker runs as (see RunAs), if not the office. */

@@ -24,7 +24,7 @@ function worker(p: Partial<WorkerInfo> = {}): WorkerInfo {
     viewers: [SECRET], viewerIds: [SECRET],
     // Everything below must never leave the office.
     prompt: `${SECRET} prompt`, sessionId: `${SECRET}-session`, title: SECRET, activity: `${SECRET} activity`,
-    worktree: { path: `C:/${SECRET}`, branch: SECRET, base: 'main' }, task: { name: SECRET, summary: SECRET },
+    worktree: { path: `C:/${SECRET}`, branch: SECRET, base: 'main' }, task: { name: 'Board columns', summary: SECRET },
     usage: { model: SECRET } as WorkerInfo['usage'], lastInput: { by: SECRET, at: 1 }, pr: { number: 1, url: SECRET },
     ...p,
   } as WorkerInfo;
@@ -32,14 +32,15 @@ function worker(p: Partial<WorkerInfo> = {}): WorkerInfo {
 
 function task(p: Partial<QueueTask> = {}): QueueTask {
   return {
-    id: 't1', title: SECRET, prompt: `${SECRET} prompt`, addedBy: SECRET, addedAt: 1, status: 'running', workerId: 'w1',
+    id: 't1', title: 'Plan the board', prompt: `${SECRET} prompt`, addedBy: SECRET, addedAt: 1, status: 'running', workerId: 'w1',
     workerName: SECRET, branch: SECRET, pr: { number: 1, url: SECRET, state: 'open', title: SECRET }, ...p,
   } as QueueTask;
 }
 
 /**
- * A floor that allows ONLY workers.list() and queue.state(). Touching anything else (wakeAll,
- * arrived, workers.get, spawn, …) throws, so a test passing proves it wasn't touched.
+ * A floor that allows ONLY its name (def), workers.list() and the two Icathos reads (lastSaid,
+ * checklist), and queue.state(). Touching anything else (wakeAll, arrived, workers.get, spawn,
+ * prompt, …) throws, so a test passing proves it wasn't touched.
  */
 function guardedFloor(id: string, workers: WorkerInfo[], tasks: QueueTask[] = [], touched: string[] = []): ObservableFloor {
   const trap = (name: string, allowed: Record<string, unknown>) =>
@@ -52,7 +53,8 @@ function guardedFloor(id: string, workers: WorkerInfo[], tasks: QueueTask[] = []
     });
   return trap('floor', {
     id,
-    workers: trap('workers', { list: () => workers }),
+    def: { name: `Floor ${id}`, repo: `example/${id}` },
+    workers: trap('workers', { list: () => workers, lastSaid: () => null, checklist: () => null }),
     queue: trap('queue', { state: () => ({ tasks, maxWorkers: 1 }) }),
   }) as unknown as ObservableFloor;
 }
@@ -101,7 +103,7 @@ function connect(ctx: ObserverCtx, query = '', session = {}) {
 
 // ── The whitelist ──────────────────────────────────────────────────────────────
 
-test('only whitelisted worker and task fields are kept: no prompt, terminal, path, session, title, usage or credential', () => {
+test('only whitelisted worker and task fields are kept: no prompt, summary, terminal, path, session, usage or credential', () => {
   const o = new Observer(500, 'e1');
   o.see('floor-a', { t: 'worker.update', worker: worker() });
   o.see('floor-a', { t: 'queue', state: { tasks: [task()], maxWorkers: 1 } });
@@ -110,8 +112,13 @@ test('only whitelisted worker and task fields are kept: no prompt, terminal, pat
   const s = o.snapshot();
   const everything = JSON.stringify([s, o.since('e1', 0)]);
   assert.equal(everything.includes(SECRET), false, 'no sentinel anywhere in the snapshot or the log');
-  assert.deepEqual(Object.keys(s.workers[0]).sort(), ['createdAt', 'exitCode', 'floor', 'id', 'name', 'provider', 'role', 'status', 'waitingSince', 'workingSince']);
-  assert.deepEqual(s.tasks, [{ id: 't1', floor: 'floor-a', status: 'running', workerId: 'w1' }]);
+  assert.deepEqual(Object.keys(s.workers[0]).sort(), [
+    'checklist', 'createdAt', 'exitCode', 'floor', 'id', 'lastSaid', 'name', 'pr', 'provider', 'role', 'status', 'taskName', 'waitingSince', 'workingSince',
+  ]);
+  assert.deepEqual(s.tasks, [{ id: 't1', floor: 'floor-a', status: 'running', workerId: 'w1', title: 'Plan the board', pr: 1 }]);
+  assert.equal(s.workers[0].taskName, 'Board columns', 'the task name only (Stage 3, owner decision A), never its summary');
+  assert.equal(s.workers[0].pr, 1, 'the number only, never the URL');
+  assert.equal(s.workers[0].lastSaid, null, 'nobody watching and no sync: nothing read');
   assert.equal(s.seq, 2, 'terminal and screen messages are not observed at all');
 });
 
@@ -147,13 +154,15 @@ test('events are numbered +1 per change; resume returns exactly the missed ones;
   assert.equal(o.snapshot().workers.length, 0);
 });
 
-test('sync() learns workers that never changed, drops vanished ones, and reads nothing but the two lists', () => {
+test('sync() learns workers that never changed, drops vanished ones, and reads nothing but the name, the lists and the two reads', () => {
   const o = new Observer(500, 'e1');
   o.see('f', { t: 'worker.update', worker: worker({ id: 'gone' }) });
   const touched: string[] = [];
   o.sync([guardedFloor('f', [worker({ id: 'w1' }), worker({ id: 'sh', kind: 'shell' })], [task()], touched)]);
   assert.deepEqual(o.snapshot().workers.map((w) => w.id), ['w1']);
-  assert.deepEqual([...new Set(touched)].sort(), ['floor.id', 'floor.queue', 'floor.workers', 'queue.state', 'workers.list']);
+  assert.deepEqual([...new Set(touched)].sort(), [
+    'floor.def', 'floor.id', 'floor.queue', 'floor.workers', 'queue.state', 'workers.checklist', 'workers.lastSaid', 'workers.list',
+  ]);
 });
 
 // ── The route ───────────────────────────────────────────────────────────────────
@@ -179,7 +188,7 @@ test('connect: a snapshot, then live events; no wake, arrival, join or broadcast
 
   c.req.emit('close');
   assert.equal(o.watching(), false, 'the reader is gone; limit polls stop');
-  assert.ok(touched.every((t) => /^(floor\.(id|workers|queue)|workers\.list|queue\.state)$/.test(t)), touched.join());
+  assert.ok(touched.every((t) => /^(floor\.(id|def|workers|queue)|workers\.(list|lastSaid|checklist)|queue\.state)$/.test(t)), touched.join());
   assert.equal(c.res.body.includes(SECRET), false);
 });
 

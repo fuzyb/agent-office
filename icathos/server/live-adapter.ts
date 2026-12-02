@@ -2,8 +2,12 @@
 // (GET /api/observer, src/server/observer.ts). Worker states are the office's real hook-driven
 // states; nothing here animates, guesses or fakes one.
 //
-// Read-only in Stage 2: every command answers `not-available` (pause is Stage 3). Missing facts
-// stay unknown: task progress, task titles, last messages and Codex limits the office hasn't read.
+// Read-only: every command answers `not-available` (talk and pause come with their own office
+// route). Missing facts stay unknown. From the Stage 3 observer fields (owner decisions A, E and F):
+// a queue task's title, PR and checks; its progress, from its worker's definition-of-done
+// checklist; and a worker's last reply. An older observer without them still works, and they stay
+// unknown. Floors and pull requests are kept for those mappings; the rest of Stage 3's data goes to
+// the track stream.
 //
 // Transport-neutral: whoever reads the SSE stream passes each frame to `ingest(event, data)` and,
 // on reconnect, sends `observerResume()` as `?resume=`. Frames are validated; anything malformed
@@ -12,7 +16,8 @@
 
 import { applyEvent, type IcathosEvent, type ReadonlyEnvelope, type ReadonlySnapshot } from '../api/events.js';
 import {
-  API_VERSION, type DataOrigin, type Provider, type ProviderUsage, type Task, type TaskColumn, type UsageWindow, type Worker,
+  API_VERSION, type ChecksState, type DataOrigin, type Progress, type Provider, type ProviderUsage, type Task, type TaskColumn,
+  type UsageWindow, type Worker,
 } from '../api/model.js';
 import { own, type DeepReadonly } from '../api/own.js';
 import type { Command, CommandResult } from '../api/protocol.js';
@@ -27,19 +32,39 @@ export const LIVE_ORIGIN: DataOrigin = Object.freeze({ kind: 'live', label: 'Age
 interface ObsWorker {
   id: string; floor: string; name: string; role: string | null; provider: string | null; status: WorkerStatus;
   waitingSince: number | null; workingSince: number | null; exitCode: number | null; createdAt: number;
+  // Stage 3 (absent from an older observer: unknown)
+  taskName?: string | null;
+  pr?: number | null;
+  lastSaid?: { text: string; at: number } | null;
+  checklist?: { done: number; total: number } | null;
 }
-interface ObsTask { id: string; floor: string; status: 'queued' | 'running' | 'done'; workerId: string | null }
+interface ObsTask {
+  id: string; floor: string; status: 'queued' | 'running' | 'done'; workerId: string | null;
+  // Stage 3 (absent from an older observer)
+  title?: string | null;
+  pr?: number | null;
+}
+interface ObsFloor { id: string; name: string; repo: string | null }
+/** Only what this adapter reads of a pull request; the observer's other fields are not needed here. */
+interface ObsPull { floor: string; number: number; checks: 'pass' | 'fail' | 'pending' | 'none' }
 interface ObsLimits { windows: { label: string; pct: number; resetsAt?: number }[]; at: number }
 type ObsEvent =
   | { t: 'worker'; worker: ObsWorker }
   | { t: 'worker.gone'; id: string }
   | { t: 'tasks'; floor: string; tasks: ObsTask[] }
-  | { t: 'limits'; provider: Provider; limits: ObsLimits | null };
+  | { t: 'limits'; provider: Provider; limits: ObsLimits | null }
+  | { t: 'floor'; floor: ObsFloor }
+  | { t: 'floor.gone'; id: string }
+  | { t: 'pulls'; floor: string; pulls: ObsPull[] };
 interface ObsEnvelope { epoch: string; seq: number; event: ObsEvent }
-interface ObsSnapshot { epoch: string; seq: number; workers: ObsWorker[]; tasks: ObsTask[]; limits: Record<Provider, ObsLimits | null> }
+interface ObsSnapshot {
+  epoch: string; seq: number; workers: ObsWorker[]; tasks: ObsTask[]; limits: Record<Provider, ObsLimits | null>;
+  floors: ObsFloor[]; pulls: ObsPull[];
+}
 
 const STATUSES: readonly string[] = ['starting', 'idle', 'working', 'needs_input', 'done', 'exited', 'offline'];
 const COLUMN: Record<ObsTask['status'], TaskColumn> = { queued: 'todo', running: 'in-progress', done: 'done' };
+const CHECKS: Record<ObsPull['checks'], ChecksState> = { pass: 'passing', fail: 'failing', pending: 'pending', none: 'none' };
 const SOURCE = {
   claude: { kind: 'provider', label: "Claude Code's plan limits (get_usage)" },
   codex: { kind: 'provider', label: 'Codex account/rateLimits/read' },
@@ -51,16 +76,42 @@ const isStr = (v: unknown, max = 200): v is string => typeof v === 'string' && v
 const optStr = (v: unknown): v is string | null => v === null || (typeof v === 'string' && v.length <= 200);
 const optNum = (v: unknown): v is number | null => v === null || (typeof v === 'number' && Number.isFinite(v));
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+const optCount = (v: unknown): v is number | null => v === null || isCount(v);
+/** A Stage 3 field: absent (an older observer) or valid. */
+const optional = (v: unknown, ok: (x: unknown) => boolean): boolean => v === undefined || ok(v);
+
+function asSaid(v: unknown): boolean {
+  return v === null || (isObj(v) && typeof v.text === 'string' && v.text.length > 0 && v.text.length <= 500 && isNum(v.at));
+}
+function asChecklist(v: unknown): boolean {
+  return v === null || (isObj(v) && isCount(v.done) && isCount(v.total) && v.total > 0 && v.done <= v.total);
+}
 
 function asWorker(v: unknown): ObsWorker | null {
   if (!isObj(v) || !isStr(v.id) || !isStr(v.floor) || typeof v.name !== 'string' || !optStr(v.role) || !optStr(v.provider)) return null;
   if (typeof v.status !== 'string' || !STATUSES.includes(v.status)) return null;
   if (!optNum(v.waitingSince) || !optNum(v.workingSince) || !optNum(v.exitCode) || !isNum(v.createdAt)) return null;
+  if (!optional(v.taskName, optStr) || !optional(v.pr, optCount) || !optional(v.lastSaid, asSaid) || !optional(v.checklist, asChecklist)) return null;
   return v as unknown as ObsWorker;
 }
 function asTask(v: unknown): ObsTask | null {
   if (!isObj(v) || !isStr(v.id) || !isStr(v.floor) || !(v.status === 'queued' || v.status === 'running' || v.status === 'done')) return null;
+  if (!optional(v.title, optStr) || !optional(v.pr, optCount)) return null;
   return v.workerId === null || isStr(v.workerId) ? (v as unknown as ObsTask) : null;
+}
+function asFloor(v: unknown): ObsFloor | null {
+  return isObj(v) && isStr(v.id) && typeof v.name === 'string' && v.name.length <= 200 && optStr(v.repo) ? (v as unknown as ObsFloor) : null;
+}
+function asPull(v: unknown): ObsPull | null {
+  if (!isObj(v) || !isStr(v.floor) || !isCount(v.number) || v.number === 0) return null;
+  const c = v.checks;
+  return c === 'pass' || c === 'fail' || c === 'pending' || c === 'none' ? (v as unknown as ObsPull) : null;
+}
+function listOf<T>(v: unknown, one: (x: unknown) => T | null): T[] | null {
+  if (!Array.isArray(v)) return null;
+  const out = v.map(one);
+  return out.every(Boolean) ? (out as T[]) : null;
 }
 function asLimits(v: unknown): ObsLimits | null | undefined {
   if (v === null) return null;
@@ -73,13 +124,18 @@ function asEvent(v: unknown): ObsEvent | null {
   if (v.t === 'worker') { const w = asWorker(v.worker); return w ? { t: 'worker', worker: w } : null; }
   if (v.t === 'worker.gone') return isStr(v.id) ? { t: 'worker.gone', id: v.id } : null;
   if (v.t === 'tasks') {
-    if (!isStr(v.floor) || !Array.isArray(v.tasks)) return null;
-    const tasks = v.tasks.map(asTask);
-    return tasks.every(Boolean) ? { t: 'tasks', floor: v.floor, tasks: tasks as ObsTask[] } : null;
+    const tasks = listOf(v.tasks, asTask);
+    return isStr(v.floor) && tasks ? { t: 'tasks', floor: v.floor, tasks } : null;
   }
   if (v.t === 'limits' && (v.provider === 'claude' || v.provider === 'codex')) {
     const l = asLimits(v.limits);
     return l === undefined ? null : { t: 'limits', provider: v.provider, limits: l };
+  }
+  if (v.t === 'floor') { const f = asFloor(v.floor); return f ? { t: 'floor', floor: f } : null; }
+  if (v.t === 'floor.gone') return isStr(v.id) ? { t: 'floor.gone', id: v.id } : null;
+  if (v.t === 'pulls') {
+    const pulls = listOf(v.pulls, asPull);
+    return isStr(v.floor) && pulls ? { t: 'pulls', floor: v.floor, pulls } : null;
   }
   return null;
 }
@@ -90,12 +146,15 @@ function asEnvelope(v: unknown): ObsEnvelope | null {
 }
 function asSnapshot(v: unknown): ObsSnapshot | null {
   if (!isObj(v) || !isStr(v.epoch, 64) || !Number.isSafeInteger(v.seq) || !Array.isArray(v.workers) || !Array.isArray(v.tasks) || !isObj(v.limits)) return null;
-  const workers = v.workers.map(asWorker);
-  const tasks = v.tasks.map(asTask);
+  const workers = listOf(v.workers, asWorker);
+  const tasks = listOf(v.tasks, asTask);
   const claude = asLimits(v.limits.claude ?? null);
   const codex = asLimits(v.limits.codex ?? null);
-  if (!workers.every(Boolean) || !tasks.every(Boolean) || claude === undefined || codex === undefined) return null;
-  return { epoch: v.epoch, seq: v.seq as number, workers: workers as ObsWorker[], tasks: tasks as ObsTask[], limits: { claude, codex } };
+  // Stage 3 lists: absent from an older observer (none known), else every entry valid.
+  const floors = v.floors === undefined ? [] : listOf(v.floors, asFloor);
+  const pulls = v.pulls === undefined ? [] : listOf(v.pulls, asPull);
+  if (!workers || !tasks || claude === undefined || codex === undefined || !floors || !pulls) return null;
+  return { epoch: v.epoch, seq: v.seq as number, workers, tasks, limits: { claude, codex }, floors, pulls };
 }
 
 export interface LiveAdapterOptions {
@@ -117,6 +176,11 @@ export class LiveAdapter implements BackendAdapter {
   private generation = 0;
   /** The observer's own task → worker links (kept even while the worker isn't shown). */
   private readonly links = new Map<string, string | null>();
+  /** The observer's own records, for the Stage 3 mappings: titles, PRs, checks and checklists. */
+  private readonly obsTasks = new Map<string, ObsTask>();
+  private readonly checklists = new Map<string, { done: number; total: number } | null>();
+  private readonly floorRepos = new Map<string, string | null>();
+  private readonly pullChecks = new Map<string, Map<number, ObsPull['checks']>>();
   private readonly staleAfterMs: number;
   private readonly logLimit: number;
 
@@ -146,7 +210,7 @@ export class LiveAdapter implements BackendAdapter {
     return () => this.listeners.delete(listener);
   }
 
-  /** Read-only in Stage 2: nothing is sent to the office. */
+  /** Read-only: nothing is sent to the office from here. */
   command(c: Command): CommandResult {
     const message = c.type === 'worker.pause' || c.type === 'worker.resume'
       ? 'Pause is planned for Stage 3; the live office cannot pause a worker yet.'
@@ -209,7 +273,14 @@ export class LiveAdapter implements BackendAdapter {
     this.snap = this.blank(`live-${s.epoch}-${this.generation}`);
     this.log = [];
     this.readings.clear();
+    this.links.clear();
+    this.obsTasks.clear();
+    this.checklists.clear();
+    this.floorRepos.clear();
+    this.pullChecks.clear();
     this.obs = { epoch: s.epoch, seq: s.seq };
+    for (const f of s.floors) this.floorRepos.set(f.id, f.repo);
+    for (const floor of new Set(s.pulls.map((p) => p.floor))) this.pullChecks.set(floor, checksOf(s.pulls.filter((p) => p.floor === floor)));
     for (const w of s.workers) this.putWorker(w);
     for (const floor of new Set(s.tasks.map((t) => t.floor))) this.putTasks(floor, s.tasks.filter((t) => t.floor === floor));
     for (const p of ['claude', 'codex'] as Provider[]) this.putLimits(p, s.limits[p], true);
@@ -218,36 +289,57 @@ export class LiveAdapter implements BackendAdapter {
   private apply(e: ObsEvent): void {
     if (e.t === 'worker') this.putWorker(e.worker);
     else if (e.t === 'worker.gone') {
+      this.checklists.delete(e.id);
       if (this.snap.workers.some((w) => w.id === e.id)) this.emit({ type: 'worker.left', workerId: e.id });
     } else if (e.t === 'tasks') this.putTasks(e.floor, e.tasks);
-    else this.putLimits(e.provider, e.limits, false);
+    else if (e.t === 'limits') this.putLimits(e.provider, e.limits, false);
+    else if (e.t === 'floor') {
+      this.floorRepos.set(e.floor.id, e.floor.repo);
+      this.refreshTasks(e.floor.id);
+    } else if (e.t === 'floor.gone') {
+      this.floorRepos.delete(e.id);
+      this.pullChecks.delete(e.id);
+      this.refreshTasks(e.id);
+    } else {
+      this.pullChecks.set(e.floor, checksOf(e.pulls));
+      this.refreshTasks(e.floor);
+    }
   }
 
   private putWorker(o: ObsWorker): void {
     const provider: Provider | null = o.provider === 'claude' || o.provider === 'codex' ? o.provider : null;
     const current = this.snap.workers.find((w) => w.id === o.id);
+    const before = this.checklists.get(o.id) ?? null;
+    const checklist = o.checklist ?? null;
+    this.checklists.set(o.id, checklist);
+    const checklistChanged = JSON.stringify(before) !== JSON.stringify(checklist);
     if (!provider) {
       // Not a Claude or Codex worker (or an old record with no provider): not shown.
       if (current) this.emit({ type: 'worker.left', workerId: o.id });
       return;
     }
     const nowIso = this.iso();
+    const lastMessage = o.lastSaid?.text ?? null;
     const { state, blocker } = stateFromOffice(o.status, { exitCode: o.exitCode ?? undefined, waitingSince: o.waitingSince ?? undefined }, nowIso);
     const identity = { name: o.name, role: o.role || 'general-worker', provider, district: o.floor };
     if (!current || current.name !== identity.name || current.role !== identity.role || current.provider !== identity.provider || current.district !== identity.district) {
       const since = state === 'working' && o.workingSince ? o.workingSince : (state === 'needs-you' || state === 'done') && o.waitingSince ? o.waitingSince : null;
       const worker: Omit<Worker, 'taskId'> = {
         id: o.id, ...identity, state, stateSince: since !== null ? new Date(since).toISOString() : nowIso, stateSource: 'hook',
-        blocker, lastMessage: null, hiredAt: new Date(o.createdAt).toISOString(),
+        blocker, lastMessage: lastMessage ?? current?.lastMessage ?? null, hiredAt: new Date(o.createdAt).toISOString(),
       };
       const hadTask = current?.taskId ?? this.runningTaskOf(o.id);
       this.emit({ type: 'worker.hired', worker });
       if (hadTask) this.emit({ type: 'link.set', workerId: o.id, taskId: hadTask });
+      if (checklistChanged) this.refreshTasks(o.floor);
       return;
     }
     if (current.state !== state || JSON.stringify(current.blocker) !== JSON.stringify(blocker)) {
       this.emit({ type: 'worker.state', workerId: o.id, state, source: 'hook', blocker });
     }
+    // A reply is shown only when there is one: an unknown reply never erases a known one.
+    if (lastMessage !== null && lastMessage !== current.lastMessage) this.emit({ type: 'worker.message', workerId: o.id, text: lastMessage });
+    if (checklistChanged) this.refreshTasks(o.floor);
   }
 
   /** The running task (if any) whose worker is `workerId`, from the tasks already known. */
@@ -260,25 +352,45 @@ export class LiveAdapter implements BackendAdapter {
     for (const t of this.snap.tasks) {
       if (t.district === floor && !keep.has(t.id)) {
         this.links.delete(t.id);
+        this.obsTasks.delete(t.id);
         this.emit({ type: 'task.removed', taskId: t.id });
       }
     }
     for (const o of tasks) {
       this.links.set(o.id, o.workerId);
-      const current = this.snap.tasks.find((t) => t.id === o.id);
-      const column = COLUMN[o.status];
-      if (!current || current.column !== column) {
-        const task: Omit<Task, 'ownerWorkerId'> = {
-          id: o.id,
-          // The observer carries no title (outside its whitelist): a neutral label, not a made-up one.
-          title: `Queue task ${o.id.slice(0, 8)}`,
-          district: floor, column, progress: null, pr: null, checks: 'unknown', blockers: [], updatedAt: this.iso(),
-        };
-        this.emit({ type: 'task.upserted', task });
-      }
+      this.obsTasks.set(o.id, o);
+      this.putTask(o);
       const owner = this.snap.tasks.find((t) => t.id === o.id)!.ownerWorkerId;
       const wanted = o.status === 'running' && o.workerId && this.snap.workers.some((w) => w.id === o.workerId) ? o.workerId : null;
       if (owner !== wanted) this.emit({ type: 'link.set', workerId: wanted, taskId: o.id });
+    }
+  }
+
+  /** Upserts a queue task when anything shown about it changed: column, title, PR, checks or progress. */
+  private putTask(o: ObsTask): void {
+    const current = this.snap.tasks.find((t) => t.id === o.id);
+    const repo = this.floorRepos.get(o.floor) ?? null;
+    const pr = o.pr && repo ? { repo, number: o.pr } : null;
+    const check = o.pr ? this.pullChecks.get(o.floor)?.get(o.pr) : undefined;
+    // Progress is its worker's definition-of-done checklist, while that worker is on it.
+    const list = o.status === 'running' && o.workerId ? this.checklists.get(o.workerId) ?? null : null;
+    const progress: Progress | null = list ? { done: list.done, planned: list.total, label: 'Definition of done' } : null;
+    const checks: ChecksState = check ? CHECKS[check] : 'unknown';
+    // An older observer carries no title: a neutral label, not a made-up one.
+    const title = o.title || `Queue task ${o.id.slice(0, 8)}`;
+    const column = COLUMN[o.status];
+    if (current && current.title === title && current.column === column && current.checks === checks
+      && JSON.stringify(current.progress) === JSON.stringify(progress) && JSON.stringify(current.pr) === JSON.stringify(pr)) return;
+    const task: Omit<Task, 'ownerWorkerId'> = {
+      id: o.id, title, district: o.floor, column, progress, pr, checks, blockers: [], updatedAt: this.iso(),
+    };
+    this.emit({ type: 'task.upserted', task });
+  }
+
+  /** Re-shows a floor's queue tasks after a fact they draw on changed: a repository, checks or a checklist. */
+  private refreshTasks(floor: string): void {
+    for (const o of this.obsTasks.values()) {
+      if (o.floor === floor && this.snap.tasks.some((t) => t.id === o.id)) this.putTask(o);
     }
   }
 
@@ -323,4 +435,8 @@ export class LiveAdapter implements BackendAdapter {
   private iso(): string {
     return new Date(this.opts.now()).toISOString();
   }
+}
+
+function checksOf(pulls: ObsPull[]): Map<number, ObsPull['checks']> {
+  return new Map(pulls.map((p) => [p.number, p.checks]));
 }

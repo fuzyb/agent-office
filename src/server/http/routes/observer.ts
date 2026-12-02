@@ -7,7 +7,7 @@
 //
 // ?resume=<epoch>:<seq> gets the events after that position when the feed still has them;
 // otherwise, or without it, a snapshot. Then live events, and a comment line now and then to keep
-// the connection open.
+// the connection open, with a read-only look at the floors again at the same time.
 
 import type { Ctx } from '../../office/context.js';
 import type { ObserverEnvelope, ObserverSnapshot } from '../../observer.js';
@@ -55,7 +55,12 @@ export function handleObserver(ctx: ObserverCtx, { req, res, url, session }: Rou
   // Fresh limits for a new reader, at most as often as each reader allows.
   ctx.limits.refresh();
   ctx.codexLimits.refresh();
-  const keepalive = setInterval(() => res.write(': keepalive\n\n'), KEEPALIVE_MS);
+  // Now and then, look again (read-only): a handoff ticked or a reply written since changes nothing
+  // the floor broadcasts. Only what changed is sent.
+  const keepalive = setInterval(() => {
+    observer.sync(ctx.floors.values());
+    res.write(': keepalive\n\n');
+  }, KEEPALIVE_MS);
   keepalive.unref?.();
   const close = () => {
     clearInterval(keepalive);
