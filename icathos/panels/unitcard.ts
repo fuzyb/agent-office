@@ -4,7 +4,7 @@
 // Buttons (Stage 2). A command known to be unavailable is disabled (it can't be clicked or focused),
 // with its reason shown as text under the buttons:
 // - Talk aims the chat bar at this unit (sending is the chat bar's `worker.talk`).
-// - Assign is disabled: it comes with the Task board.
+// - Assign is disabled: the office has no assign command yet (the Task board can't move cards either).
 // - Pause is disabled: "Pause comes later" (Sky, #26 7320139175).
 // - Send home sends `worker.send-home` after a second, confirming press; disabled without a
 //   command channel. Every result, including a refusal, is said in the card's status line.
@@ -15,7 +15,7 @@ import { LAST_MESSAGE_AGE } from './feed-labels.js';
 import type { UnitView } from './side-view.js';
 import { PAUSE_UNAVAILABLE } from './stage.js';
 
-export const ASSIGN_UNAVAILABLE = 'Assign comes with the Task board.';
+export const ASSIGN_UNAVAILABLE = "Assign isn't available yet: the office has no assign command.";
 export const NO_CHANNEL = 'Not connected to a backend yet, so commands cannot be sent.';
 
 export interface UnitCardOptions {

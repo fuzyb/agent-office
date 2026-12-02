@@ -224,6 +224,7 @@
 }
 
 .icb-card {
+  position: relative;
   background: #151a2e;
   border: 1px solid #252b48;
   border-radius: 12px;
@@ -231,6 +232,39 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* A card with an owner is one click target: its title button is stretched over the whole card. */
+.icb-board .icb-hit {
+  all: unset;
+  font-size: 13.5px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.icb-hit::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+}
+
+.icb-board .icb-hit:focus-visible {
+  outline: none;
+}
+
+.icb-board .icb-hit:focus-visible::after {
+  outline: 2px solid var(--icb-cyan);
+  outline-offset: 2px;
+}
+
+.icb-card-link {
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.icb-card-link:hover {
+  border-color: rgba(126, 232, 255, 0.45);
+  background: #182038;
 }
 
 .icb-title {
@@ -298,20 +332,6 @@
 .icb-checks[data-tone='bad'] { color: #ff9b8a; }
 .icb-checks[data-tone='running'] { color: #7ee8ff; }
 .icb-checks[data-tone='quiet'] { color: var(--icb-faint); }
-
-.icb-show {
-  align-self: flex-start;
-  padding: 5px 10px;
-  border-radius: 8px;
-  border: 1px solid #343a55;
-  background: transparent;
-  color: var(--icb-soft);
-  font-size: 11.5px;
-}
-
-.icb-show:hover {
-  background: rgba(126, 232, 255, 0.08);
-}
 
 .icb-said {
   margin: 0 20px;
