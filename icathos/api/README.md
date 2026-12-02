@@ -221,3 +221,32 @@ tstore.connect();
   - **Versioning:** `feeds.standups` is optional, so feeds written for track v1 still type-check and read as "not
     in the feed". **`TRACK_VERSION` is now 2**, because a track-v1 reducer would throw on the new events. Compare
     against the constant, not a literal.
+
+## Stage 4: approvals (API v2, fixture-backed)
+
+The design is §1.6 of `../docs/stage4-plan.md` (S4-M2), with Sky's approved defaults (fuzyb/ai-operations-hq#26
+7331901325). **API v2 is v1 plus this approvals stream.** v1 (`API_VERSION` 1) and the track stream are unchanged.
+
+- **The files:**
+  - `approvals.ts` has the `Approval` read model, the `approval.upsert` and `approval.remove` events, the reducer
+    `applyApprovalEvent`, `approvalProblem`, and `trayView`;
+  - `approvals-protocol.ts` has the four commands, `parseApprovalCommand`, `checkApprovalCommand`, and the
+    stream's own messages (`approvals-hello` with `apiVersion: 2`, and so on);
+  - the fixtures are in `../server/fixtures.ts`: `createFixtureApprovals()` and `answerFixtureApprovalCommand()`.
+- **Kinds:** `pr` is a pull request whose QA is ready with a review that counts at its exact head. `decision` and
+  `spend` are read only in Stage 4. `inFeed: false` means "not in the feed yet"; never read it as "none".
+- **The commands are contract and validation only. Nothing in `icathos/` executes them;** the office does, in
+  S4-M4. They are:
+  - `approval.merge {repo, pr, headSha, method: 'squash', confirm, ownerOnlyConfirm}`;
+  - `approval.ask-changes {approvalId, text}`;
+  - `approval.hold {approvalId, reason}`;
+  - `approval.release {approvalId}`.
+- **`checkApprovalCommand` applies the office's rules in order:**
+  - the card exists;
+  - only a PR can be merged;
+  - the head hasn't moved (`head-moved` means "changed since you looked");
+  - it isn't on hold;
+  - `confirm` is the PR number as typed;
+  - an owner-only card needs `ownerOnlyConfirm` to be exactly `OWNER_ONLY_CONFIRM`;
+  - a card is held once and released once.
+- **The fixtures** refuse a broken command with its rule, and answer a valid one `not-available`. Show both.
