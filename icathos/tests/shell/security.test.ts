@@ -31,7 +31,7 @@ test('the CSP allows only the app itself: no eval, no remote scripts, no plugins
   assert.doesNotMatch(CSP, /unsafe-eval|https?:|\*/);
   assert.match(CSP, /object-src 'none'/);
   assert.match(CSP, /frame-ancestors 'none'/);
-  assert.deepEqual(SCHEME_PRIVILEGES, { standard: true, secure: true, supportFetchAPI: true });
+  assert.deepEqual(SCHEME_PRIVILEGES, { standard: true, secure: true, supportFetchAPI: true, stream: true });
 });
 
 test('only the app origin counts as the app', () => {
