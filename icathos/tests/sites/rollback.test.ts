@@ -83,6 +83,12 @@ function world(over: Partial<{
     async get(url) {
       return over.get ? over.get(url) : url.endsWith('/health') ? { status: 200, body: '{"ok":true}' } : url.endsWith('/db') ? { status: 200, body: '{"db":"up"}' } : { status: 200, body: '<html></html>' };
     },
+    async scanBuilt() {
+      throw new Error('rollback must never scan a new build');
+    },
+    async fileNames() {
+      throw new Error('rollback must never read new build files');
+    },
     baseEnv: () => ({ PATH: '/bin', USERPROFILE: '/home/owner', GH_TOKEN: 'x', CLOUDFLARE_API_TOKEN: 'x' }),
     now: () => (clock += 1000),
     async sleep(ms) {
@@ -146,10 +152,10 @@ test('a rollback: the web app then the API, each to its recorded version, verifi
   assert.deepEqual([w.state().lastApiCommit, w.state().lastWebCommit, w.state().lockHash], [PREV_API, PREV_WEB, 'keep-me'], 'the state file says what is live again');
   assert.deepEqual(r.checks.map((c) => [c.id, c.state, c.detail]), [
     ['api-health', 'up', null], ['db-health', 'up', null],
-    ['app', 'not-applicable', 'not applicable (rollback)'],
-    ['workers-dev', 'not-applicable', 'not applicable (rollback)'],
+    ['app', 'up', null], ['app-bundle', 'not-applicable', 'not applicable (rollback)'],
+    ['workers-dev', 'up', null], ['workers-dev-bundle', 'not-applicable', 'not applicable (rollback)'],
   ]);
-  assert.deepEqual(events.filter((e) => e.t === 'check').map((e) => e.state), ['up', 'up', 'not-applicable', 'not-applicable']);
+  assert.deepEqual(events.filter((e) => e.t === 'check').map((e) => e.state), ['up', 'up', 'up', 'not-applicable', 'up', 'not-applicable']);
   assert.deepEqual(w.mine().find((e) => e.kind === 'checks').checks, r.checks.map(({ id, state, detail }) => ({ id, state, detail })));
   assert.match(r.message, /The database stays at migration 0042: no button rolls a migration back/);
   const kinds = w.mine().map((e) => e.kind);
@@ -265,22 +271,21 @@ test('never automatic, never a password: the runner never calls rollback, and ro
 });
 
 
-test('rollback marks bundle checks not applicable without fetching pages; API checks remain required', async () => {
+test('rollback asks pages for HTTP health, exempts only bundle references, and still requires API checks', async () => {
   for (const failedPath of [null, '/health', '/db']) {
     const w = world();
     const gets: string[] = [];
     const get = w.deps.get;
     w.deps.get = async (url, ...args) => {
       gets.push(url);
-      assert.ok(url.endsWith('/health') || url.endsWith('/db'), 'no new bundle or page is fetched on rollback');
       return failedPath && url.endsWith(failedPath) ? { status: 503, body: null } : get(url, ...args);
     };
     const r = await rollback(GALEXII, LOCAL, ask(), w.deps);
     assert.equal(r.code, failedPath ? 'check-failed' : 'rolled-back', r.message);
     assert.equal(r.ok, failedPath === null);
-    assert.ok(gets.some((url) => url.endsWith('/health')) && gets.some((url) => url.endsWith('/db')));
+    assert.ok(GALEXII.checks.every((c) => gets.includes(c.url)), 'every API and page URL was asked');
     assert.deepEqual(r.checks.filter((c) => c.state === 'not-applicable').map((c) => [c.id, c.detail]), [
-      ['app', 'not applicable (rollback)'], ['workers-dev', 'not applicable (rollback)'],
+      ['app-bundle', 'not applicable (rollback)'], ['workers-dev-bundle', 'not applicable (rollback)'],
     ]);
   }
 });
@@ -293,4 +298,45 @@ test('rollback still requires other live checks, including plain HTTP checks', a
   const r = await rollback(recipe, LOCAL, ask(), w.deps);
   assert.equal(r.code, 'check-failed', r.message);
   assert.equal(r.checks.find((c) => c.id === 'other')?.state, 'down');
+});
+
+
+test('rollback fails when either page is down, redirects, or cannot be reached; only its bundle reference is exempt', async () => {
+  for (const page of GALEXII.checks.filter((c) => c.expect === 'html-references-bundle')) {
+    for (const failure of [503, 302, 'unreachable'] as const) {
+      const w = world();
+      const get = w.deps.get;
+      let asks = 0;
+      w.deps.get = async (url, ...args) => {
+        if (url !== page.url) return get(url, ...args);
+        asks++;
+        if (failure === 'unreachable') throw new Error('stub network unavailable');
+        return { status: failure, body: null };
+      };
+      const events: RunEvent[] = [];
+      const r = await rollback(GALEXII, LOCAL, ask(), w.deps, (e) => events.push(e));
+      assert.equal(r.code, 'check-failed', page.id + ': ' + failure);
+      assert.equal(r.ok, false);
+      assert.ok(asks > 1, 'page health uses the existing retry window');
+      const check = r.checks.find((c) => c.id === page.id)!;
+      assert.equal(check.state, failure === 'unreachable' ? 'unknown' : 'down');
+      assert.match(check.detail!, failure === 'unreachable' ? /could not be reached/ : new RegExp('HTTP ' + failure));
+      assert.equal(r.checks.find((c) => c.id === page.id + '-bundle')?.state, 'not-applicable');
+      assert.ok(events.some((e) => e.t === 'check' && e.id === page.id && e.state === check.state));
+      assert.ok(w.mine().find((e) => e.kind === 'checks').checks.some((c: { id: string; state: string }) => c.id === page.id && c.state === check.state));
+    }
+  }
+});
+
+test('rollback retries page HTTP health and succeeds when it answers 200, without demanding a new bundle', async () => {
+  const w = world();
+  const get = w.deps.get;
+  let asks = 0;
+  const page = GALEXII.checks.find((c) => c.id === 'app')!;
+  w.deps.get = async (url, ...args) => url === page.url && ++asks <= 2 ? { status: 503, body: null } : get(url, ...args);
+  const r = await rollback(GALEXII, LOCAL, ask(), w.deps);
+  assert.equal(r.code, 'rolled-back', r.message);
+  assert.equal(asks, 3);
+  assert.equal(r.checks.find((c) => c.id === 'app')?.state, 'up');
+  assert.equal(r.checks.find((c) => c.id === 'app-bundle')?.state, 'not-applicable');
 });

@@ -210,11 +210,13 @@ async function run(
     // The live checks of what was rolled back.
     const rolled = new Set(result.rolledBack.map((r) => r.part));
     const checks = recipe.checks.filter((c) => rolled.has(c.part));
-    // A rollback restores a recorded Worker version, not a newly built bundle. Keep that check visible,
-    // explicitly not applicable; the API health and every other live check still have to pass.
-    result.checks = await Promise.all(checks.map((c): Promise<CheckResult> => c.expect === 'html-references-bundle'
-      ? Promise.resolve({ id: c.id, label: c.label, where: whereOf(c.url), state: 'not-applicable', detail: 'not applicable (rollback)' })
-      : waitUp(c, deps)));
+    // Every page must still answer HTTP 200. Only the new-bundle reference is inapplicable:
+    // a rollback restores a recorded Worker version rather than building a new bundle.
+    result.checks = (await Promise.all(checks.map(async (c): Promise<CheckResult[]> => {
+      if (c.expect !== 'html-references-bundle') return [await waitUp(c, deps)];
+      const page = await waitUp({ ...c, expect: 'http-200' }, deps);
+      return [page, { id: c.id + '-bundle', label: c.label + ' bundle reference', where: whereOf(c.url), state: 'not-applicable', detail: 'not applicable (rollback)' }];
+    }))).flat();
     for (const c of result.checks) onEvent({ t: 'check', ...c });
     await recordAfter('checks', { checks: result.checks.map((c) => ({ id: c.id, state: c.state, detail: c.detail })) });
     const down = result.checks.filter((c) => c.state !== 'up' && c.state !== 'not-applicable');
