@@ -20,7 +20,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { createAppHandler } from './app-protocol.js';
 import { planBackend } from './backend.js';
-import { COMMAND_CHANNEL, handleCommand } from './ipc.js';
+import { APP_READY_CHANNEL, COMMAND_CHANNEL, createAppReady, handleCommand } from './ipc.js';
 import { desktopProofFile, officeConfig, parseDesktopProof, signInNavigationAllowed, signInUrl, signInWebPreferences } from './office.js';
 import { APP_ENTRY, APP_ORIGIN, APP_SCHEME, CSP, SCHEME_PRIVILEGES, isAppUrl, webPreferences } from './security.js';
 
@@ -175,6 +175,10 @@ void app.whenReady().then(() => {
   );
 
   ipcMain.handle(COMMAND_CHANNEL, (event, payload: unknown) => handleCommand(event.senderFrame?.url, payload));
+  // app.ready (ipc.ts): the renderer has shown its first live snapshot. The one line the launcher stub's health gate
+  // reads (S4-U2), written once, for the app's own page only; nothing else is written to stdout.
+  const appReady = createAppReady((line) => void process.stdout.write(`${line}\n`));
+  ipcMain.handle(APP_READY_CHANNEL, (event) => appReady(event.senderFrame?.url));
 
   startBackend();
   const appWindow = createWindow();

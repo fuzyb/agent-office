@@ -13,7 +13,7 @@
 //     that page; it closes as soon as /api/whoami answers 200.
 //   - One write passes through (Sky, fuzyb/ai-operations-hq#26 7340653569 and 7340781547): POST
 //     /api/icathos/command, the office's command route, at that exact literal URL, with a JSON body of at most
-//     8 KiB whose `type` is one the app sends today (Talk, Pause, Resume, and the Approvals tray's four), and
+//     8 KiB whose `type` is one the app may send (Talk, Pause, Resume, the Approvals tray's four, and app.update), and
 //     the app's `content-type: application/json` and `x-icathos: 1`. The shell sends it with this session's
 //     sign-in, the office's own Origin, and this office run's desktop proof (read from the office's data folder
 //     in the main process, fuzyb/agent-office#63). The app never sees the cookie or the proof.
@@ -111,12 +111,15 @@ export function appResponseHeaders(contentType: string | null): Record<string, s
 /** The office's command route (src/server/http/routes/icathos.ts): the only path the app may POST to. */
 export const COMMAND_PATH = '/api/icathos/command';
 /**
- * The command types the app sends today: Talk, Pause and Resume (the panels), and the Approvals tray's four
- * (icathos/api/approvals-protocol.ts). `site.*` and `app.update` have no screen yet, so the shell refuses them.
+ * The command types the app may send: Talk, Pause and Resume (the panels), the Approvals tray's four
+ * (icathos/api/approvals-protocol.ts), and `app.update` (S4-U2: the owner's update, desktop only, with its typed
+ * confirmation; the office decides). `site.deploy` and `site.rollback` stay refused here until the rollback wiring
+ * lands (their own follow-up).
  */
 export const COMMAND_TYPES: readonly string[] = Object.freeze([
   'talk.send', 'worker.talk', 'worker.pause', 'worker.resume',
   'approval.merge', 'approval.ask-changes', 'approval.hold', 'approval.release',
+  'app.update',
 ]);
 /** The office reads at most 8 KiB of a command body (its MAX_BODY); the shell refuses more before sending anything. */
 export const MAX_COMMAND_BODY = 8 * 1024;

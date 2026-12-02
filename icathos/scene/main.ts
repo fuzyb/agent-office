@@ -6,6 +6,7 @@
 // data. `?feed=fixture` or `?feed=live` decides it outright (feed/choose.ts).
 import './styles.css';
 import { mountApp, type AppHandle } from './app.js';
+import { shellAppReady, watchAppReady } from './app-ready.js';
 import { chooseFeed, probeOffice, type FeedChoice } from './feed/choose.js';
 import { createLiveFeedSource } from './feed/live.js';
 import { createFeedSource } from './feed/source.js';
@@ -26,6 +27,10 @@ if (feed.mode === 'fixture' && feed.reason) app.dataset.feedReason = feed.reason
 const createFeed = () => (feed.mode === 'live' ? createLiveFeedSource() : createFeedSource());
 
 let current = mountApp(app, { testHooks: true, createFeed });
+// app.ready (app-ready.ts): inside the desktop shell, once the office's first live snapshot is on screen, tell the
+// shell, which writes the launcher's ICATHOS_APP_READY line. Once per page; a browser has no such door.
+const appReady = shellAppReady(window);
+if (appReady) watchAppReady(current.scene.feed, appReady);
 window.__icathosApp = {
   get current() {
     return current;

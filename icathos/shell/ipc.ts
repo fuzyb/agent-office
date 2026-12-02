@@ -7,7 +7,30 @@
 //
 // Until the Backend desk's command contract (icathos/api) lands, a valid command is answered "not
 // available yet" with the reason; the renderer shows its buttons disabled with that reason.
+//
+// A second channel, `icathos:app-ready`, carries one fact and nothing else: the renderer has shown its first live
+// snapshot (icathos/docs/stage4-plan.md §3.2: "the renderer sends `app.ready` over IPC after its first live
+// snapshot"). The main process then writes APP_READY_LINE on its stdout, once, for the launcher stub's health gate
+// (S4-U2). It takes no payload, and only the app's own page is heard.
 import { isAppUrl } from './security.js';
+
+export const APP_READY_CHANNEL = 'icathos:app-ready';
+/** The line the launcher stub's health gate reads on the shell's stdout (S4-U2, icathos/launcher/gate.ts). */
+export const APP_READY_LINE = 'ICATHOS_APP_READY';
+
+/**
+ * The `app.ready` handler: writes APP_READY_LINE through `write`, once per shell run, when the sender is the app's
+ * own page. Anything else (another page, a second report) writes nothing. Returns whether this call wrote it.
+ */
+export function createAppReady(write: (line: string) => void): (senderUrl: string | undefined | null) => boolean {
+  let reported = false;
+  return (senderUrl) => {
+    if (reported || !isAppUrl(senderUrl)) return false;
+    reported = true;
+    write(APP_READY_LINE);
+    return true;
+  };
+}
 
 export const COMMAND_CHANNEL = 'icathos:command';
 export const COMMAND_KINDS = ['talk', 'assign', 'pause', 'send-home'] as const;
