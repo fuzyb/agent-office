@@ -1,15 +1,52 @@
-# Icathos Sites (Stage 4, S4-D1: read-only)
+# Icathos Sites (Stage 4: S4-D1 read-only status, S4-D2 the deploy runner)
 
 **Owner: the Backend desk.** The design is `../docs/stage4-plan.md`, section 4. This folder holds the site
-recipes and the read-only status the Sites panel (`../panels/sites/`) shows.
+recipes, the read-only status the Sites panel (`../panels/sites/`) shows, and the deploy runner.
 
-## Nothing here deploys
+## The deploy runner (S4-D2): only on the owner's click
 
-**S4-D1 is read-only.** Nothing in this folder deploys, rolls back, writes, fetches from git, signs in or runs
-wrangler. The deploy runner is S4-D2, which needs Sky's OK.
+`runner.ts` `deploy(recipe, local, request, deps)` runs one site's recipe **once, because the owner clicked
+Deploy** (or Deploy web only). Merging it needs Sky's OK.
+- **No click, no deploy.** It needs the owner's typed confirmation ("<site> <short commit>", the owner route's
+  rule). The owner check, desktop-only and the desktop proof are the route's (S4-M4). Nothing schedules, retries
+  or starts a deploy by itself.
+- **The order of a run:**
+  1. the folder isn't held by an Expo preview server (named, never stopped);
+  2. main, fast-forward, from a clean folder, exactly the confirmed commit;
+  3. what goes live (the state file, git), and migrations need their second confirmation and the password *now*;
+  4. `npm ci` only when the package lock changed;
+  5. wrangler is signed in to the office's Cloudflare account;
+  6. **the rollback point of every part it will deploy, recorded before anything changes** (no point, no deploy);
+  7. the recipe's steps in its order: migrations, the API deploy (with `--keep-vars`), its live checks, the web
+     build, the web deploy, its live checks;
+  8. the record.
+- **A failed live check offers Roll back, and never rolls back by itself** (Decision 19). Roll back is S4-D3.
+- **The database password** (Decision 17 (a)) is a `DeployPassword`: typed per deploy, put into the migration
+  step's environment for that one step, then dropped. It never prints, and it is never written to disk, a log, the
+  record, an event or the result. The migration's output is filtered to the script's own lines and scrubbed of it.
+- **A clean environment** for every program: an allow-list (PATH, the profile folders wrangler's sign-in lives
+  in, temp), never a token, a secret or the office's variables.
+- **The run record** is `<Icathos home>/sites/<site>.jsonl` (one JSON line per step: who, the commit, each
+  command's exit code and its last scrubbed lines, the rollback points, the new versions, the checks). The lock is
+  `<site>.lock` beside it.
+- `runner-node.ts` holds the real effects: no shell; npm as Node's own `npm-cli.js` and wrangler as the site's own
+  `wrangler.js` (Windows won't start a `.cmd` without a shell); `holders` only lists processes.
+- **The tests use a stub git, npm and wrangler and a stub network only** (`../tests/sites/runner.test.ts`).
+  `runner-node.test.ts` exercises the lock and files in a throwaway folder and runs only `git --version`.
+
+**Not wired yet:** nothing calls `deploy()`. The owner route still answers `not-available` for `site.deploy`.
+Wiring it needs `src/` changes (the route, and a password field in `site.deploy`), which come with their own OK.
+
+**Not checked yet:** the recipe's "the built JavaScript points at the production API" (step 12) and "the page
+references the new bundle" (step 15). They need the build's output folder and the production API address in the
+recipe; until then the runner checks the recipe's live URLs only.
+
+## What reads the status (S4-D1)
 
 | File | What it is |
 | --- | --- |
+| `runner.ts` | The deploy runner (above). |
+| `runner-node.ts` | The runner's real effects (above). |
 | `recipes/recipe.ts` | The recipe type: data plus fixed commands (`{ exe, args, cwd }`), never a shell string. `recipeProblems` refuses unknown programs, arguments that aren't plain text, folders outside the site, URLs with a query or credentials, and secret-shaped or machine-local values. |
 | `recipes/galexii.ts` | Galexii's recipe, mapped step for step from `Update Galexii.ps1` (read only), with each step's lines and how Icathos's runner differs. |
 | `status.ts` | `SiteStatus`, the panel's input; the state-file parser, `judgeCheck`, `redact` and `whereOf`. Pure. |
