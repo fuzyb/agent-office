@@ -28,7 +28,8 @@ obelisk and conduits, and its palette. A fixed orthographic camera reproduces th
 | `seats.ts` | Which desk each worker stands at: **scene-local placement**, not assigned by the runtime (the contract has no desk for a worker). Pure. |
 | `paths.ts`, `walk.ts` | A* routes round the ruins; where each unit is over time: walking in from the gate, across, or out (pure). |
 | `world/beams.ts` | Talk beams: an arc of light between two units when one messages the other on the team channel. |
-| `track/source.ts` | The Stage 3 track stream the scene reads (team messages, pause requests), in the contract's types (`api/track.ts`), and its TEMPORARY fixture timeline. |
+| `track/source.ts` | The Stage 3 track stream the scene reads (team messages, pause requests, stand-ups), in the contract's types (`api/track.ts`), and its TEMPORARY fixture timeline. |
+| `standups.ts`, `world/war-table.ts` | Stand-ups at the war table: who gathers where, from the track stream's stand-up records only (pure, tested); the table itself, from the kit's materials, lit only while one runs. |
 | `world/units.ts` | The hooded units, drawn by the kit's unit crowd, kept in step with the feed; each station shows its unit's state once the unit is there. |
 | `overlay.ts` | Unit names (buttons, so units can be chosen by keyboard) and the selected unit's speech bubble, which shows a message only for a worker in a Stage 2 state (`bubbleText`). |
 | `mount.ts` | `mountScene(container)`: the scene layer at the bottom of a container, under any DOM overlay. |
@@ -148,7 +149,14 @@ Every cue here comes from an event the feed sent. Nothing appears by itself.
 - Its fixture timeline of team messages and a pause is TEMPORARY, until the scene is given the contract's track client over a live track feed.
 - **Fixture mode** has the fixture track. **Live mode** has none yet.
 
-**Stand-ups at the war table:** not here yet. The track contract has no stand-up event, and the scene won't stage one the feed didn't send.
+**Stand-ups at the war table** (`standups.ts`, `world/war-table.ts`), from the track contract's stand-up records (track v2, fuzyb/agent-office#53). Their one real source is the office's meeting room: a meeting a person called, with seats and a status.
+- **The table:** the mockup has no war table, so it is **scene-local placement** (`layout.ts` `WAR_TABLE`), just behind the obelisk on the right. It's the open floor where it overlaps nothing, its six places are walkable, every desk is still reachable, and no pillar hides it (tested). It is built from the kit's materials and palette; it adds no colour of its own.
+- **Who gathers:** only when the track stream reports a **running** stand-up (`standUpsNow`). Its seats walk to their places, head first. When it's reported done or removed, they walk back to **the same desks** they kept.
+  - **Empty places:** a seat whose worker isn't on the map stays empty (never someone else). Seats beyond the six places stay at their desks.
+  - **Two at once:** the earliest-started one gathers, and the caption says how many more are running.
+  - **Desks while away:** a unit's desk goes dark while it's at the table, as a station shows only the unit standing at it.
+- **What the table says:** lit (its plan and a ring of light) only while a stand-up runs there, with a caption "War table: <title> · round r of n". With no track stream, or one that doesn't carry stand-ups (a live office today), nobody ever gathers and the caption says "Stand-ups: not in the feed yet".
+- **Never by a clock:** nothing here makes, times or ends a stand-up; a test checks the sources for timers. With reduced motion the units are there, and back, at once, and the table's light holds still.
 
 ## Mounting under an overlay, and selection
 
