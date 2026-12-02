@@ -282,5 +282,10 @@ versioned message pair (like the approvals stream),
   - no records in the feed gives `rows: null` ("not in the feed yet").
 - **The plan figure** beside the rows is `describeToday` (today) or `describeWindow` (session, weekly) of the v1
   readings. It's never split per task.
+- **One window per provider:** the windows come from that provider's single v1 reading. A second account on the
+  same provider whose window resets at another time has its turns placed in the first account's window, until
+  readings are per account.
+- **`limit` outcomes:** `TurnOutcome` has `limit` (the plan's), but the office doesn't write it yet. Don't promise
+  "limit" rows until it does.
 - **The office's record shape** is mirrored, types only, in `../server/ledger-records.ts` (TEMPORARY, until
   fuzyb/agent-office#61 merges).

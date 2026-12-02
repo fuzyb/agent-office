@@ -151,6 +151,17 @@ test('records are untrusted: each is checked, and a false one is skipped, never 
   assert.equal(JSON.stringify(t).includes('SECRET'), false, 'extra fields and plan points never come through');
   assert.deepEqual(Object.keys(t).sort(), ['account', 'costUsdEstimate', 'district', 'endedAt', 'model', 'outcome', 'provider', 'startedAt', 'taskId', 'taskKnown', 'tokens', 'turnId', 'workerId']);
   assert.deepEqual(ledgerTurnsFromRecords([good, good, null]).skipped, 2, 'a turn written twice counts once');
+  // The Scene desk's probe (fuzyb/agent-office#65): a time past the latest JavaScript date (8.64e15 ms) threw a
+  // RangeError in toISOString and took the whole batch down. It is a false record: skipped and counted.
+  for (const far of [{ ...good, turnId: 'far-start', startedAt: 9_000_000_000_000_000 }, { ...good, turnId: 'far-end', endedAt: 8_640_000_000_000_001 }]) {
+    assert.equal(ledgerTurnFromRecord(far), null);
+  }
+  const batch = ledgerTurnsFromRecords([good, { ...good, turnId: 'far', startedAt: 9_000_000_000_000_000 }]);
+  assert.deepEqual([batch.turns.map((x) => x.turnId), batch.skipped], [['fx-turn-1'], 1], 'the true record is kept, the damaged one skipped and counted');
+  const lastYear = Date.parse('9999-12-31T23:59:59.999Z');
+  assert.ok(ledgerTurnFromRecord({ ...good, startedAt: lastYear - 1000, endedAt: lastYear }), 'a far but writable time is still a time');
+  const source = { ...createFixtureLedgerSource(), records: () => ({ turns: ledgerTurnsFromRecords([...FIXTURE_TURN_RECORDS, { ...good, turnId: 'far', endedAt: 9e15 }]).turns, since: FIXTURE_LEDGER_SINCE }) };
+  assert.equal(handleLedgerMessage(source, ledgerGet('far', 'weekly'))[0].type, 'ledger-view', 'every view still answers');
 });
 
 test('the messages: ledger-get → ledger-view; a wrong version or a bad message is answered with an error; v1 never sees them', () => {

@@ -6,8 +6,9 @@
 //
 // When fuzyb/agent-office#61 merges, delete this file and import the office's own types instead:
 //   import type { TurnRecord, PlanReadingRecord } from '../../src/server/usage-turns.js';
-// (a type-only import, which the boundary test allows). `ledger-mirror.test.ts` compares these fields with
-// the office's file whenever that file is present, so the two can't drift apart unseen.
+// (a type-only import, which the boundary test allows). The test "the mirror matches the office's TurnRecord…" in
+// `icathos/tests/backend/ledger.test.ts` compares these fields with the office's file whenever that file is
+// present, so the two can't drift apart unseen.
 
 /** Epoch milliseconds, as the office writes them. */
 type Ms = number;

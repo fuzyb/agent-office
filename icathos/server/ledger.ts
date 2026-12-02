@@ -14,7 +14,9 @@ import {
 import type { OfficeTurnRecord } from './ledger-records.js';
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isMs = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
+/** The latest time a JavaScript Date can hold (8.64e15 ms); past it, `toISOString()` throws. */
+const MAX_DATE_MS = 8.64e15;
+const isMs = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0 && v <= MAX_DATE_MS;
 const iso = (ms: number): Iso => new Date(ms).toISOString();
 
 /** One office turn record as the API's `LedgerTurn`, or null when it isn't a true one (or not Claude or Codex). */
