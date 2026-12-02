@@ -497,6 +497,13 @@ Stage 4 passes when Sky signs off each row of the spec's quality-bar table by tr
 
 The `src/` paths are as of `a3cd7b8`. Each task re-checks them against fresh `main` before its first commit.
 
+**S4-U2: don't install the launcher stub until the shell's part has landed.** The shell's part is Scene's, in `icathos/shell/main.ts`:
+- **`ICATHOS_APP_READY`:** the shell writes this line on its stdout once the renderer sends `app.ready`. Without it, every gated start rolls back with `no-app-ready` after 90 s, and no update can ever pass.
+- **`ICATHOS_BACKEND_PID <pid>`:** the shell writes this once it has started its office backend. Without it:
+  - the stub can't stop a failed release's backend after a crash, so it only waits for the port and refuses to start the previous release on a busy one;
+  - **a crash reads as a hand-off** (Reviewer C, fuzyb/agent-office#76). The stub hands a launch off, judging nothing, when its shell exits before reporting a backend while an office answers as this very release, since that's Electron's single-instance quit. Without the pid line, a shell that starts its backend and then crashes looks exactly like that: not rolled back, its orphaned office left running. The stub records every hand-off (`health-gate-handed-off`), so it is never silent, but it can't tell the two apart until the shell writes this line.
+- **`banner.json`:** the shell shows it once and then removes it.
+
 ---
 
 ## 7. Decisions for Sky
