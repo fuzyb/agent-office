@@ -14,10 +14,15 @@
 // (`workers.icathos.checklist`). The two last are read only while someone watches, from the floor's own
 // worker manager; nothing here reads a file.
 //
+// Stage 3 wiring: each worker's paused flag (workers/pause.ts, a yes or no only), and each floor's
+// meeting room as Icathos's stand-ups: the current meeting's id, title, pattern, status, rounds,
+// times and seats (worker id, name, part), from the room's own broadcast and, on sync, its state.
+// Never the meeting's prompt, notes, output, preview, worktree, tokens, cost, review or caller.
+//
 // Office types only: no import from icathos/ (tsconfig.server.json's rootDir is src).
 
 import { randomBytes } from 'node:crypto';
-import type { GhPull, PlanLimits, PlanWindow, QueueTask, ServerMsg, WorkerInfo } from '../shared/protocol.js';
+import type { GhPull, Meeting, PlanLimits, PlanWindow, QueueTask, ServerMsg, WorkerInfo } from '../shared/protocol.js';
 
 export type ObserverProvider = 'claude' | 'codex';
 
@@ -51,6 +56,32 @@ export interface ObservedWorker {
   pr: number | null;
   lastSaid: ObservedSaid | null;
   checklist: ObservedChecklist | null;
+  /** Paused by a person (workers/pause.ts): it takes no new turn. Never who paused it or when. */
+  paused: boolean;
+}
+
+/** One seat at a meeting: its worker (when known) and its part. */
+export interface ObservedSeat {
+  workerId: string | null;
+  name: string | null;
+  part: string;
+}
+
+/**
+ * The meeting in a floor's meeting room (a gathering a person called), for Icathos's stand-ups. Never its
+ * prompt, notes, output file, preview, worktree, tokens, cost, review or who called it.
+ */
+export interface ObservedMeeting {
+  floor: string;
+  id: string;
+  title: string;
+  pattern: string;
+  status: 'running' | 'done' | 'stopped';
+  seats: ObservedSeat[];
+  round: number;
+  rounds: number;
+  startedAt: number;
+  finishedAt: number | null;
 }
 
 /** A queue task's link to a worker, and its title. No prompt or branch. */
@@ -96,6 +127,8 @@ export interface ObserverSnapshot {
   limits: Record<ObserverProvider, ObservedLimits | null>;
   floors: ObservedFloor[];
   pulls: ObservedPull[];
+  /** Each floor's current meeting (running, or the last one until the room is cleared). */
+  meetings: ObservedMeeting[];
 }
 
 export type ObserverEvent =
@@ -105,7 +138,9 @@ export type ObserverEvent =
   | { t: 'limits'; provider: ObserverProvider; limits: ObservedLimits | null }
   | { t: 'floor'; floor: ObservedFloor }
   | { t: 'floor.gone'; id: string }
-  | { t: 'pulls'; floor: string; pulls: ObservedPull[] };
+  | { t: 'pulls'; floor: string; pulls: ObservedPull[] }
+  /** A floor's meeting room changed; `meeting: null` when it was cleared. */
+  | { t: 'meeting'; floor: string; meeting: ObservedMeeting | null };
 
 export interface ObserverEnvelope {
   epoch: string;
@@ -123,12 +158,13 @@ export interface ObservableWorkers {
   };
 }
 
-/** A floor as the observer may read it: its name, its worker list and reads, and its queue. */
+/** A floor as the observer may read it: its name, its worker list and reads, its queue and its meeting room. */
 export interface ObservableFloor {
   id: string;
   def?: { name: string; repo?: string };
   workers: ObservableWorkers;
   queue: { state(): { tasks: QueueTask[] } };
+  meetings?: { state(): { current: Meeting | null } };
 }
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -156,6 +192,26 @@ export function projectWorker(floor: string, w: WorkerInfo, extra?: { lastSaid: 
     pr: prNumber(w.pr),
     lastSaid: projectSaid(extra?.lastSaid),
     checklist: projectChecklist(extra?.checklist),
+    paused: !!w.paused,
+  };
+}
+
+const MEETING_STATUSES: readonly ObservedMeeting['status'][] = ['running', 'done', 'stopped'];
+const MAX_SEATS = 8;
+
+/** The meeting room's current meeting, whitelisted; null when there is none (or it isn't a meeting record). */
+export function projectMeeting(floor: string, m: Meeting | null | undefined): ObservedMeeting | null {
+  if (!m || typeof m !== 'object' || typeof m.id !== 'string' || !m.id || !MEETING_STATUSES.includes(m.status)) return null;
+  const startedAt = num(m.startedAt);
+  if (startedAt === null) return null;
+  const seats = (Array.isArray(m.seats) ? m.seats : []).slice(0, MAX_SEATS).map((s) => ({
+    workerId: typeof s?.workerId === 'string' && s.workerId ? String(s.workerId) : null,
+    name: text(s?.workerName, 60),
+    part: text(s?.role, 40) ?? '',
+  }));
+  return {
+    floor, id: String(m.id).slice(0, 64), title: text(m.title, 120) ?? '', pattern: text(m.pattern, 20) ?? '', status: m.status, seats,
+    round: num(m.round) ?? 0, rounds: num(m.rounds) ?? 0, startedAt, finishedAt: num(m.finishedAt),
   };
 }
 
@@ -208,6 +264,7 @@ export class Observer {
   private tasks = new Map<string, ObservedTask[]>();
   private floors = new Map<string, ObservedFloor>();
   private pulls = new Map<string, ObservedPull[]>();
+  private meetings = new Map<string, ObservedMeeting>();
   private limits: Record<ObserverProvider, ObservedLimits | null> = { claude: null, codex: null };
   private log: ObserverEnvelope[] = [];
   private listeners = new Set<(env: ObserverEnvelope) => void>();
@@ -224,6 +281,7 @@ export class Observer {
     else if (msg.t === 'worker.remove') this.dropWorker(msg.workerId);
     else if (msg.t === 'queue') this.putTasks(floor, msg.state.tasks);
     else if (msg.t === 'gh.pulls') this.putPulls(floor, msg.state.items);
+    else if (msg.t === 'meeting') this.putMeeting(floor, msg.state?.current ?? null);
   }
 
   setLimits(provider: ObserverProvider, limits: PlanLimits | null): void {
@@ -250,10 +308,12 @@ export class Observer {
         this.putWorker(f.id, w, true);
       }
       this.putTasks(f.id, f.queue.state().tasks);
+      this.putMeeting(f.id, f.meetings?.state().current ?? null);
     }
     for (const id of [...this.workers.keys()]) if (!present.has(id)) this.dropWorker(id);
     for (const id of [...this.tasks.keys()]) if (!floorIds.has(id)) this.putTasks(id, []);
     for (const id of [...this.pulls.keys()]) if (!floorIds.has(id)) this.putPulls(id, []);
+    for (const id of [...this.meetings.keys()]) if (!floorIds.has(id)) this.putMeeting(id, null);
     for (const id of [...this.floors.keys()]) {
       if (floorIds.has(id)) continue;
       this.floors.delete(id);
@@ -271,6 +331,7 @@ export class Observer {
       limits: this.limits,
       floors: [...this.floors.values()].sort((a, b) => (a.id < b.id ? -1 : 1)),
       pulls: [...this.pulls.values()].flat(),
+      meetings: [...this.meetings.values()].sort((a, b) => (a.floor < b.floor ? -1 : 1)),
     });
   }
 
@@ -337,6 +398,15 @@ export class Observer {
     if (next.length) this.pulls.set(floor, next);
     else this.pulls.delete(floor);
     this.emit({ t: 'pulls', floor, pulls: next });
+  }
+
+  /** A floor's meeting room: its current meeting (or its last one, until the room is cleared), else none. */
+  private putMeeting(floor: string, m: Meeting | null): void {
+    const next = projectMeeting(floor, m);
+    if (same(next, this.meetings.get(floor) ?? null)) return;
+    if (next) this.meetings.set(floor, next);
+    else this.meetings.delete(floor);
+    this.emit({ t: 'meeting', floor, meeting: next });
   }
 
   private emit(event: ObserverEvent): void {

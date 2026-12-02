@@ -9,7 +9,7 @@ import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { QueueTask, WorkerInfo } from '../../../src/shared/protocol.js';
+import type { Meeting, QueueTask, WorkerInfo } from '../../../src/shared/protocol.js';
 import { Observer, type ObservableFloor } from '../../../src/server/observer.js';
 import { handleObserver, observerRoutes, OBSERVER_PATH, parseResume, type ObserverCtx } from '../../../src/server/http/routes/observer.js';
 
@@ -39,10 +39,10 @@ function task(p: Partial<QueueTask> = {}): QueueTask {
 
 /**
  * A floor that allows ONLY its name (def), workers.list() and the two Icathos reads
- * (workers.icathos.lastSaid, .checklist), and queue.state(). Touching anything else (wakeAll, arrived, workers.get, spawn,
- * prompt, …) throws, so a test passing proves it wasn't touched.
+ * (workers.icathos.lastSaid, .checklist), queue.state() and meetings.state(). Touching anything else (wakeAll, arrived,
+ * workers.get, spawn, prompt, meetings.start or .stop, …) throws, so a test passing proves it wasn't touched.
  */
-function guardedFloor(id: string, workers: WorkerInfo[], tasks: QueueTask[] = [], touched: string[] = []): ObservableFloor {
+function guardedFloor(id: string, workers: WorkerInfo[], tasks: QueueTask[] = [], touched: string[] = [], meeting: Meeting | null = null): ObservableFloor {
   const trap = (name: string, allowed: Record<string, unknown>) =>
     new Proxy(allowed, {
       get(t, k) {
@@ -56,6 +56,7 @@ function guardedFloor(id: string, workers: WorkerInfo[], tasks: QueueTask[] = []
     def: { name: `Floor ${id}`, repo: `example/${id}` },
     workers: trap('workers', { list: () => workers, icathos: trap('icathos', { lastSaid: () => null, checklist: () => null }) }),
     queue: trap('queue', { state: () => ({ tasks, maxWorkers: 1 }) }),
+    meetings: trap('meetings', { state: () => ({ current: meeting, past: [] }) }),
   }) as unknown as ObservableFloor;
 }
 
@@ -113,7 +114,7 @@ test('only whitelisted worker and task fields are kept: no prompt, summary, term
   const everything = JSON.stringify([s, o.since('e1', 0)]);
   assert.equal(everything.includes(SECRET), false, 'no sentinel anywhere in the snapshot or the log');
   assert.deepEqual(Object.keys(s.workers[0]).sort(), [
-    'checklist', 'createdAt', 'exitCode', 'floor', 'id', 'lastSaid', 'name', 'pr', 'provider', 'role', 'status', 'taskName', 'waitingSince', 'workingSince',
+    'checklist', 'createdAt', 'exitCode', 'floor', 'id', 'lastSaid', 'name', 'paused', 'pr', 'provider', 'role', 'status', 'taskName', 'waitingSince', 'workingSince',
   ]);
   assert.deepEqual(s.tasks, [{ id: 't1', floor: 'floor-a', status: 'running', workerId: 'w1', title: 'Plan the board', pr: 1 }]);
   assert.equal(s.workers[0].taskName, 'Board columns', 'the task name only (Stage 3, owner decision A), never its summary');
@@ -161,7 +162,7 @@ test('sync() learns workers that never changed, drops vanished ones, and reads n
   o.sync([guardedFloor('f', [worker({ id: 'w1' }), worker({ id: 'sh', kind: 'shell' })], [task()], touched)]);
   assert.deepEqual(o.snapshot().workers.map((w) => w.id), ['w1']);
   assert.deepEqual([...new Set(touched)].sort(), [
-    'floor.def', 'floor.id', 'floor.queue', 'floor.workers', 'icathos.checklist', 'icathos.lastSaid', 'queue.state', 'workers.icathos', 'workers.list',
+    'floor.def', 'floor.id', 'floor.meetings', 'floor.queue', 'floor.workers', 'icathos.checklist', 'icathos.lastSaid', 'meetings.state', 'queue.state', 'workers.icathos', 'workers.list',
   ]);
 });
 
@@ -188,7 +189,7 @@ test('connect: a snapshot, then live events; no wake, arrival, join or broadcast
 
   c.req.emit('close');
   assert.equal(o.watching(), false, 'the reader is gone; limit polls stop');
-  assert.ok(touched.every((t) => /^(floor\.(id|def|workers|queue)|workers\.(list|icathos)|icathos\.(lastSaid|checklist)|queue\.state)$/.test(t)), touched.join());
+  assert.ok(touched.every((t) => /^(floor\.(id|def|workers|queue|meetings)|workers\.(list|icathos)|icathos\.(lastSaid|checklist)|(queue|meetings)\.state)$/.test(t)), touched.join());
   assert.equal(c.res.body.includes(SECRET), false);
 });
 
