@@ -84,8 +84,9 @@ Nothing is merged in any of these cases.
    - `--trust-proxy` off, and no `Forwarded`, `X-Forwarded-For`, `X-Real-IP` or `CF-Connecting-IP` header;
    - `x-icathos-desktop-proof` equal to this office run's key (constant-time compare; the key rotates at every start).
 4. **The exact shape** (`approval.merge {repo, pr, headSha, method:'squash', confirm, ownerOnlyConfirm}`) and **the
-   typed confirmation:** `confirm` is exactly the PR number, and `ownerOnlyConfirm`, when sent, is exactly "I'm
-   merging an owner-only change".
+   typed confirmation:** `confirm` is exactly the PR number, after trimming spaces (`101`; a leading hash sign is a mismatch),
+   and `ownerOnlyConfirm`, when sent, is exactly "I'm merging an owner-only change", after trimming spaces. That's
+   the merged route's `confirmRefusal` and the contract's rule; the service's step 3 compares the same way.
 5. **New in S4-M3: the floor, and the re-check.**
    - The route finds the floor whose repository is `repo` (case-insensitive), going through `ctx.floors.values()`.
    - With no such floor it answers `unknown-approval`: "No floor of this office has that repository."
@@ -115,13 +116,13 @@ The service doesn't trust the route or the card. It checks everything it can aga
 | 5 | **Audit `owner-approve-click`.** It must be written; if it isn't, the attempt stops. | `audit-failed`: "The office's record couldn't be written, so nothing was merged." | M-8 |
 | 6 | **Fresh read** (`ops.pull`): the right repository; OPEN; not a draft; `head === headSha`; not a fork; the base is in `OWNER_BASES` (`['main']`, Decision M3-a). | `head-moved`: "Changed since you looked: the head is now 1a2b3c4." Also `not-open`, `fork` and `base`: "merge it on GitHub". | M-2, M-6 |
 | 7 | **The diff, pinned to the head** (`ops.diff(base, sha)`), giving `filesOfDiff` and `financialReasons`. The file list must be known and under `FILES_SEEN_MAX` (100). | `diff-unreadable` / `files-unseen`: "Some of its files can't be seen, so merge it on GitHub." | M-6 |
-| 8 | **Owner-only, from that diff and not from the card:** GOVERNANCE paths (`isGovernance`) and billing, payments or spending (`financialReasons`), i.e. `classify().hard`. If there are any, `ownerOnlyConfirm` must be exactly the line. | `owner-only-confirm`, with every reason in plain words | M-6 |
+| 8 | **Owner-only, from that diff and not from the card:** GOVERNANCE paths (`isGovernance` over the diff's files) and billing, payments or spending (`financialReasons` over the diff, its files and the title). These are called **directly, not through `classify()`**, which needs a repository policy (bases, size limits, `humanPaths`) that the owner's merge doesn't have. They are the same two rules `classify()` marks `hard`, and the same ones `ownerOnlyReasons` uses (`src/server/observer.ts:285`). If there are any, `ownerOnlyConfirm` must be the exact line, after trimming spaces. | `owner-only-confirm`, with every reason in plain words | M-6 |
 | 9 | **The login may merge** (`ops.canMerge`). | `no-permission` | — |
 | 10 | **The base has required checks** (`checks.requiredChecks(base, true)` is not null and not empty), **and its protection is enforced for administrators** (new `ops.adminsEnforced(base)`, §3). The office's login is an admin, so without that GitHub's rules wouldn't bind this merge, and §5 names them as a backstop (Decision M3-e). | `no-required-checks`: "main has no readable required checks, so GitHub wouldn't enforce them." / `not-enforced`: "main's protection isn't enforced for administrators, so GitHub wouldn't hold this merge to it." | M-3, Decision 6 |
 | 11 | **GitHub's merge state** is `MERGEABLE` and `CLEAN`. `BEHIND` gets its own code. | `behind`: "Behind main: ask for changes ('merge main'), then look again." Also `not-mergeable`, with GitHub's words. | Decision 7 |
 | 12 | **Tree pre-check** (new `ops.compare(base, sha)`): `behind_by === 0` and `ahead_by > 0`. Keep `baseSha`, the base's tip at this moment. | `behind` (as 11), or `refused`: "There's nothing to merge." | M-5 |
 | 13 | **QA again** (`qa.reassess(n)`): the same `sha`, state `ready`. That includes every required check passed at exactly this commit (`shaChecks(sha, true)`). | `not-ready`, with QA's first reason | M-3 |
-| 14 | **The reviews of this exact commit** (`counts` at `sha`), **workers' reviews only** (Decision M3-c): at least 1. A sensitive change (`isSensitive`) needs `STRICT_REVIEWS` (2) different reviewers. A person's recorded review doesn't count toward the owner's merge: it carries only a name (`by`, set from `c.peer.name`, `ws/handlers/qa.ts:37`), which a shared-password guest chooses, so it can't be told apart from the owner's own. | `no-review`: "No independent review of this exact commit." / `strict-reviews` | M-4, Decision 5 |
+| 14 | **The reviews of this exact commit** (`counts` at `sha`): at least 1. A sensitive change (`isSensitive`) needs `STRICT_REVIEWS` (2) different reviewers. **Which reviews count is Decision M3-c (§2.4).** Under its default (a), **workers' reviews only**: a review recorded by a person never counts toward the owner's merge. | `no-review`: "No independent review of this exact commit." / `strict-reviews` | M-4, Decision 5 |
 | 15 | **The last look, with no `await` between it and the merge call:** `revision` unchanged; the stop off; **`recheck()` null**; the head from step 6 unchanged; the base still in `OWNER_BASES`. | `void`: "Something changed during the checks (the stop, or the head), so this attempt is void." / `not-owner` / `desktop-only` | M-7, M-1 |
 | 16 | **Audit `owner-merging`**, with the base, `baseSha`, the required check names and the counted reviews. It must be written. | `audit-failed` | M-8 |
 | 17 | `ops.merge(n, sha, 'squash')`, i.e. `gh pr merge <n> --squash --match-head-commit <sha>`. GitHub refuses it if the head moved or a branch rule isn't met. | `github-refused`, with GitHub's words (at most 200 characters) | M-2 |
@@ -154,7 +155,45 @@ it first read), and the proof key and the proxy setting change only with a resta
 So today only the owner half can turn during the checks. The desktop half is still asked every time, through the
 same `fromDesktop`, so the service never relies on that staying true.
 
-A refusal here is recorded as `owner-refused` with its code, like every other refusal. The audit's `by` and `byId`
+A refusal here is recorded as `owner-refused` with its code, like every other refusal.
+
+### 2.4 A person's recorded review, and why it can't count yet (Decision M3-c)
+
+**What the office records for a person's review today** (Reviewer D's major 2):
+- `QaService.attest()` stores `{ kind: 'human', verdict, summary, at, by, reference? }` (`src/server/qa/service.ts:448`).
+- The caller is `ws/handlers/qa.ts:37`, and **`by` is `c.peer.name`, a display name. There is no account id.**
+  `reference` is free text, typed by whoever records it.
+- **Who may record one:** any session whose `meOf(...).admin` is true. That **includes every shared-password guest**
+  (`office/people.ts:15`: no account means `admin: true`).
+- **A guest chooses its own name** (`ws/handlers/presence.ts:91`: `if (name && !c.accountId) c.peer.name = name`).
+
+**So a person's review proves nothing about who made it.** The owner could open the office on the shared password
+as "Reviewer", record an approve, then merge as the owner. Matching names can't stop that, and a "QA Director
+reference" can't either, because any admin can type any reference. **Two ways forward, for Sky (Decision M3-c):**
+
+**(a) Default: workers' reviews only, stated plainly.**
+- **A person-recorded verdict cannot count toward the owner's merge gate** until the office records who made it.
+  Step 14 counts only `kind: 'worker'` evidence. That's a review the office itself handed to a worker and received
+  through that worker's own authenticated tool call, from a worker that didn't do the work (`judge()`).
+- It fails closed, matches no name, and is buildable with exactly the paths in §6.1.
+- **What it costs:**
+  - a change can't be merged in the app on a person's word alone, including a QA Director verdict imported by a
+    person;
+  - a sensitive change needs two different reviewing workers (`STRICT_REVIEWS`), not "a person or two workers".
+
+  Such a PR can still be merged on GitHub by a person, as today.
+
+**(b) Record the recorder's account id, and refuse guests.**
+- `attest` stores `byAccountId` (the session's `c.accountId`), and a session with no account (a shared-password
+  guest) **may not record a review at all**: "Sign in with your own account to record a review."
+- Step 14 then also counts a person's review **only when** it has a `byAccountId`, that account still exists, and
+  it **isn't the owner merging** (`byAccountId !== by.id`).
+- Evidence saved before the change has no `byAccountId`, so it never counts toward an owner merge (fail closed).
+- It changes QA for everyone: guests can no longer record reviews. It needs four more GOVERNANCE paths and their
+  test (§6.3), so it is in Sky's OK only if Sky picks it.
+
+**Recommended: (a) for S4-M3**, because it is fail-closed and needs no new path. (b) can follow as its own small
+PR whenever Sky wants person reviews to count. §6.3 lists its paths now, so that choosing (b) doesn't stall S4-M3. The audit's `by` and `byId`
 stay the session's: the re-check never changes who the attempt is for.
 
 **Why the tree check is exact:**
@@ -250,13 +289,14 @@ There are two senses, and neither one changes with S4-M3. Both are said on scree
 - So GitHub can't tell who wrote, who reviewed or who merged. Its "required approving review" can't express
   independence, and an approval on GitHub proves nothing.
 - **What that means for S4-M3:**
-  - Independence lives **only** in the office's own records. For the owner's merge, a review counts only when the
-    office recorded it against that commit, through the reviewing worker's own authenticated tool call, from a
-    worker that didn't do the work (`judge()`, `shared/qa.ts:97-109`).
-  - A person's recorded review is named, not identified: its `by` is `c.peer.name` (`ws/handlers/qa.ts:37`), which
-    for a shared-password guest is whatever name they typed. So it can't be shown not to be the owner's own, and
-    step 14 doesn't count it (Decision M3-c). Otherwise the person merging could also be the "independent" reviewer,
-    or anyone could claim to be someone else.
+  - Independence lives **only** in the office's own records. Under M3-c's default (a), a review counts toward the
+    owner's merge only when the office recorded it against that commit, through the reviewing worker's own
+    authenticated tool call, from a worker that didn't do the work (`judge()`, `shared/qa.ts:97-109`).
+  - **A person's recorded review is named, not identified:** its `by` is `c.peer.name` (`ws/handlers/qa.ts:37`),
+    which for a shared-password guest is whatever name they typed, and any admin, a guest included, may record one.
+    So today it can't be shown not to be the owner's own, and **it cannot count toward the owner's merge gate**.
+    It could only count once the office records the recorder's account id and refuses guests: that's Decision M3-c
+    (b), with its own GOVERNANCE paths (§2.4, §6.3).
   - The merge is recorded as the owner's in the office's record (`by`, `byId`). GitHub just shows the shared
     account.
 
@@ -310,7 +350,7 @@ The two route files came with fuzyb/agent-office#63, now on `main`.
 ### 6.2 Read or called, and NOT changed
 
 - `src/shared/merge.ts` — GOVERNANCE.
-- `src/shared/qa.ts`, `src/server/qa/service.ts` — GOVERNANCE.
+- `src/shared/qa.ts`, `src/server/qa/service.ts` — GOVERNANCE. (`qa/service.ts` changes only under M3-c (b), §6.3.)
 - `src/server/gh-checks.ts` — GOVERNANCE.
 - `src/server/github.ts` — GOVERNANCE. This includes `GitHub.merge()`, which is never called.
 - `src/server/office/floors.ts` — GOVERNANCE.
@@ -318,13 +358,41 @@ The two route files came with fuzyb/agent-office#63, now on `main`.
 - `src/server/hooks/office-workers.ts` — GOVERNANCE. There's no worker route.
 - `src/server/merge/gate.ts` — GOVERNANCE.
 - `src/client/ui/merge.ts` — GOVERNANCE. It lists the new kinds generically.
-- `src/server/ws/handlers/qa.ts` — GOVERNANCE. Cited for how a person's review is named (§2.2 step 14).
+- `src/server/ws/handlers/qa.ts` — GOVERNANCE. Cited for how a person's review is named (§2.4). Changes only under
+  M3-c (b), §6.3.
+- `src/server/ws/handlers/presence.ts`, `src/server/office/people.ts` — not GOVERNANCE. Cited for how a guest names
+  itself and why it counts as an admin (§2.4).
+- `src/server/observer.ts` — not GOVERNANCE. Its `ownerOnlyReasons` is the model for step 8.
 - `src/server/accounts.ts` — not GOVERNANCE. The re-check reads `owner` through `ctx.accounts`; nothing in it changes.
 - `icathos/shell/*`. Sending the desktop proof from the shell is item 1 of 7340608824 and S4-M6, not S4-M3.
 - `icathos/panels/tray/*`. The tray already reads any answer in the office's words. Showing `tree: 'mismatch'` as a
   warning is a small follow-up in the panels lane.
 
-If the code turns out to need any path that isn't in §6.1, the work **stops** and the Chief brings it to Sky.
+### 6.3 Added only if Sky picks Decision M3-c (b): record the recorder's account id
+
+None of these change under the default (a). They are listed so that picking (b) is decided with its paths in view
+and doesn't stall S4-M3. Every one is GOVERNANCE (checked with `isGovernance` on `main` `e30bb83`): they are the
+code that judges reviews.
+
+| Path | Change under (b) | GOVERNANCE |
+| --- | --- | --- |
+| `src/shared/protocol/qa.ts` | `QaEvidence` (`:39`) gets `byAccountId?: string`: the account that recorded a person's review. | **GOVERNANCE** |
+| `src/server/qa/service.ts` | `attest()` (`:444-448`) takes the recorder's account id and stores it as `byAccountId`. It refuses when there is none. | **GOVERNANCE** |
+| `src/server/ws/handlers/qa.ts` | `'qa.attest'` (`:32-37`) refuses a session with no account (a shared-password guest): "Sign in with your own account to record a review." Otherwise it passes `c.accountId`. | **GOVERNANCE** |
+| `src/server/qa/store.ts` | The reload whitelist (`:69`) keeps `byAccountId`. Without this, a restart would drop it silently (which fails closed, but loses the record). | **GOVERNANCE** |
+| `tests/qa-verification.test.ts` | Tests that attest records the account id, refuses a guest, and keeps the id across a reload. | **GOVERNANCE** |
+
+**Under (b), step 14 counts a person's review toward the owner's merge only when all of these hold:**
+- it's `counts` at `sha`;
+- it has a `byAccountId`;
+- that account still exists;
+- it isn't `by.id`, the owner merging.
+
+Everything else (no id, a missing account, the owner's own) doesn't count. `owner.ts` holds that rule; `judge()` in
+`shared/qa.ts` is not changed.
+
+If the code turns out to need any path that isn't in §6.1 (plus §6.3 if Sky picks (b)), the work **stops** and the
+Chief brings it to Sky.
 
 ---
 
@@ -360,7 +428,11 @@ real `gh`. The stub records every argument list.
    - a review at the previous SHA;
    - a review by the author's worker;
    - a strict change with one reviewer;
-   - only a person's recorded review, under the owner's name and under another name (Decision M3-c);
+   - **under M3-c (a):** only a person's recorded review, whether recorded under the owner's name, under another
+     name, by a shared-password guest, or with a QA Director `reference`. None counts;
+   - **under M3-c (b), if picked:** a person's review with no `byAccountId` (including evidence saved before the
+     change), one whose account was deleted, and one recorded by the owner merging. None counts, and a review by
+     another existing account does;
    - `recheck()` refusing at step 1.
 3. **Races:**
    - The stop is pressed during each `await` (pull, diff, `canMerge`, required checks, admin enforcement, compare,
@@ -384,6 +456,9 @@ real `gh`. The stub records every argument list.
    - An owner click while an automatic attempt is in flight is `busy`, and the other way round. This uses the shared
      set in `service.ts`.
    - After the owner's merge, `MergeService.attempt()` skips that commit as already merged.
+   - **A thrown error releases the claim** (Reviewer D). Any `ops.*`, `qa` or `checks` call that throws, rather than
+     returning, still runs `finally`: the claim on `pr@sha` is released, exactly one `owner-refused` line is written,
+     and the next click isn't `busy`. Without this, a crash could leave the floor busy until a restart.
 5. **The record:**
    - An unwritable record at step 5, and again at step 16: no merge call either way.
    - After a restart, a reloaded store has `pr@sha` in `merged`.
@@ -486,7 +561,7 @@ Each has a recommended default, which is **not approved**.
 | --- | --- | --- | --- |
 | M3-a | Which base branches the owner may merge into | (a) **`main` only**, in every repository. (b) Each repository's default branch, read from GitHub. | (a) |
 | M3-b | When the merged tree doesn't match the head | (a) **Record, alert and offer "open a revert PR"; never automatic** (as plan M-5). (b) Open a revert PR by itself. | (a) |
-| M3-c | Which reviews count toward the owner's merge? A person's recorded review carries only a name (`c.peer.name`), which a shared-password guest chooses, so it can't be told apart from the owner's own (§2.2 step 14). | (a) **Workers' reviews only**, two for a sensitive change. No name is matched, so a rename or a typed name changes nothing. A QA Director verdict imported as a person's review doesn't count either. (b) Also count a person's review recorded by another *account*: QA would store the recorder's account id. That adds three GOVERNANCE paths (`src/server/qa/service.ts`, `src/shared/protocol/qa.ts`, `src/server/ws/handlers/qa.ts`), so it would come as its own proposal. (c) As QA counts reviews today. | (a) |
+| M3-c | Which reviews count toward the owner's merge? Today a person's recorded review stores only a display name. Any admin may record one, every shared-password guest is an admin, and a guest picks its own name. So it can't be told apart from the owner's own, and matching names is spoofable (§2.4). | (a) **Workers' reviews only, stated plainly:** a person-recorded verdict can't count toward the merge gate until the office records who made it. Two worker reviewers are needed for a sensitive change. Fail-closed, and buildable with the §6.1 paths. Such a PR can still be merged on GitHub by a person. (b) **Record the recorder's account id on attest, and refuse guests;** count a person's review only with an id that still exists and isn't the owner merging. This adds 4 GOVERNANCE paths and their test (§6.3), and it changes QA for everyone: guests can no longer record reviews. (c) As QA counts reviews today. **Not safe:** it is the bypass above. | (a) for S4-M3. (b) as its own small PR whenever Sky wants person reviews to count. |
 | M3-d | Merges that didn't come from the office (the "same user" limit) | (a) **Later:** a follow-up that records `merged-outside` when the GitHub sync sees a merge with no office line. (b) Nothing. | (a), as a separate proposal |
 | M3-e | A base whose protection isn't enforced for administrators (the office's login is an admin) | (a) **Refuse** (`not-enforced`), so the "branch protection is the backstop" in §5 is checked, not assumed (step 10). Until Sky turns enforcement on for a repository, its owner merges refuse, saying why. (b) Allow, and say so on the card. | (a) |
 
@@ -510,3 +585,28 @@ Each has a recommended default, which is **not approved**.
 - **Minor 4, admin enforcement:** step 10 refuses a base whose protection isn't enforced for administrators, through a
   new read-only `adminsEnforced()` in `gh-merge.ts`, which is already in the path list (§3, Decision M3-e).
 - **No new path:** §6.1 is the same 14 paths.
+
+**Reviewer D, second review** (fuzyb/agent-office#73, comment 7341175485, on `2dc8faf`):
+- **Major 1, the owner re-check at the effect:** the same finding as C's. It was already fixed at `0479f45` (§2.3),
+  through fuzyb/agent-office#63's shared rule. That rule reads `ctx.accounts.owner` afresh each time, as D asked,
+  and covers the desktop proof too.
+- **Major 2, M3-c couldn't be built and could be bypassed:**
+  - §2.4 sets out the facts. A person's review stores a display name only; any admin may record one; every guest is
+    an admin; and a guest names itself.
+  - Decision M3-c is now a clear choice. **(a) Default:** stated plainly, a person-recorded verdict can't count
+    toward the merge gate until the office records who made it. It is buildable with §6.1. **(b):** record the
+    account id on attest, and refuse guests.
+  - (b)'s paths are in a new §6.3, all GOVERNANCE: `shared/protocol/qa.ts`, `qa/service.ts`, `ws/handlers/qa.ts`, and
+    `qa/store.ts`, whose reload whitelist would otherwise drop the id. Its test is `tests/qa-verification.test.ts`.
+    (`QaEvidence` is in `shared/protocol/qa.ts`, not `shared/qa.ts`.)
+  - The step-14 rule under each option, and its tests (§7.1 item 2).
+- **Minor 1, tests:**
+  - A thrown error releases the claim and writes one refusal (§7.1 item 4).
+  - The owner race, the exact merge argument list and the two-floor case were already in at `0479f45`.
+  - The person-review cases are in for both options.
+- **Minor 2, step 8:** it calls `isGovernance` and `financialReasons` directly, as `ownerOnlyReasons` does, not
+  `classify()`, which needs a repository policy.
+- **Minor 3** (C's minors 1 and 2): already fixed at `0479f45`.
+- **Nit 4:** the confirmations are "exactly, after trimming spaces", as the merged route and the contract compare them
+  (§2.1 step 4, §2.2 step 8).
+- **§6.1 is still the same 14 paths.** Only picking M3-c (b) adds §6.3.
