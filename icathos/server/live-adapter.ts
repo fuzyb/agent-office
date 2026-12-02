@@ -176,6 +176,7 @@ export class LiveAdapter implements BackendAdapter {
       this.refreshTasks(e.floor);
     }
     // 'meeting': the meeting room is a track fact (stand-ups), not a v1 one.
+    // 'qa': the QA list is an approvals fact (live-approvals.ts, S4-M5), not a v1 one.
   }
 
   private putWorker(o: ObsWorker): void {

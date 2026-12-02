@@ -8,6 +8,8 @@ export interface Me {
   account?: { name: string; role: AccountRole };
   /** May invite, list and revoke accounts. */
   admin: boolean;
+  /** The owner: the one account that may merge, deploy and update from Icathos (set on the office's machine). */
+  owner?: boolean;
 }
 
 /** What someone signs in to for their own workers: Claude Code, and the GitHub CLI. */
@@ -66,6 +68,8 @@ export interface AccountsState {
   invites: AccountInvite[];
   /** Whether the shared office password still lets people in. */
   sharedPassword: boolean;
+  /** The owner account, when one is named (`agent-office accounts owner <name>`). */
+  ownerAccountId?: string;
 }
 
 export interface TeamMember {

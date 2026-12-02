@@ -1,5 +1,6 @@
 import type { Ctx } from './context.js';
 import { SLOW_CLIENT_BYTES } from './client.js';
+import { shellRefusal } from './shell-access.js';
 
 /** The office's own clocks: terminals re-sent to viewers who fell behind, and the heartbeat. Returns what stops them. */
 export function startTimers(ctx: Ctx): () => void {
@@ -8,6 +9,9 @@ export function startTimers(ctx: Ctx): () => void {
     for (const c of clients.values()) {
       if (!c.stale.size || c.ws.bufferedAmount > SLOW_CLIENT_BYTES / 8) continue;
       for (const wid of c.stale) {
+        // A shell's screen goes only to whoever may use it now (office/shell-access.ts).
+        const w = ctx.workerFloor(wid)?.workers.get(wid);
+        if (w?.kind === 'shell' && shellRefusal(ctx.accounts.owner, c.accountId)) continue;
         const snap = c.attached.has(wid) ? ctx.workerFloor(wid)?.workers.attach(wid, c.id, c.peer.name) : undefined;
         if (snap) ctx.sendTo(c, { t: 'term.snapshot', workerId: wid, ...snap });
       }
@@ -24,11 +28,14 @@ export function startTimers(ctx: Ctx): () => void {
         c.ws.terminate();
         continue;
       }
-      if (!c.out && (!ctx.stillIn(c) || c.admin !== ctx.meOf(c.accountId).admin)) accountsMoved = true;
+      const me = ctx.meOf(c.accountId);
+      if (!c.out && (!ctx.stillIn(c) || c.admin !== me.admin || !!c.owner !== !!me.owner)) accountsMoved = true;
       c.isAlive = false;
       c.ws.ping();
     }
     if (accountsMoved) ctx.accountsChanged();
+    // An owner named, changed, revoked or cleared at the terminal: whoever may no longer use a shell is detached.
+    else ctx.sweepShellViewers();
   }, 20_000);
 
   return () => {

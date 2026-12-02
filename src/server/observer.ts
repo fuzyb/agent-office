@@ -19,10 +19,22 @@
 // times and seats (worker id, name, part), from the room's own broadcast and, on sync, its state.
 // Never the meeting's prompt, notes, output, preview, worktree, tokens, cost, review or caller.
 //
+// Stage 4, S4-M5 (the shape Sky approved, icathos/docs/stage4-m5-shape.md; fuzyb/ai-operations-hq#26
+// 7338967549): each floor's QA list, one `ObservedQaPr` per open pull request the QA service assessed, from
+// its own `qa.state` broadcast and, on sync, its state. Only the head, the state, the reviews that count at
+// that head (a worker's name, or "A person (recorded in the office)"), whether changes were asked, the check
+// counts, the risk categories, the owner-only reasons (worked out here from the file list the office already
+// holds, with its own isGovernance and financialReasons) and the update time. Never the reasons text, a
+// review's summary, reference, id or `by`, a review that doesn't count, the assignment, the authors, the
+// policy, check names or links, the URL, body or author, the file list itself, a diff, or the merge store.
+//
 // Office types only: no import from icathos/ (tsconfig.server.json's rootDir is src).
 
 import { randomBytes } from 'node:crypto';
-import type { GhPull, Meeting, PlanLimits, PlanWindow, QueueTask, ServerMsg, WorkerInfo } from '../shared/protocol.js';
+import { financialReasons } from '../shared/financial.js';
+import { isGovernance } from '../shared/merge.js';
+import { FILES_SEEN_MAX } from '../shared/qa.js';
+import type { GhPull, Meeting, PlanLimits, PlanWindow, PrAssessment, QaState, QueueTask, RiskCategory, ServerMsg, WorkerInfo } from '../shared/protocol.js';
 
 export type ObserverProvider = 'claude' | 'codex';
 
@@ -113,6 +125,32 @@ export interface ObservedPull {
   updatedAt: string;
 }
 
+/** A review that counts at the pull request's head: who (a worker's name, or a person, unnamed), its agent and when. */
+export interface ObservedQaReview {
+  reviewer: string;
+  provider: ObserverProvider | null;
+  at: number;
+}
+
+/** Where an open pull request stands in the floor's QA (S4-M5). Nothing else of the QA service is ever stored. */
+export interface ObservedQaPr {
+  floor: string;
+  number: number;
+  /** The head commit everything below is about. */
+  sha: string;
+  state: QaState;
+  reviewsNeeded: number;
+  /** Only the reviews that count at this head. */
+  reviews: ObservedQaReview[];
+  changesAsked: boolean;
+  /** Counts only: never check names or links. `exact`: counted on this exact commit, asked of GitHub by its SHA. */
+  checks: { passed: number; failed: number; pending: number; missing: number; exact: boolean };
+  risk: RiskCategory[];
+  /** Why only the owner may merge it, in plain words. */
+  ownerOnly: string[];
+  updatedAt: string;
+}
+
 export interface ObservedLimits {
   windows: PlanWindow[];
   /** When they were read (ms); 0 before the first read. */
@@ -129,6 +167,8 @@ export interface ObserverSnapshot {
   pulls: ObservedPull[];
   /** Each floor's current meeting (running, or the last one until the room is cleared). */
   meetings: ObservedMeeting[];
+  /** Each floor's QA list: its open pull requests, where each stands. */
+  qa: ObservedQaPr[];
 }
 
 export type ObserverEvent =
@@ -140,7 +180,9 @@ export type ObserverEvent =
   | { t: 'floor.gone'; id: string }
   | { t: 'pulls'; floor: string; pulls: ObservedPull[] }
   /** A floor's meeting room changed; `meeting: null` when it was cleared. */
-  | { t: 'meeting'; floor: string; meeting: ObservedMeeting | null };
+  | { t: 'meeting'; floor: string; meeting: ObservedMeeting | null }
+  /** A floor's QA list changed (the whole list; empty when it has none). */
+  | { t: 'qa'; floor: string; prs: ObservedQaPr[] };
 
 export interface ObserverEnvelope {
   epoch: string;
@@ -158,13 +200,23 @@ export interface ObservableWorkers {
   };
 }
 
-/** A floor as the observer may read it: its name, its worker list and reads, its queue and its meeting room. */
+/** What the observer may read of a pull request's facts: its changed-file list and whether it is a fork. */
+export interface ObservedExtras {
+  files?: string[];
+  fork?: boolean;
+}
+
+/** A floor as the observer may read it: its name, its worker list and reads, its queue, its meeting room and its QA. */
 export interface ObservableFloor {
   id: string;
   def?: { name: string; repo?: string };
   workers: ObservableWorkers;
   queue: { state(): { tasks: QueueTask[] } };
   meetings?: { state(): { current: Meeting | null } };
+  /** The QA service's assessments (read only: never assign, attest, reassess or offer). */
+  qa?: { state(): { prs: PrAssessment[] } };
+  /** The facts the office already holds for each pull request (read only: never its ops). */
+  github?: { extras(n: number): ObservedExtras | undefined };
 }
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -212,6 +264,59 @@ export function projectMeeting(floor: string, m: Meeting | null | undefined): Ob
   return {
     floor, id: String(m.id).slice(0, 64), title: text(m.title, 120) ?? '', pattern: text(m.pattern, 20) ?? '', status: m.status, seats,
     round: num(m.round) ?? 0, rounds: num(m.rounds) ?? 0, startedAt, finishedAt: num(m.finishedAt),
+  };
+}
+
+const QA_STATES: readonly QaState[] = ['awaiting', 'failed', 'needs-review', 'blocked', 'ready'];
+const RISKS: readonly RiskCategory[] = ['ci-workflow', 'install', 'dependencies', 'security', 'source', 'tests', 'docs', 'other', 'unknown'];
+const SHA = /^[0-9a-f]{40}$/;
+const MAX_REVIEWS = 8;
+const MAX_REASONS = 12;
+const MAX_REASON = 300;
+/** The name a person's recorded review shows: its `by` is the connection's own, self-asserted name (Decision 3). */
+export const PERSON_REVIEWER = 'A person (recorded in the office)';
+const count = (v: unknown): number => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : 0);
+const some = (list: readonly string[], n = 4) => `${list.slice(0, n).join(', ')}${list.length > n ? ` and ${list.length - n} more` : ''}`;
+
+/**
+ * Why only the owner may merge a pull request, in plain words, from what the office already holds: its changed-file
+ * list and fork flag (`extras`) and its title. The office's own rules, imported: isGovernance, financialReasons.
+ */
+export function ownerOnlyReasons(a: Pick<PrAssessment, 'title' | 'fork'>, extras: ObservedExtras | undefined): string[] {
+  const files = Array.isArray(extras?.files) ? extras.files.filter((f): f is string => typeof f === 'string') : undefined;
+  const why: string[] = [];
+  if (!files || files.length === 0 || files.length >= FILES_SEEN_MAX) why.push('its file list is incomplete: merge it on GitHub');
+  if (a.fork === true || extras?.fork === true) why.push('it comes from a fork: merge it on GitHub');
+  const rules = (files ?? []).filter(isGovernance);
+  if (rules.length) why.push(`it changes files only the owner merges: ${some(rules)}`);
+  why.push(...financialReasons({ files, title: typeof a.title === 'string' ? a.title : undefined }));
+  return why.slice(0, MAX_REASONS).map((r) => r.slice(0, MAX_REASON));
+}
+
+/** One pull request's QA assessment, whitelisted; null when it isn't a true one (bad number, head or state). */
+export function projectQaPr(floor: string, a: PrAssessment, extras: ObservedExtras | undefined): ObservedQaPr | null {
+  if (!a || typeof a !== 'object' || !Number.isSafeInteger(a.number) || a.number <= 0) return null;
+  if (typeof a.sha !== 'string' || !SHA.test(a.sha) || !QA_STATES.includes(a.state)) return null;
+  const need = a.reviewsNeeded;
+  if (!Number.isSafeInteger(need) || need < 1 || need > MAX_REVIEWS) return null;
+  const evidence = Array.isArray(a.evidence) ? a.evidence : [];
+  const reviews: ObservedQaReview[] = [];
+  for (const e of evidence) {
+    if (!e || e.status !== 'counts' || e.sha !== a.sha || reviews.length >= MAX_REVIEWS) continue;
+    const at = num(e.at);
+    if (at === null || at <= 0) continue;
+    const worker = e.kind === 'worker';
+    const provider = worker && (e.reviewerProvider === 'claude' || e.reviewerProvider === 'codex') ? e.reviewerProvider : null;
+    reviews.push({ reviewer: worker ? (text(e.reviewerName, 60) ?? 'A worker') : PERSON_REVIEWER, provider, at });
+  }
+  const c = a.checks;
+  return {
+    floor, number: a.number, sha: a.sha, state: a.state, reviewsNeeded: need, reviews,
+    changesAsked: evidence.some((e) => e?.status === 'not-approval' && e.verdict === 'changes' && e.sha === a.sha),
+    checks: { passed: count(c?.passed), failed: count(c?.failed), pending: count(c?.pending), missing: Array.isArray(c?.missing) ? c.missing.length : 0, exact: c?.source === 'commit' },
+    risk: [...new Set((Array.isArray(a.risk) ? a.risk : []).filter((r) => RISKS.includes(r)))],
+    ownerOnly: ownerOnlyReasons(a, extras),
+    updatedAt: text(a.updatedAt, 40) ?? '',
   };
 }
 
@@ -265,6 +370,9 @@ export class Observer {
   private floors = new Map<string, ObservedFloor>();
   private pulls = new Map<string, ObservedPull[]>();
   private meetings = new Map<string, ObservedMeeting>();
+  private qa = new Map<string, ObservedQaPr[]>();
+  /** The floors' pull-request facts, as last handed to `sync` (for the owner-only reasons on a live update). */
+  private extras = new Map<string, NonNullable<ObservableFloor['github']>>();
   private limits: Record<ObserverProvider, ObservedLimits | null> = { claude: null, codex: null };
   private log: ObserverEnvelope[] = [];
   private listeners = new Set<(env: ObserverEnvelope) => void>();
@@ -282,6 +390,7 @@ export class Observer {
     else if (msg.t === 'queue') this.putTasks(floor, msg.state.tasks);
     else if (msg.t === 'gh.pulls') this.putPulls(floor, msg.state.items);
     else if (msg.t === 'meeting') this.putMeeting(floor, msg.state?.current ?? null);
+    else if (msg.t === 'qa.state') this.putQa(floor, msg.state?.prs ?? []);
   }
 
   setLimits(provider: ObserverProvider, limits: PlanLimits | null): void {
@@ -309,15 +418,19 @@ export class Observer {
       }
       this.putTasks(f.id, f.queue.state().tasks);
       this.putMeeting(f.id, f.meetings?.state().current ?? null);
+      if (f.github) this.extras.set(f.id, f.github);
+      this.putQa(f.id, f.qa?.state().prs ?? []);
     }
     for (const id of [...this.workers.keys()]) if (!present.has(id)) this.dropWorker(id);
     for (const id of [...this.tasks.keys()]) if (!floorIds.has(id)) this.putTasks(id, []);
     for (const id of [...this.pulls.keys()]) if (!floorIds.has(id)) this.putPulls(id, []);
     for (const id of [...this.meetings.keys()]) if (!floorIds.has(id)) this.putMeeting(id, null);
+    for (const id of [...this.qa.keys()]) if (!floorIds.has(id)) this.putQa(id, []);
     for (const id of [...this.floors.keys()]) {
       if (floorIds.has(id)) continue;
       this.floors.delete(id);
       this.reads.delete(id);
+      this.extras.delete(id);
       this.emit({ t: 'floor.gone', id });
     }
   }
@@ -332,6 +445,7 @@ export class Observer {
       floors: [...this.floors.values()].sort((a, b) => (a.id < b.id ? -1 : 1)),
       pulls: [...this.pulls.values()].flat(),
       meetings: [...this.meetings.values()].sort((a, b) => (a.floor < b.floor ? -1 : 1)),
+      qa: [...this.qa.values()].flat(),
     });
   }
 
@@ -407,6 +521,19 @@ export class Observer {
     if (next) this.meetings.set(floor, next);
     else this.meetings.delete(floor);
     this.emit({ t: 'meeting', floor, meeting: next });
+  }
+
+  /** A floor's QA list: each open pull request the QA service assessed, whitelisted, by number. */
+  private putQa(floor: string, prs: PrAssessment[]): void {
+    const gh = this.extras.get(floor);
+    const next = (Array.isArray(prs) ? prs : [])
+      .map((a) => projectQaPr(floor, a, gh?.extras(a?.number)))
+      .filter((p): p is ObservedQaPr => !!p)
+      .sort((a, b) => a.number - b.number);
+    if (same(next, this.qa.get(floor) ?? [])) return;
+    if (next.length) this.qa.set(floor, next);
+    else this.qa.delete(floor);
+    this.emit({ t: 'qa', floor, prs: next });
   }
 
   private emit(event: ObserverEvent): void {
