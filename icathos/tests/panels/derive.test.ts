@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { ReadonlySnapshot as Snapshot } from '../../api/events.js';
 import type { Task, Worker, WorkerState } from '../../api/model.js';
 import { approvalItems, districtViews } from '../../panels/derive.js';
-import { isStage2State, PAUSE_UNAVAILABLE, STAGE2_STATES } from '../../panels/stage.js';
+import { CARD_STATES, isCardState, isStage2State, PAUSE_UNAVAILABLE, STAGE2_STATES } from '../../panels/stage.js';
 import { FIXTURE_SNAPSHOT } from '../../panels/fixture-snapshot.js';
 import { ageText, barWidth, pctText, resetText, titleCase } from '../../panels/format.js';
 
@@ -30,10 +30,17 @@ test('districts order by workers in working / needs you / done, never by "paused
   assert.deepEqual(lone.map((d) => [d.id, d.active]), [['sites', 0]]);
 });
 
-test('the shown states are working, needs you and done; Pause and Resume are unavailable with their reason', () => {
+test('Stage 2 counts working, needs you and done; the card adds Stage 3 paused only; Pause and Resume have their reason', () => {
+  const all = ['working', 'needs-you', 'done', 'paused', 'idle', 'starting', 'unknown'] as WorkerState[];
   assert.deepEqual([...STAGE2_STATES], ['working', 'needs-you', 'done']);
-  assert.deepEqual(['working', 'needs-you', 'done', 'paused', 'idle', 'starting', 'unknown'].map((s) => isStage2State(s as WorkerState)), [true, true, true, false, false, false, false]);
+  assert.deepEqual(all.map(isStage2State), [true, true, true, false, false, false, false], 'a paused worker is not busy: districts never count it');
+  assert.deepEqual([...CARD_STATES], ['working', 'needs-you', 'done', 'paused']);
+  assert.deepEqual(all.map(isCardState), [true, true, true, true, false, false, false], 'the card lifts the Stage 2 rule for paused only');
   assert.equal(PAUSE_UNAVAILABLE, "Pause and Resume aren't connected to the office here.");
+  // A paused worker in a district changes neither its count nor its order.
+  const paused = FIXTURE_SNAPSHOT.workers.find((x) => x.id === 'fx-paused') as Worker;
+  const ds = districtViews(snap({ workers: [...FIXTURE_SNAPSHOT.workers, { ...paused, id: 'fx-paused-2' }] }));
+  assert.deepEqual(ds.map((d) => [d.id, d.active]), [['icathos', 5], ['galexii', 0]]);
 });
 
 test("the fixture's Approvals count is 1: the Codex Chief's package OK, counted once", () => {

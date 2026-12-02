@@ -1,6 +1,7 @@
 // The assembled one app page (the map with the Panels desk's HUD over it), built and run in headless Chrome:
-//   - a worker in a state Stage 2 doesn't show (the fixture's paused one) shows no paused text or cue in either
-//     view, map or panels, when selected;
+//   - a worker the feed reports paused (the fixture's paused one), selected with no track stream: the map shows
+//     no paused text or cue (its desk no state, no bubble), and only its unit card says Paused, with its note
+//     and its last message (Stage 3 lifts the Stage 2 rule for paused, on the card only: panels/stage.ts);
 //   - app.dispose() leaves nothing connected: no update, selection, refresh or animation frame reaches the old
 //     page, a second dispose is safe, and the container mounts again; and the old page's retained selection,
 //     set after the new mount, changes nothing on the new map or card and publishes no host event.
@@ -61,7 +62,7 @@ for (const [width, height] of [
   [1920, 1080],
   [1366, 768],
 ] as const) {
-  test(`assembled page ${width}x${height}, no track stream (Stage 2): the paused worker, selected, shows no paused text or cue on the map or in the panels`, { skip, timeout: 120_000 }, async () => {
+  test(`assembled page ${width}x${height}, no track stream: the paused worker, selected, reads Paused on its card only; the map shows no paused text or cue`, { skip, timeout: 120_000 }, async () => {
     assert.ok(PAUSED.length > 0, 'the fixture has a paused worker');
     const { page, errors } = await open('?clock=manual&feed=fixture&track=none', width, height);
     await page.evaluate(() => window.__icathos!.advance(6000));
@@ -71,10 +72,16 @@ for (const [width, height] of [
         const shown = window.__icathos!.shown();
         const unit = shown.units.find((u) => u.id === id)!;
         const bubble = document.querySelector<HTMLElement>('.ic-bubble')!;
-        const panels = document.querySelector<HTMLElement>('[data-icathos-panels]')!;
-        // every word and attribute value on the page: text, aria labels, titles, data attributes
+        const card = document.querySelector<HTMLElement>('[data-icathos-panels] .icp-unit')!;
+        const note = card.querySelector<HTMLElement>('.icp-state-note')!;
+        // every word and attribute value on the page OUTSIDE the unit card: text, aria labels, titles, data attributes
         const attrs: string[] = [];
-        for (const el of document.body.querySelectorAll('*')) for (const a of el.attributes) attrs.push(a.value);
+        const text: string[] = [];
+        for (const el of document.body.querySelectorAll('*')) {
+          if (card.contains(el)) continue;
+          for (const a of el.attributes) attrs.push(a.value);
+          for (const n of el.childNodes) if (n.nodeType === 3) text.push(n.textContent ?? '');
+        }
         return {
           mapSelected: shown.selected,
           panelsSelected: window.__icathos!.panelsSelected?.() ?? null,
@@ -82,8 +89,12 @@ for (const [width, height] of [
           station: shown.stations.find((s) => s.id === unit.sceneDesk)?.state ?? null,
           bubbleHidden: bubble.hidden,
           bubbleText: bubble.textContent,
-          cardText: panels.innerText,
-          text: document.body.textContent ?? '',
+          cardText: card.innerText,
+          cardState: card.dataset.state ?? null,
+          pill: card.querySelector('.icp-pill')!.textContent,
+          note: note.hidden ? null : note.textContent,
+          last: card.querySelector('.icp-last-text')!.textContent,
+          text: text.join('\n'),
           attrs: attrs.join('\n'),
         };
       }, w.id);
@@ -91,18 +102,23 @@ for (const [width, height] of [
       assert.equal(seen.panelsSelected, w.id, 'and the panels (the unit card) got it');
       assert.ok(seen.cardText.includes(w.name), 'the card is showing it');
       assert.equal(seen.feedState, 'paused', 'the feed does report paused');
+      // The card: Stage 3's paused look, from the feed.
+      assert.deepEqual([seen.cardState, seen.pill], ['paused', 'Paused'], 'its card reads Paused');
+      assert.equal(seen.note, 'Paused by the owner: it takes no new turn until it is resumed.');
+      if (w.lastMessage) assert.equal(seen.last, w.lastMessage, 'its last message is on its card');
+      // The map: unchanged (its pause look comes from the track stream, which this page has none of).
       assert.equal(seen.station, null, 'its desk shows no state');
       assert.equal(seen.bubbleHidden, true, 'no speech bubble on the map');
       assert.equal(seen.bubbleText, '');
       if (w.lastMessage) {
-        assert.ok(!seen.text.includes(w.lastMessage), `its message "${w.lastMessage}" is nowhere in the page text`);
-        assert.ok(!seen.attrs.includes(w.lastMessage), 'nor in any attribute');
+        assert.ok(!seen.text.includes(w.lastMessage), `its message "${w.lastMessage}" is nowhere else in the page text`);
+        assert.ok(!seen.attrs.includes(w.lastMessage), 'nor in any attribute outside the card');
       }
       // the fixture's worker id is "fx-paused": an identifier in data attributes, not a state shown, so it is
       // taken out before looking for the word
       const withoutId = (s: string) => s.split(w.id).join('');
-      assert.doesNotMatch(withoutId(seen.text), /\bpaused\b/i, 'no "paused" anywhere in the page text');
-      assert.doesNotMatch(withoutId(seen.attrs), /\bpaused\b/i, 'nor in any attribute (labels, titles, data)');
+      assert.doesNotMatch(withoutId(seen.text), /\bpaused\b/i, 'no "paused" anywhere else in the page text');
+      assert.doesNotMatch(withoutId(seen.attrs), /\bpaused\b/i, 'nor in any attribute outside the card (labels, titles, data)');
     }
     assert.deepEqual(errors, []);
     await page.close();

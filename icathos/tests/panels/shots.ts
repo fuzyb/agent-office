@@ -257,13 +257,14 @@ export async function run(out: string, port: number): Promise<{ failures: string
       await page.close();
     }
 
-    // Stage 2 has no paused state (Sky, 7320139175): the word never appears on the panels, even though a fixture worker reports it.
+    // Paused is shown only on the card of a unit the feed reports paused (Stage 3; stage.ts). With Builder 2 selected, the
+    // word appears nowhere on the panels (no district, count or label says it), even though a fixture worker reports it.
     {
       const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
       await open(page, port);
       const text = await page.evaluate(() => (document.querySelector('.icp-overlay') as HTMLElement).innerText);
-      // The unit card's disabled "Pause" button and its "Pause comes later" reason are allowed; a paused state is not.
-      check(failures, !/paus/i.test(text.replace(/Pause comes later|\bPause\b/g, '')), `"paused" shown on the panels: ${text}`);
+      // The unit card's "Pause" button is allowed; a paused state is not.
+      check(failures, !/paus/i.test(text.replace(/\bPause\b/g, '')), `"paused" shown on the panels: ${text}`);
       await page.close();
     }
 
