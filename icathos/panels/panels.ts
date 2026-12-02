@@ -13,6 +13,9 @@
 // card on the right; the chat bar and team channel along the bottom. The top bar's "Task board" tab
 // opens the Task board screen (../board/) over all of it; a click on a card goes back to the map with
 // the card's owner unit selected, through `onSelectWorker` (the map's own selection request).
+//
+// Stage 3: `updateTrack(track, status)` takes the track stream (icathos/api/track.ts: messages for the
+// chat thread and the team channel). Without it, those say "not in the feed yet".
 import { mountBoard } from '../board/index.js';
 import { createChatBar } from './chatbar.js';
 import type { SyncStatus } from '../api/client.js';
@@ -20,6 +23,8 @@ import type { ReadonlySnapshot as Snapshot } from '../api/events.js';
 import type { WorkerId } from '../api/model.js';
 import type { Command, CommandResult } from '../api/protocol.js';
 import { districtViews } from './derive.js';
+import { titleCase } from './format.js';
+import type { ReadonlyTrackSnapshot } from '../api/track.js';
 import { h, setText } from './dom.js';
 import { createSyncGuard } from './sync-view.js';
 import { createLeftColumn } from './sidepanels.js';
@@ -56,6 +61,11 @@ export interface Panels {
   readonly root: HTMLElement;
   /** Feed every ClientStore change here. */
   update(state: Snapshot | null, status: SyncStatus): void;
+  /**
+   * Feed every track-stream change here (Stage 3, icathos/api/track-client.ts: `TrackStore.onChange`). With
+   * `null`, or never called, the chat thread and the team channel are "not in the feed yet".
+   */
+  updateTrack(track: ReadonlyTrackSnapshot | null, status: SyncStatus): void;
   /** The unit selected on the map (or `null`). */
   select(id: WorkerId | null): void;
   readonly selected: WorkerId | null;
@@ -78,6 +88,9 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
   let status: SyncStatus = 'connecting';
   let selected: WorkerId | null = null;
   let district: string | null = null;
+  let track: ReadonlyTrackSnapshot | null = null;
+  let trackStatus: SyncStatus = 'connecting';
+  const trackGuard = createSyncGuard();
   const guard = createSyncGuard();
 
   const topbar = createTopBar({
@@ -93,7 +106,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
 
   const send = opts.onCommand ? (c: Command) => opts.onCommand!(c) : undefined;
   const left = createLeftColumn();
-  const chat = createChatBar(send);
+  const chat = createChatBar();
   const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit') });
 
   const origin = h('div', { class: 'icp-origin', role: 'note', hidden: true });
@@ -154,20 +167,29 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       selectedDistrict: district,
       usage: state ? usageViews(state.usage, t, tz) : null,
     });
-    // The rundown, the team channel and the Approvals count are "not in the feed yet" (feed-labels.ts).
+    // The rundown and the Approvals count are "not in the feed yet" (feed-labels.ts).
     left.update(state !== null, state ? districtRows(state) : []);
     const unit = state ? unitView(state, selected, t, tz) : null;
     card.update(unit);
     const chief = state ? chiefOf(state) : null;
+    // The track stream: never "live" during its own gap either (the same guard, on its own positions).
+    const trackShown = trackGuard.shown(track, trackStatus);
     chat.update({
       chief: chief ? { id: chief.id, name: chief.name } : null,
       unit: unit ? { id: unit.id, name: unit.name } : null,
+      district: district ? { id: district, name: titleCase(district) } : null,
       ready: state !== null,
+      snapshot: state,
+      track,
+      trackLive: trackShown === 'live',
+      timeZone: tz,
     });
-    // Fixture data must say so on screen (api/README.md).
-    const fixture = state?.origin.kind === 'fixture';
-    origin.hidden = !fixture;
-    setText(origin, fixture ? state!.origin.label : '');
+    // Fixture data must say so on screen (api/README.md), from either stream.
+    // (The track's messages show only once there is a v1 snapshot, so its label does too.)
+    const labels = [state?.origin.kind === 'fixture' ? state.origin.label : null, state && track?.origin.kind === 'fixture' ? track.origin.label : null];
+    const said = [...new Set(labels.filter((l): l is string => l !== null))];
+    origin.hidden = said.length === 0;
+    setText(origin, said.join(' · '));
     root.dataset.status = shown;
   }
 
@@ -183,6 +205,11 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       if (selected && s && !s.workers.some((w) => w.id === selected)) selected = null;
       render();
       board.update(s, st);
+    },
+    updateTrack(t, st) {
+      track = t;
+      trackStatus = st;
+      render();
     },
     select,
     get selected() {
