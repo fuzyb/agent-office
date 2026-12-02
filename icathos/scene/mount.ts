@@ -13,10 +13,11 @@
 import * as THREE from 'three';
 import { UNIT } from '../assets/units.js';
 import { createFeedSource, type FeedSource } from './feed/source.js';
+import { daylightAt, hourSource, obeliskEnergy, ownerHour, type DayPhase } from './daylight.js';
 import { createClock, motionPreference, type MotionPreference } from './motion.js';
 import { createOverlay } from './overlay.js';
 import { createSelection, type Selection, type SelectionSource } from './selection.js';
-import { createSky } from './sky.js';
+import { createSky, setSkyLight } from './sky.js';
 import { createStage } from './stage.js';
 import { createUnitsLayer } from './world/units.js';
 
@@ -41,7 +42,7 @@ export interface SceneHandle {
 }
 
 export interface MountOptions {
-  /** URL query (motion=reduced|full, clock=manual). Defaults to location.search. */
+  /** URL query (motion=reduced|full, clock=manual, hour=0..24, tz=<IANA zone>). Defaults to location.search. */
   search?: string;
   /** Install window.__icathos test hooks (deterministic screenshots). */
   testHooks?: boolean;
@@ -66,6 +67,10 @@ declare global {
       shown(): { units: { id: string; state: string; sceneDesk: string | null; x: number; z: number }[]; stations: { id: string; state: string | null }[]; selected: string | null; status: string };
       /** Where a unit's body is on the page (CSS px), for a real mouse click; null if it is not on the map. */
       unitPoint(id: string): { x: number; y: number } | null;
+      /** Pin the time of day (0 to 24) for screenshots and recordings; null goes back to the owner's clock. */
+      setHour(hour: number | null): void;
+      /** The time of day shown and the obelisk's energy. */
+      daylight(): { hour: number; phase: DayPhase; light: number; energy: number };
       /** What the panels were last told is selected (the one app page only). */
       panelsSelected?(): string | null;
     };
@@ -79,7 +84,8 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
   const root = document.createElement('div');
   root.className = 'ic-scene';
   container.prepend(root);
-  root.appendChild(createSky());
+  const sky = createSky();
+  root.appendChild(sky);
   const world = document.createElement('div');
   world.className = 'ic-world';
   root.appendChild(world);
@@ -92,6 +98,23 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
   const stage = createStage(world);
   const units = createUnitsLayer(stage.citadel.stations);
   stage.scene.add(units.group);
+
+  // Day and night on the owner's clock (daylight.ts): re-read once a minute, stepping (nothing animates by itself)
+  const source = hourSource(search, clock.manual, Intl.DateTimeFormat().resolvedOptions().timeZone);
+  let pinned: number | null = 'pinned' in source ? source.pinned : null;
+  let hourNow = 13;
+  let shownKey = '';
+  const showDaylight = () => {
+    hourNow = pinned ?? ownerHour(Date.now(), 'timeZone' in source ? source.timeZone : 'UTC');
+    const key = hourNow.toFixed(4);
+    if (key === shownKey) return;
+    shownKey = key;
+    const d = daylightAt(hourNow);
+    setSkyLight(sky, d);
+    stage.citadel.setDaylight(d.light);
+    root.dataset.phase = d.phase;
+  };
+  showDaylight();
 
   const selection = createSelection(container, (id) => units.canSelect(id));
   const stopUnitSelection = selection.subscribe((d) => units.select(d.unitId));
@@ -129,6 +152,8 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
     // a snapshot (the first, or a resync's answer) places units where they are; only events make them walk
     units.sync(snapshot, clock.now(), kind === 'snapshot');
     overlay.sync(snapshot);
+    // the obelisk brightens as tasks land: the share of the snapshot's tasks that are done
+    stage.citadel.setEnergy(obeliskEnergy(snapshot.tasks));
     // the data's origin, from the feed itself: a fixture is always labelled as one
     tag.hidden = !showTag || snapshot.origin.kind !== 'fixture';
     tag.textContent = snapshot.origin.label;
@@ -150,7 +175,14 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
   };
   stage.renderer.domElement.addEventListener('click', onClick);
 
+  let minute = -1;
   stage.onFrame((seconds, reduced) => {
+    // the owner's clock, read when the minute turns
+    const m = Math.floor(Date.now() / 60_000);
+    if (pinned === null && m !== minute) {
+      minute = m;
+      showDaylight();
+    }
     // the fixture timeline and any replies due (resyncs and their coverage are the ClientStore's)
     feed.tick(seconds * 1000);
     units.update(seconds, reduced);
@@ -203,6 +235,16 @@ export function mountScene(container: HTMLElement, opts: MountOptions = {}): Sce
           selected: selection.current,
           status: feed.store.status,
         };
+      },
+      setHour(hour) {
+        pinned = hour === null ? null : Math.min(24, Math.max(0, hour));
+        minute = -1;
+        showDaylight();
+        frame();
+      },
+      daylight() {
+        const d = daylightAt(hourNow);
+        return { hour: hourNow, phase: d.phase, light: d.light, energy: stage.citadel.energy };
       },
       unitPoint(id) {
         const a = units.canSelect(id) ? units.anchor(id) : null;
