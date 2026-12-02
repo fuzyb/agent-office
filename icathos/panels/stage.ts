@@ -29,7 +29,7 @@ export function isCardState(s: WorkerState): boolean {
 /**
  * The unit card's reason for its disabled Pause and Resume buttons when it is given no way to the office
  * (no `control` channel). Pause and Resume are approved for Stage 3 (Sky's decision B,
- * fuzyb/ai-operations-hq#26 7331868919); the panels' default channel is the office's command route in
- * a browser, and "Pause and Resume aren't available in the desktop app yet." inside the shell.
+ * fuzyb/ai-operations-hq#26 7331868919); the panels' default channel is the office's command route, in a
+ * browser and inside the desktop shell (which forwards that one route, icathos/shell/office.ts).
  */
 export const PAUSE_UNAVAILABLE = "Pause and Resume aren't connected to the office here.";

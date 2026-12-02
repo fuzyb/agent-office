@@ -9,7 +9,7 @@ from `icathos/scene`) and guards it. Every decision is in a pure, tested module:
 | `protocol.ts` | Which file an `icathos://app/...` URL serves. Never anything outside the bundle, and only known types. |
 | `ipc.ts` | The one IPC channel (`icathos:command`): four unit commands, validated, from the app's own page only. |
 | `backend.ts` | How the backend is started: on the host's Node, never on Electron's executable. |
-| `office.ts` | Live data: which office (loopback only), which two read-only routes reach it, what the app gets back, and the sign-in window's rules. |
+| `office.ts` | Live data: which office (loopback only), which two read-only routes reach it, the one command route and what it carries (the desktop proof's file too), what the app gets back, and the sign-in window's rules. |
 | `app-protocol.ts` | The `icathos://app` callback: an exactly allowed office request goes to the office, and everything else is a bundle file or a 404. It's pure, with the office fetch injected, so it's tested without Electron. |
 | `main.ts` | Wires them to Electron. |
 | `preload.cts` | Exposes `window.icathos.command()` and nothing else. |
@@ -32,7 +32,7 @@ from `icathos/scene`) and guards it. Every decision is in a pure, tested module:
   - the payload is one of `talk`, `assign`, `pause` or `send-home`, with no extra fields;
   - ids are bounded and text is limited to 4,000 characters.
 - **No shell or filesystem access** reaches the page.
-- **Commands answer "not available yet"** until the Backend desk's command contract (`icathos/api`) lands. The unit card shows those buttons disabled, with that reason.
+- **The IPC's four unit commands answer "not available yet".** The app doesn't use them: Talk, Pause and Resume go to the office's command route through the app's own origin (see "The one write" below).
 - **The backend** runs as a separate process on the host's Node (26.13.1 here), never inside Electron:
   - never Electron's own executable;
   - `ELECTRON_*` variables are stripped from its environment.
@@ -45,7 +45,7 @@ With `ICATHOS_OFFICE_URL` set, the app reads that Agent Office's read-only obser
 
 **Which office:** only a loopback one, `http(s)://127.0.0.1` or `http(s)://localhost`, with an optional port and nothing else. Any other value is refused, and the app shows its labelled fixture.
 
-**What passes through:** exactly `GET /api/observer` and `GET /api/whoami`, from `icathos://app` only. It's decided on the **literal URL the callback sees, before any decoding or normalising**, so nothing refused is ever fetched:
+**What passes through (reads):** exactly `GET /api/observer` and `GET /api/whoami`, from `icathos://app` only. (The one write, the command route, is below.) It's decided on the **literal URL the callback sees, before any decoding or normalising**, so nothing refused is ever fetched:
 - **The path** is exactly one of the two: no dot segments, no encoded characters, no trailing slash, no fragment.
 - **`/api/whoami`** takes no query at all, not even an empty one.
 - **`/api/observer`** takes no query, or exactly one literal `resume=<value>`. No other key, no encoded key, no duplicate, no empty or malformed value. The value may be percent-encoded, and it decodes to the office's `<epoch>:<seq>` form.
@@ -64,6 +64,37 @@ With `ICATHOS_OFFICE_URL` set, the app reads that Agent Office's read-only obser
 - It's never handed to the app page, never put in the IPC, never logged, and never written anywhere else.
 
 `tests/shell/office.test.ts` and `office-literal.test.ts` hold each rule. The literal test drives the actual protocol callback with an injected office fetch, and checks zero fetches for every refusal.
+
+## The one write: Talk, Pause and Resume (Sky, fuzyb/ai-operations-hq#26 7340653569 and 7340781547)
+
+The app's Talk, Pause and Resume go to the office's command route, `POST /api/icathos/command` (`office.ts` `commandRoute` and `commandBodyProblem`, `app-protocol.ts`). Nothing else is written: no other route or method.
+
+**What passes:** decided on the **literal URL first**, then the app's headers, then the body, all before anything is sent.
+- **The URL** is exactly `icathos://app/api/icathos/command`: no query (not even `?`), no fragment, no trailing slash, no other spelling. Anything else isn't this route: it falls through to the bundle, a 404.
+- **At that URL**, the shell answers locally, sending nothing, unless all of these hold:
+  - the method is `POST` (else 405);
+  - `content-type` is `application/json` (with at most `; charset=utf-8`; else 415);
+  - `x-icathos` is `1` (else 403);
+  - the body is at most 8 KiB (the office's own limit; else 413, read no further) and UTF-8;
+  - it is a JSON object whose `type` is one the app sends today: `talk.send`, `worker.talk`, `worker.pause` or `worker.resume` (else 400). `approval.*`, `site.*` and `app.update` wait for S4-M6.
+- **No office set** (`ICATHOS_OFFICE_URL`): the shell answers in the route's own refusal shape, "This desktop app isn't connected to an office (ICATHOS_OFFICE_URL isn't set), so nothing was sent.", and sends nothing.
+
+**What the office gets:** the body's exact text, with only the shell's own headers (`commandRequestHeaders`):
+- `content-type: application/json`, `x-icathos: 1` and `accept: application/json`;
+- `origin: <the office's own origin>`, for the route's same-origin check (checked live: Electron's main-process `session.fetch` sends it as set);
+- this office run's **desktop proof** in `x-icathos-desktop-proof`, when the shell can read it.
+
+Nothing of the app's request is passed on: not its Cookie, Authorization, Origin, or a proof header of its own. The session's sign-in is added by Electron's session, as for the reads.
+
+**The answer** reaches the app with its status and body, and only the allowlisted headers. The office's refusals (busy, paused, the owner gate's 403, the rate limit) reach the panels as they are, and the panels say them in the office's words. An unreachable office is a 502 with no detail.
+
+**The desktop proof** (fuzyb/agent-office#63, `src/server/desktop-proof.ts`):
+- **Where:** `<office data folder>/desktop-proof.key`. The data folder is `ICATHOS_OFFICE_DATA_DIR` when set (an absolute path; a relative one sends no proof), else the office's own default, `<AGENT_OFFICE_HOME or ~/agent-office>/.agent-office`.
+- **How it's read:** in the main process, fresh for each command (the office writes a new key at every start). It must be a regular file of at most 1 KiB holding one base64url key; anything else is no proof.
+- **Without a proof,** the command still goes, and the office refuses its desktop-only commands, saying so. None of today's four types is desktop-only.
+- **Where it never goes:** not to the app, the preload, the IPC, a log, a test or any evidence. `tests/shell/command-forward.test.ts` uses a fixed placeholder, and checks that no renderer file names the proof.
+
+`tests/shell/command-forward.test.ts` holds each rule. It drives the actual protocol callback with injected office calls, and checks **zero office requests** for every refused variant (path, method, content type, `x-icathos`, size, encoding, JSON shape, type, no office), and exactly one, with exactly those headers and that body, for each allowed command.
 
 ## Install (owner-run) and use
 
