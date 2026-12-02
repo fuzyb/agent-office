@@ -20,7 +20,8 @@ import type { Worker } from '../../api/model.js';
 import type { ClientMessage, ServerMessage } from '../../api/protocol.js';
 import { handleClientMessage } from '../../server/adapter.js';
 import type { FakeBackend } from '../../server/fake-adapter.js';
-import { FIXTURE_NOW, createFixtureBackend } from '../../server/fixtures.js';
+import { FIXTURE_NOW, createFixtureApprovals, createFixtureBackend } from '../../server/fixtures.js';
+import type { ReadonlyApprovalsSnapshot } from '../../api/approvals.js';
 
 /** How a state change reached the map: a snapshot places units where they are; events make them walk. */
 export type ChangeKind = 'snapshot' | 'events' | 'status';
@@ -50,6 +51,19 @@ export interface FeedSource {
   injectGap(ahead?: number): void;
   /** Teardown: close any connection and stop any timer. Safe to call more than once. */
   dispose(): void;
+  /**
+   * The API v2 approvals stream this feed carries (icathos/api/approvals.ts): the contract's fixture with the
+   * fixture feed (labelled so), the office's own with the live feed (icathos/server/live-approvals.ts, from the same
+   * observer frames). The panels' Approvals button and tray read it.
+   */
+  readonly approvals: ApprovalsFeed;
+}
+
+/** One approvals stream: the latest snapshot, and a way to hear it change. */
+export interface ApprovalsFeed {
+  readonly state: ReadonlyApprovalsSnapshot;
+  /** Hear every change; returns a function that stops hearing them. */
+  subscribe(fn: (state: ReadonlyApprovalsSnapshot) => void): () => void;
 }
 
 /** The fixture feed, with what its tests look at. */
@@ -154,6 +168,8 @@ export function createFeedSource(): FixtureFeedSource {
     dispose() {},
     backend,
     sent,
+    // the contract's fixture approvals (origin "fixture", labelled on screen); they don't change
+    approvals: { state: createFixtureApprovals(), subscribe: () => () => undefined },
     tick(ms) {
       if (!connected) {
         store.connect();
