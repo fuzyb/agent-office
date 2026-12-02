@@ -228,7 +228,8 @@ test('registered once, POST, behind the session check; the route reaches no more
   assert.deepEqual(ours, [icathosRoutes.command]);
   assert.ok(routes.indexOf(icathosRoutes.command) > routes.findIndex((r: { auth: string }) => r.auth === 'session'), 'among the signed-in routes');
   const src = readFileSync(path.join(import.meta.dirname, '..', 'src', 'server', 'http', 'routes', 'icathos.ts'), 'utf8').replace(/^\s*(\/\/|\*).*$/gm, '');
-  for (const banned of ['resume(', 'kill(', 'spawn(', 'sendHome', 'merge', 'dispatch', 'queue', 'wakeAll', 'broadcast(', 'toFloor(', 'writeFile', 'child_process', 'process.env', 'Access-Control']) {
+  // The owner's merge (S4-M3) goes through floor.ownerMerge; the automatic merge and GitHub's own merge never do.
+  for (const banned of ['resume(', 'kill(', 'spawn(', 'sendHome', 'MergeService', 'GitHub.merge', 'gh pr merge', '.merge.', 'dispatch', 'queue', 'wakeAll', 'broadcast(', 'toFloor(', 'writeFile', 'child_process', 'process.env', 'Access-Control']) {
     assert.equal(src.includes(banned), false, `the route mentions ${banned}`);
   }
 });
