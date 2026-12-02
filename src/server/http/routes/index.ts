@@ -23,6 +23,7 @@ export const routes: readonly Route[] = [
   authRoutes.link,
   authRoutes.logout,
   pageRoutes.health,
+  pageRoutes.version,
   pageRoutes.assets,
   pageRoutes.login,
   pageRoutes.claim,
