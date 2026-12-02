@@ -8,7 +8,7 @@ import { stationBrief } from '../stations.js';
 import type { PromptSource } from '../prompts.js';
 import type { GhAs } from '../signins.js';
 import type { ServiceOwner } from '../services.js';
-import { addUsage, newTracker, scanTracker, trackerUsage, zeroUsage, type Ledger } from '../usage.js';
+import { newTracker, scanSession, type Ledger } from '../usage.js';
 import { PtyHost, SCROLLBACK, type Adopted, type Pty } from '../ptys.js';
 import { configuredProvider, providerCommand, validateWorkerEffort, validateWorkerModel } from '../agents.js';
 import { ScrollbackStore, searchTerminal, terminalTail } from '../history.js';
@@ -118,6 +118,7 @@ export class WorkerManager {
       emit: (w) => this.emitUpdate(w),
       persist: () => this.persist(),
       setStatus: (w, status) => this.setStatus(w, status),
+      markStatus: (w, status) => void (this.ledger.turns.status(w, status), (w.info.status = status)), // the turn ledger hears it first
       resume: (id, prompt) => this.resume(id, prompt),
       cwd: (info) => workerCwd(this.dir, info),
       command: (info) => this.command(info),
@@ -302,7 +303,7 @@ export class WorkerManager {
       activity: prompt ? truncate(prompt, 80) : undefined,
       meeting: meeting?.id,
     };
-    const w = newWorker(info, newTracker());
+    const w = newWorker(info, newTracker(), undefined, true); // a new session: its first turn counts from 0 (usage-turns.ts)
     w.owner = owner;
     this.workers.set(id, w);
     if (info.prompt) this.tasks.notePrompt(w, info.prompt);
@@ -386,6 +387,7 @@ export class WorkerManager {
     if (!w) return {};
     this.workers.delete(id);
     this.tasks.forget(id);
+    this.ledger.turns.forget(id); // a turn it was on ends now, as stopped (usage-turns.ts)
     clearTimeout(w.scanTimer);
     const proc = w.pty;
     w.pty = undefined; // so the exit handler knows this worker is gone and stays quiet
@@ -649,7 +651,7 @@ export class WorkerManager {
     // Its folder was deleted meanwhile: it waits, marked lost, for someone to rebuild it or send it home.
     if (this.worktrees.checkLost(w)) {
       clockWork(info, 'exited');
-      info.status = 'exited';
+      this.ctx.markStatus(w, 'exited');
       this.emitUpdate(w);
       return;
     }
@@ -829,7 +831,7 @@ export class WorkerManager {
       }
       info.exitCode = exitCode;
       clockWork(info, 'exited');
-      info.status = 'exited';
+      this.ctx.markStatus(w, 'exited'); // a turn cut off here ends now, as crashed
       const hint = info.kind === 'shell' ? ' — press R to restart' : info.sessionId ? ' — press R to resume' : '';
       const msg = `\r\n\x1b[2m[${info.name} exited with code ${exitCode}${hint}]\x1b[0m\r\n`;
       term.write(msg);
@@ -856,7 +858,7 @@ export class WorkerManager {
     const what = this.command(w.info);
     const msg = `\r\n\x1b[31mFailed to start ${what}: ${message}\x1b[0m\r\n`;
     clockWork(w.info, 'exited');
-    w.info.status = 'exited';
+    this.ctx.markStatus(w, 'exited');
     w.info.exitCode = -1;
     w.term?.write(msg);
     if (w.viewers.size) this.events.data(w.info.id, msg, [...w.viewers.keys()]);
@@ -888,15 +890,7 @@ export class WorkerManager {
       return;
     }
     if (!usage?.transcript || !w.tracker.transcript || this.workers.get(w.info.id) !== w) return;
-    try {
-      if (!scanTracker(w.tracker)) return;
-    } catch {
-      return; // an unreadable transcript is retried on the next scan
-    }
-    const before = w.info.usage ?? zeroUsage();
-    const after = trackerUsage(w.tracker);
-    w.info.usage = after;
-    this.ledger.add(addUsage(after, before, -1));
+    if (!scanSession(w.info, w.tracker, this.ledger)) return; // see usage.ts
     this.emitUpdate(w);
     this.persist();
   }
@@ -911,6 +905,7 @@ export class WorkerManager {
 
   private setStatus(w: Worker, status: WorkerStatus) {
     if (w.info.status === status) return;
+    this.ledger.turns.status(w, status); // a turn starts or ends here (usage-turns.ts); the old status is still on w
     if (w.info.status === 'needs_input') w.leftNeedsInputAt = Date.now();
     clockWork(w.info, status);
     w.info.status = status;

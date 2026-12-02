@@ -8,7 +8,7 @@ import type { Command } from '../../api/protocol.js';
 import { DISTRICT_BAR_LABEL, LAST_MESSAGE_AGE, NOT_IN_FEED, providerUsageLabel } from '../../panels/feed-labels.js';
 import { FIXTURE_NOW, FIXTURE_SNAPSHOT } from '../../panels/fixture-snapshot.js';
 import { deepFreeze } from '../../panels/freeze.js';
-import { chiefOf, districtRows, MESSAGE_HIDDEN, NO_MESSAGE, shownState, unitView } from '../../panels/side-view.js';
+import { chiefOf, districtRows, MESSAGE_HIDDEN, NO_MESSAGE, PAUSED_NOTE, shownState, UNAVAILABLE_TITLE, unitView } from '../../panels/side-view.js';
 import { resultText } from '../../panels/unitcard.js';
 
 const TZ = 'America/New_York';
@@ -58,23 +58,40 @@ test('a Codex unit: provider usage shared by all Codex workers, unknown; a needs
   assert.equal(u.usage, 'session unknown · weekly unknown · today unknown');
 });
 
-test('Stage 2: a paused (or idle, starting, unknown) worker reads "State unavailable", never "Paused"', () => {
-  for (const st of ['paused', 'idle', 'starting', 'unknown'] as const) assert.equal(shownState(st), 'unavailable');
+test('Stage 3: a worker the feed reports paused reads "Paused", with its look, its note and its last message', () => {
+  assert.equal(shownState('paused'), 'paused');
   const u = unitView(S, 'fx-paused', FIXTURE_NOW, TZ)!;
-  assert.deepEqual([u.state, u.stateLabel], ['unavailable', 'State unavailable']);
-  assert.equal(u.lastMessage, null, 'its own "Paused, work saved" is not shown');
-  // Review of #26, finding 3: the card says the message is hidden, never "No message reported yet".
-  assert.equal(u.lastMessageNote, "Message hidden: its state isn't shown in Stage 2");
-  assert.equal(u.lastMessageNote, MESSAGE_HIDDEN);
-  const { id: _id, ...shown } = u;
-  assert.doesNotMatch(JSON.stringify(shown), /paus/i);
+  assert.deepEqual([u.state, u.stateLabel, u.stateTitle], ['paused', 'Paused', `Paused, reported by ${worker('fx-paused').stateSource}.`]);
+  assert.equal(u.stateNote, 'Paused by the owner: it takes no new turn until it is resumed.');
+  assert.equal(u.stateNote, PAUSED_NOTE);
+  assert.equal(u.lastMessage, 'Paused, work saved', 'its own last message is shown: its state is');
+  assert.equal(u.blocker, null);
+  // Only the feed's state says "Paused": the same worker reported working has no paused look or note.
+  const working = unitView(snap({ workers: S.workers.map((w) => (w.id === 'fx-paused' ? { ...w, state: 'working' as const } : w)) }), 'fx-paused', FIXTURE_NOW, TZ)!;
+  assert.deepEqual([working.state, working.stateLabel, working.stateNote], ['working', 'Working', null]);
+  for (const st of ['working', 'needs-you', 'done'] as const) assert.equal(unitView(snap({ workers: S.workers.map((w) => (w.id === 'fx-builder' ? { ...w, state: st } : w)) }), 'fx-builder', FIXTURE_NOW, TZ)!.stateNote, null);
 });
 
-test('a unit that reported no message says so; a hidden-state unit with no message says that too', () => {
+test('Stage 2 still: an idle, starting or unknown worker reads "State unavailable", its message hidden', () => {
+  for (const st of ['idle', 'starting', 'unknown'] as const) {
+    assert.equal(shownState(st), 'unavailable');
+    const u = unitView(snap({ workers: S.workers.map((w) => (w.id === 'fx-builder' ? { ...w, state: st, lastMessage: 'Idle, waiting' } : w)) }), 'fx-builder', FIXTURE_NOW, TZ)!;
+    assert.deepEqual([u.state, u.stateLabel, u.stateTitle, u.stateNote], ['unavailable', 'State unavailable', UNAVAILABLE_TITLE, null]);
+    assert.equal(u.lastMessage, null, 'its words are not shown');
+    // Review of #26, finding 3: the card says the message is hidden, never "No message reported yet".
+    assert.equal(u.lastMessageNote, MESSAGE_HIDDEN);
+    assert.doesNotMatch(JSON.stringify(u), /paus/i, `${st}: nothing on the card says paused`);
+  }
+  assert.equal(MESSAGE_HIDDEN, "Message hidden: its state isn't shown in Stage 2");
+});
+
+test('a unit that reported no message says so, whatever its state', () => {
   const quiet = unitView(snap({ workers: S.workers.map((w) => (w.id === 'fx-builder' ? { ...w, lastMessage: null } : w)) }), 'fx-builder', FIXTURE_NOW, TZ)!;
   assert.deepEqual([quiet.lastMessage, quiet.lastMessageNote], [null, NO_MESSAGE]);
   const quietPaused = unitView(snap({ workers: S.workers.map((w) => (w.id === 'fx-paused' ? { ...w, lastMessage: null } : w)) }), 'fx-paused', FIXTURE_NOW, TZ)!;
   assert.deepEqual([quietPaused.lastMessage, quietPaused.lastMessageNote], [null, 'No message reported yet.']);
+  const quietIdle = unitView(snap({ workers: S.workers.map((w) => (w.id === 'fx-builder' ? { ...w, state: 'idle' as const, lastMessage: null } : w)) }), 'fx-builder', FIXTURE_NOW, TZ)!;
+  assert.deepEqual([quietIdle.lastMessage, quietIdle.lastMessageNote], [null, 'No message reported yet.']);
 });
 
 test('no task, a dangling task link, and unreported progress are each said plainly, never 0%', () => {

@@ -15,7 +15,7 @@ import './preview.css';
 import { mountPanels } from '../index.js';
 import type { SyncStatus } from '../../api/client.js';
 import type { ReadonlySnapshot as Snapshot } from '../../api/events.js';
-import type { ProviderUsage } from '../../api/model.js';
+import type { FactSource, ProviderUsage, WorkerState } from '../../api/model.js';
 import type { Command, CommandResult } from '../../api/protocol.js';
 import { deepFreeze } from '../freeze.js';
 import { FIXTURE_NOW, FIXTURE_SNAPSHOT } from '../fixture-snapshot.js';
@@ -47,6 +47,11 @@ declare global {
       setTrackStatus(status: SyncStatus): void;
       /** Add one media reference, the way a `media.added` event would (fixture driver; tests only). */
       addMedia(ref: DeepReadonly<MediaRef>): void;
+      /**
+       * Report one worker's state, the way a `worker.updated` event would (fixture driver; tests only).
+       * The live adapter reports `paused` from the office's Pause with the source `command`.
+       */
+      setWorkerState(id: string, state: WorkerState, stateSource?: FactSource): void;
     };
   }
 }
@@ -133,5 +138,13 @@ window.__icathosPanels = {
   addMedia(ref) {
     media = deepFreeze([...structuredClone(media), structuredClone(ref)]);
     panels.refresh();
+  },
+  setWorkerState(id, state, stateSource) {
+    snap = deepFreeze({
+      ...snap,
+      seq: snap.seq + 1,
+      workers: snap.workers.map((w) => (w.id === id ? { ...structuredClone(w), state, stateSource: stateSource ?? w.stateSource, blocker: state === 'needs-you' ? w.blocker : null } : w)),
+    });
+    panels.update(snap, status);
   },
 };

@@ -123,8 +123,10 @@ test("Pause and Resume: the office's answers, read honestly", async () => {
 });
 
 test('Pause and Resume in words, and inside the desktop shell', () => {
-  assert.equal(controlText('worker.pause', 'Builder 2', { kind: 'done' }), "Paused Builder 2: it takes no new turn until you resume it. A turn already running isn't interrupted.");
-  assert.equal(controlText('worker.resume', 'Builder 2', { kind: 'done' }), 'Resumed Builder 2. Nothing is sent; it takes its next turn when someone talks to it.');
+  // Accepted is said as accepted, never as a state: "Paused" is the feed's to say (stage.ts).
+  assert.equal(controlText('worker.pause', 'Builder 2', { kind: 'done' }), "Pause accepted for Builder 2: it takes no new turn until you resume it. A turn already running isn't interrupted.");
+  assert.equal(controlText('worker.resume', 'Builder 2', { kind: 'done' }), 'Resume accepted for Builder 2. Nothing is sent; it takes its next turn when someone talks to it.');
+  assert.doesNotMatch(controlText('worker.pause', 'Builder 2', { kind: 'done' }), /\bpaused\b/i);
   assert.equal(controlText('worker.pause', 'Builder 2', { kind: 'error', code: 'invalid-transition', message: 'Builder 2 is already paused' }), 'Not paused: Builder 2 is already paused');
   assert.equal(controlText('worker.resume', 'Builder 2', { kind: 'error', code: 'invalid-transition', message: 'Builder 2 is not paused' }), 'Not resumed: Builder 2 is not paused');
   assert.equal(PAUSE_NOT_IN_SHELL, "Pause and Resume aren't available in the desktop app yet.");
