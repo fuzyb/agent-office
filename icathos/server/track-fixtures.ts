@@ -1,5 +1,5 @@
 // FIXTURE DATA for the track stream: districts, a milestone, chat and team-channel messages, media
-// references, shipped pull requests and a pause request, written against the v1 fixtures
+// references, shipped pull requests, a pause request and stand-ups, written against the v1 fixtures
 // (fixtures.ts: the same FIXTURE_NOW, workers and tasks). None of it describes a real worker,
 // message, pull request or file. Every snapshot says `origin.kind: 'fixture'`, and the pull
 // request numbers point at `example/fixture`, not a real repository.
@@ -52,5 +52,25 @@ export function createFixtureTrackBackend(
 
   // Reviewer H was paused mid-turn: it pauses when this turn ends.
   t.requestPause('fx-reviewer');
+
+  // Stand-ups at the Icathos war table, as the office's meeting room would report them: one that
+  // finished this morning, and one running now (the Chief at the head, two units seated).
+  t.putStandUp({
+    id: 'fx-su-1', district: 'icathos', title: 'Review panel: the scene skeleton', kind: 'review', status: 'done',
+    seats: [
+      { workerId: 'fx-reviewer', name: 'Reviewer H', part: 'Lead reviewer' },
+      { workerId: 'fx-designer', name: 'Designer', part: 'Visual' },
+    ],
+    round: 1, rounds: 1, startedAt: at(150), endedAt: at(120), source: fixture,
+  });
+  t.putStandUp({
+    id: 'fx-su-2', district: 'icathos', title: 'Morning stand-up: Stage 3 plan', kind: 'lead', status: 'running',
+    seats: [
+      { workerId: 'fx-chief', name: 'Claude Chief', part: 'Lead' },
+      { workerId: 'fx-builder', name: 'Builder 2', part: 'Builder' },
+      { workerId: 'fx-designer', name: 'Designer', part: 'Designer' },
+    ],
+    round: 1, rounds: 2, startedAt: at(6), endedAt: null, source: fixture,
+  });
   return t;
 }

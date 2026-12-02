@@ -273,11 +273,206 @@
   color: var(--icp-faint);
 }
 
+/* A unit's screenshots and recordings, as tiles in the media box (scrolls sideways when there are many). */
+.icp-media[data-media='tiles'] {
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 6px;
+  border-style: solid;
+  border-color: rgba(126, 232, 255, 0.22);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.icp-tile {
+  flex: 1 0 120px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 180px;
+  height: 100%;
+  padding: 4px 8px 4px 4px;
+  border-radius: 8px;
+  border: 1px solid #2c3150;
+  background: #121626;
+  color: var(--icp-soft);
+  text-align: left;
+}
+
+.icp-tile:hover {
+  border-color: rgba(126, 232, 255, 0.45);
+}
+
+.icp-thumb {
+  flex: none;
+  width: 40px;
+  height: 100%;
+  min-height: 36px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: #0b0e1a;
+}
+
+.icp-thumb-none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #7ee8ff;
+  font-size: 15px;
+  border: 1px dashed rgba(126, 232, 255, 0.3);
+  box-sizing: border-box;
+}
+
+.icp-tile-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.icp-tile-title {
+  font-size: 11.5px;
+  color: var(--icp-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icp-tile-cap {
+  font-size: 10.5px;
+  color: var(--icp-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .icp-actions {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
   margin-top: 12px;
+}
+
+.icp-actions .icp-btn {
+  padding-left: 2px;
+  padding-right: 2px;
+  font-size: 12px;
+}
+
+/* The district's progress items (task progress summed over its tasks). */
+.icp-items {
+  margin-top: 6px;
+}
+
+.icp-items-value {
+  color: #c9a9ff;
+}
+
+.icp-bar-items {
+  height: 3px;
+  margin-top: 3px;
+}
+
+.icp-bar-items .icp-bar-fill {
+  background: var(--icp-violet);
+}
+
+/* ── The media viewer: a dialog over the map ──────────────────────────────── */
+.icp-viewer {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(4, 6, 14, 0.72);
+}
+
+.icp-viewer[hidden] {
+  display: none;
+}
+
+.icp-viewer-box {
+  width: min(960px, calc(100% - 80px));
+  height: min(680px, calc(100% - 80px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: rgba(10, 12, 24, 0.96);
+}
+
+.icp-viewer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.icp-viewer-title {
+  margin: 0;
+  font-family: var(--icp-font-head);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.icp-viewer-cap {
+  font-size: 12px;
+  color: var(--icp-dim);
+}
+
+.icp-viewer-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-radius: 10px;
+  background: #070912;
+  border: 1px solid #1f2440;
+  display: grid;
+  /* safe: a zoomed file larger than the stage still scrolls to its top-left corner */
+  place-items: safe center;
+}
+
+.icp-viewer-img,
+.icp-viewer-video {
+  display: block;
+  max-width: none;
+}
+
+.icp-viewer-video {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.icp-viewer-none {
+  text-align: center;
+  color: var(--icp-faint);
+  font-size: 13px;
+  max-width: 360px;
+}
+
+.icp-viewer-kind {
+  font-size: 34px;
+  color: #7ee8ff;
+  opacity: 0.6;
+}
+
+.icp-viewer-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.icp-vbtn {
+  min-width: 36px;
+  padding: 6px 10px;
+}
+
+.icp-zoom-text {
+  min-width: 72px;
+  font-size: 12px;
+  color: var(--icp-soft);
+  font-variant-numeric: tabular-nums;
 }
 
 .icp-btn {
@@ -423,8 +618,13 @@
   padding: 10px 14px;
   font-size: 12px;
   line-height: 1.6;
-  max-height: 120px;
-  overflow-y: auto;
+}
+
+.icp-channel-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
 }
 
 .icp-channel-h {
@@ -437,13 +637,70 @@
   color: var(--icp-faint);
 }
 
+/* The message logs: the team channel's lines, and the chat bar's thread with its target. They scroll,
+   newest at the bottom, so the bottom row keeps its height. */
+.icp-channel-lines,
+.icp-thread {
+  max-height: 78px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #343a55 transparent;
+}
+
+.icp-thread {
+  font-size: 12px;
+  line-height: 1.55;
+  margin: 2px 0 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(126, 232, 255, 0.12);
+}
+
+.icp-chat .icp-thread-h {
+  font-size: 10.5px;
+  margin: 0;
+}
+
+.icp-channel-lines {
+  max-height: 96px;
+}
+
+.icp-line {
+  color: var(--icp-soft);
+}
+
+.icp-line-time {
+  color: var(--icp-faint);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.icp-line-text {
+  color: var(--icp-text);
+}
+
+.icp-line-media {
+  color: var(--icp-faint);
+  font-size: 11px;
+}
+
+.icp-party {
+  color: #c9cde0;
+}
+
+.icp-feed-empty {
+  color: var(--icp-faint);
+}
+
 .icp-claude { color: var(--icp-claude); }
 .icp-codex { color: var(--icp-codex); }
 
-/* Not live: the side panels' figures are the last synced ones too. */
+/* Not live: the side panels' figures are the last synced ones too; so are the track stream's lines
+   when its own store isn't live. */
 .icp-overlay[data-status='resyncing'] .icp-left,
 .icp-overlay[data-status='resyncing'] .icp-unit-body,
-.icp-overlay[data-status='resyncing'] .icp-channel-lines {
+.icp-overlay[data-status='resyncing'] .icp-channel-lines,
+.icp-channel-lines[data-live='false'],
+.icp-thread[data-live='false'] {
   opacity: 0.55;
   filter: grayscale(0.6);
 }

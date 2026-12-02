@@ -20,6 +20,8 @@ const panels = mountPanels(document.getElementById('app')!, {
   onCommand: (command) => sendCommand(command), // resolves with the contract's CommandResult
 });
 const store = new ClientStore({ send, onChange: (state, status) => panels.update(state, status) });
+// Stage 3, once fuzyb/agent-office#40 is on main: the track stream (messages) beside it
+const tstore = new TrackStore({ send: sendTrack, onChange: (track, status) => panels.updateTrack(track, status) });
 // when the player clicks a unit on the map:
 panels.select(workerId);
 ```
@@ -38,10 +40,18 @@ panels.select(workerId);
   map's own `icathos:select-request`, so the map highlights the unit and its `icathos:selection`
   answer reaches the unit card. Without `onSelectWorker` (the preview, which has no map) the panels
   select the unit themselves. Nothing changes on the Scene side.
-- `onCommand(command)` sends the unit card's and chat bar's commands (`worker.talk`,
-  `worker.send-home`) and resolves with the contract's `CommandResult`. Without it the panels have no
-  command channel, and Send and Send home say so. Every result, including a refusal such as `busy` or
-  `not-available`, is said on screen; a refused chat message stays in the box.
+- `updateTrack(track, status)` takes exactly what the track stream's `TrackStore.onChange` gives
+  (Stage 3, fuzyb/agent-office#40). The chat bar's thread and the team channel read its messages.
+  Without it (or with `null`), both say "not in the feed yet", never "no messages". Its own status
+  gets the same never-live-during-a-gap guard as the v1 store; not live, the lines are dimmed and
+  say "not live". Nothing from it shows before the first v1 snapshot.
+- `media()` (option): every media reference the feed has (the track stream's `media`, typed by
+  `icathos/api/track.ts`), until the panels read it from the track stream. Without it, the card says
+  screenshots and recordings are "not in the feed yet".
+- `onCommand(command)` sends the unit card's commands (`worker.send-home`) and resolves with the
+  contract's `CommandResult`. Without it the panels have no command channel, and Send home says so.
+  Every result, including a refusal such as `busy` or `not-available`, is said on screen. The chat
+  bar sends nothing: live Talk (`talk.send`) waits for the owner's decision.
 - `setReducedMotion(r)` follows the scene's `?motion=reduced`; the system setting and the scene's
   `ic-reduced-motion` class already turn transitions off.
 - Every class is prefixed `icp-`; the stylesheets (`panels.css`, `side.css`) are imported by `index.ts`.
@@ -77,11 +87,16 @@ panels.select(workerId);
   Pause moves to Stage 3, so "paused" is never shown as a state, label or count, even when a worker
   reports it: no district says "paused"; a unit in any state but those three reads "State
   unavailable", and its own last message (which can describe that state) is left off its card and the
-  team channel, the card saying "Message hidden: its state isn't shown in Stage 2" instead; and the unit card's Pause button stays disabled with "Pause comes later".
+  team channel, the card saying "Message hidden: its state isn't shown in Stage 2" instead. **Pause and
+  Resume** are approved for Stage 3 (Sky's decision B, fuzyb/ai-operations-hq#26 7331868919), and the
+  unit card has both buttons. They stay disabled, sharing one reason ("Pause and Resume wait for the
+  office's Pause, which Backend is building."), and no paused state is shown until the office's Pause
+  lands.
 - **Fixture data says so on screen** (the `origin.label` note under the top bar) until Backend's
   read-only live feed lands.
 - **Until Backend adds the feeds, the panels use the labels both Chiefs agreed** (`feed-labels.ts`):
-  - **Approvals count, team channel and rundown:** "not in the feed yet". No derived counts are shown.
+  - **Approvals count and rundown:** "not in the feed yet". No derived counts are shown. The team
+    channel and the chat thread say it when the track stream (or its `chat` or `team` feed) is absent.
   - **District bars:** "tasks done / total" (task completion), never "milestone progress".
   - **Usage, on the unit card and the top bar:** "provider usage, shared by all Claude/Codex workers",
     never "this worker's usage".
@@ -92,8 +107,10 @@ panels.select(workerId);
 - **A command known to be unavailable is disabled, with its reason, and can't be clicked.** It gets
   the native `disabled` attribute and its reason in the tooltip and a described-by note, and the side
   panels show that reason as text under the buttons. That covers Approvals (not in the feed yet),
-  Update & restart (no command until Stage 4), Assign (the office has no assign command), Pause (comes
-  later), District talk (not in the API), and Send / Send home when there's no command channel.
+  Update & restart (no command until Stage 4), Assign (the office has no assign command), Pause and
+  Resume (until the office's Pause lands), Send and the message box (live Talk waits for the owner's
+  decision), and Send home when there's no command channel. The media viewer's zoom buttons are
+  disabled too, with their reason, when there's no screenshot file to zoom.
   Nothing here merges anything (merging is Stage 4).
 - Data reaches the DOM through `textContent` only (a test bans `innerHTML`).
 - Keyboard: every available control is reachable with Tab, with a visible cyan focus ring, and data
@@ -108,10 +125,14 @@ panels.select(workerId);
 | Districts | the `district` ids on workers and tasks, most workers in a Stage 2 state first; names and milestones are "not in the feed yet" (tooltips and accessible names say so) |
 | Approvals count | "not in the feed yet" (no count is derived) |
 | Rundown | "not in the feed yet": the four tiles are empty ("—") |
-| Districts panel | "tasks done / total" per district (task completion); no milestone is claimed |
+| Districts panel | "tasks done / total" per district (task completion); no milestone is claimed. Below it, **progress items done / planned**: `task.progress` summed over the district's tasks that report any, with how many do ("5 of 5 tasks report progress"). For live tasks, that progress is each worker's definition-of-done checklist (Sky's decision F: items ticked ÷ total). A district where no task reports progress has no items bar, never an empty 0% |
+| Task progress | `task.progress`. When its label is `Definition of done` (the office's checklist), it reads "4 of 6 definition-of-done items ticked"; otherwise "3 of 5 steps done · Lighting"; none is "No progress reported", never 0% |
+| Unit card media | the media references (`icathos/api/track.ts`) on the unit's current task or made by it, oldest first (the `media()` option): one tile each, with its title, role, kind and time. A same-origin `/api/icathos/media/<id>` file shows as a thumbnail; anything else (`null`, or any URL the contract's `isMediaUrl` refuses) reads "not served yet" and is never loaded. A tile opens the viewer. No source: "Screenshots and recordings are not in the feed yet"; none for this unit: "No screenshot or recording reported yet" |
+| Media viewer | a dialog over the map: the file at Fit; zoom out, Fit, 100% and zoom in (buttons, `-`, `0`, `+`, Ctrl+wheel); previous and next through the unit's files; Close or Escape returns focus to the tile. Without a served screenshot the zoom buttons are disabled with their reason. Tab stays inside the dialog |
 | Unit card | the selected worker: name, role and provider; its state (Working, Needs you, Done, or "State unavailable"); its blocker; its linked task's title and `progress` ("No task linked", "Its task is not in the snapshot" and "No progress reported" are said as such, never 0%); `lastMessage`, with its age "unknown"; and "provider usage, shared by all Claude/Codex workers" |
-| Team channel | "not in the feed yet" |
-| Chat targets | "Chief" is a worker whose role is chief (Claude first); the unit is the selection; "District" is unavailable (no command) |
+| Team channel | the track stream's `messages` with `channel === 'team'`: time (owner's zone), from → to (coloured by the unit's provider when the v1 snapshot has it), text, and an attachment count; the newest 20, scrolled to the newest. "not in the feed yet" without the stream or its `team` feed; "No worker-to-worker messages yet." when the feed is on and empty |
+| Chat thread | the owner's `chat` messages with the current target, both ways, oldest first (the contract's `threadWith` rule). "not in the feed yet" without the stream or its `chat` feed; "No messages with … yet." when empty |
+| Chat targets | "Chief" is a worker whose role is chief (Claude first); the unit is the selection; the district is the one in view in the top bar (its id in title case). All three only choose the thread: Send is disabled until live Talk |
 
 ## The contract: icathos/api, on main
 
@@ -134,6 +155,25 @@ The panels consume `icathos/api/` and never redefine it. The Backend desk's cont
 nothing taken from the API but its types and its two display helpers. `tests/panels/api-usage.test.ts`
 runs against the real helpers: no other panel decides freshness, resets or days, and an unknown time
 zone reads unknown.
+
+## The track stream: on the contract
+
+Backend's Stage 3 contract (`icathos/api/track.ts`, fuzyb/agent-office#40) is on `main`.
+- The chat thread and the team channel read `ReadonlyTrackSnapshot`, `TrackMessage` and `Party` from it.
+- The thread is the contract's own `threadWith`; `shim.test.ts` allows that value import (and
+  `isMediaUrl`, below) beside the two usage helpers.
+- The preview reads the backend's own track fixture (`createFixtureTrackBackend()`).
+- The temporary mirror (`track-shim.ts`) and its copied fixture (`track-fixture.ts`) are deleted;
+  `tests/panels/talk-view.test.ts` checks they're gone.
+
+## Media references: on the contract
+
+- The panels import `MediaRef`, `MediaKind` and `MediaRole` from `icathos/api/track.ts`, and load a
+  file only when the contract's own `isMediaUrl` accepts its URL (`media-view.ts` `servedUrl`).
+- The preview reads the backend's own track fixture (`createFixtureTrackBackend().trackSnapshot().media`).
+- There's no mirror and no copied fixture; `tests/panels/media-view.test.ts` checks they're gone.
+- The `media()` option stands in until the panels read `media` from the track stream they already take
+  through `updateTrack`. Then it goes.
 
 ## What came from the Scene desk's HUD branch (reference only)
 
@@ -158,12 +198,16 @@ adapted:
 - **Update & restart**: no command (Stage 4, owner-gated).
 - **The rundown**: no Chief-written briefing (what shipped overnight, blockers in words, the time it was
   written). The panel says "not in the feed yet" until one exists.
-- **The team channel**: no worker-to-worker messages (from, to, text, time). The panel says "not in
-  the feed yet" until they exist.
+- **The team channel and the chat thread**: in the track stream (`icathos/api/track.ts`). The app page shows them once the Scene desk feeds a `TrackStore` to
+  `updateTrack`; until then they say "not in the feed yet".
 - **Per-worker usage**: the unit card shows "provider usage, shared by all Claude/Codex workers".
 - **A timestamp on the last message**: until there is one, its age is "unknown".
-- **District talk**: no command to message a whole district.
-- **Media**: no screenshots or recordings on workers or tasks, so the card's media box says none are reported.
+- **Talk** (to a unit or a district): `talk.send` is in fuzyb/agent-office#40; going live waits for
+  the owner's decision.
+- **Media**: references are in the contract (`icathos/api/track.ts`). Serving the files at
+  `/api/icathos/media/<id>` is Backend's later work; until then every reference reads "not served yet".
+- **Pause and Resume**: the office side is Backend's Stage 3 work. The buttons go live, and a paused
+  state shows, once it lands.
 
 ## Commands (from the repository root)
 
@@ -179,7 +223,9 @@ node --import tsx icathos/tests/panels/app-board-shots.ts <out-dir> 4813  # the 
 The screenshot run serves the build with `vite preview` on the given port and stops it afterwards. It
 uses the system Chrome (`ICATHOS_CHROME` to point elsewhere), the fixture's fixed clock, and checks
 what the top bar and side panels say (`side-checks.ts`), that nothing overlaps at 1366×768, the
-chat and Send home commands and their refusals, Pause doing nothing, the Tab order and focus ring,
+chat threads for the Chief, the unit and the district, the team channel (with no track stream, a
+not-live one, and a new message landing in view), Send sending nothing, Send home and its refusal,
+Pause doing nothing, the Tab order and focus ring,
 focus surviving a data update, and reduced motion. The recording is encoded by Chrome's own
 MediaRecorder from captured frames, so no ffmpeg or download is needed.
 
