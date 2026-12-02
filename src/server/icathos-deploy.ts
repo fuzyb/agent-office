@@ -1,4 +1,4 @@
-// Deploy, wired to the runner (decision K, fuzyb/ai-operations-hq#26 7351812539; icathos/docs/stage4-plan.md §4.2:
+// Deploy and rollback, wired to the Sites engines (decision K, fuzyb/ai-operations-hq#26 7351812539; icathos/docs/stage4-plan.md §4.2:
 // "run by the office backend as a child process"). The owner route (routes/icathos.ts) calls `run` only after every
 // check of its own has passed: owner, desktop only with this run's proof, the typed confirmations.
 //
@@ -43,6 +43,14 @@ export interface DeployClick {
   proof: string;
 }
 
+/** One owner click on Roll back: no commit, migration or password. */
+export type RollbackClick = Pick<DeployClick, 'siteId' | 'confirm' | 'by' | 'network' | 'proof'>;
+export interface RollbackStartMessage extends RollbackClick {
+  t: 'rollback';
+  dataDir: string;
+  appRoot: string;
+}
+
 /** The message the child gets, once. */
 export interface DeployStartMessage extends DeployClick {
   t: 'start';
@@ -56,6 +64,14 @@ export interface DeployAnswer {
   ok: boolean;
   code: string;
   message: string;
+  rollback?: {
+    runId: string;
+    forRunId: string | null;
+    rolledBack: { part: string; versionId: string; already: boolean }[];
+    checks: { id: string; label: string; where: string; state: string; detail: string | null }[];
+    migrated: string | null;
+    recordComplete: boolean;
+  };
   deploy: {
     runId: string;
     deployed: { part: string; commit: string; versionId: string | null }[];
@@ -69,6 +85,7 @@ export interface DeployAnswer {
 
 export interface SiteDeploys {
   run(click: DeployClick, password: OneStepPassword | null): Promise<DeployAnswer>;
+  rollback?(click: RollbackClick): Promise<DeployAnswer>;
 }
 
 /** The variables the child process gets: the runner's own allow-list (icathos/sites/runner.ts `ENV_ALLOWED`). */
@@ -104,7 +121,7 @@ const failed = (message: string): DeployAnswer => ({ ok: false, code: 'failed', 
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
 
 /** The child's result, re-shaped field by field: nothing it sends passes through unchecked. */
-export function answerOf(v: unknown): DeployAnswer | null {
+export function answerOf(v: unknown, rollback = false): DeployAnswer | null {
   if (typeof v !== 'object' || v === null) return null;
   const r = v as Record<string, unknown>;
   if (typeof r.ok !== 'boolean' || typeof r.code !== 'string' || typeof r.message !== 'string') return null;
@@ -113,7 +130,15 @@ export function answerOf(v: unknown): DeployAnswer | null {
     ok: r.ok,
     code: str(r.code, 40),
     message: str(r.message, 2000),
-    deploy: {
+    ...(rollback ? { rollback: {
+      runId: str(r.runId, 100),
+      forRunId: typeof r.forRunId === 'string' ? str(r.forRunId, 100) : null,
+      rolledBack: list(r.rolledBack).map((p) => ({ part: str(p.part, 40), versionId: str(p.versionId, 60), already: p.already === true })),
+      checks: list(r.checks).map((c) => ({ id: str(c.id, 60), label: str(c.label, 120), where: str(c.where, 200), state: str(c.state, 20), detail: typeof c.detail === 'string' ? str(c.detail, 300) : null })),
+      migrated: typeof r.migrated === 'string' ? str(r.migrated, 40) : null,
+      recordComplete: r.recordComplete !== false,
+    } } : {}),
+    deploy: rollback ? null : {
       runId: str(r.runId, 100),
       deployed: list(r.deployed).map((d) => ({ part: str(d.part, 40), commit: str(d.commit, 40), versionId: typeof d.versionId === 'string' ? str(d.versionId, 60) : null })),
       rollbackPoints: list(r.rollbackPoints).map((d) => ({ part: str(d.part, 40), versionId: str(d.versionId, 60) })),
@@ -132,8 +157,9 @@ type Fork = (file: string, args: readonly string[], o: ForkOptions) => ChildProc
  * Icathos in this install) answers every deploy `not-available` at the route.
  */
 export function siteDeployer(appRoot: string, dataDir: string, fork: Fork = nodeFork, env: Readonly<Record<string, string | undefined>> = process.env): SiteDeploys {
-  return {
-    run(click, password) {
+  const run = (click: DeployClick | RollbackClick, password: OneStepPassword | null): Promise<DeployAnswer> => {
+      const rollingBack = !('scope' in click);
+      const failure = (message: string) => failed(rollingBack ? message.replaceAll('deploying', 'rolling back').replaceAll('deployed', 'rolled back').replaceAll('deploy', 'rollback') : message);
       return new Promise<DeployAnswer>((resolve) => {
         let settled = false;
         const settle = (a: DeployAnswer) => {
@@ -153,28 +179,30 @@ export function siteDeployer(appRoot: string, dataDir: string, fork: Fork = node
           });
         } catch {
           password?.drop();
-          return settle(failed("The deploy process couldn't be started. Nothing was deployed."));
+          return settle(failure("The deploy process couldn't be started. Nothing was deployed."));
         }
         child.on('message', (m: unknown) => {
           if (typeof m !== 'object' || m === null || (m as { t?: unknown }).t !== 'result') return;
-          const a = answerOf((m as { result?: unknown }).result);
-          settle(a ?? failed('The deploy process answered something unreadable. Check the run record before deploying again.'));
+          const a = answerOf((m as { result?: unknown }).result, rollingBack);
+          settle(a ?? failure('The deploy process answered something unreadable. Check the run record before deploying again.'));
         });
         child.on('error', () => {
           password?.drop();
-          settle(failed("The deploy process couldn't be started. Nothing was deployed."));
+          settle(failure("The deploy process couldn't be started. Nothing was deployed."));
         });
-        child.on('exit', () => settle(failed('The deploy process stopped without an answer. Check the run record (and the site) before deploying again.')));
+        child.on('exit', () => settle(failure('The deploy process stopped without an answer. Check the run record (and the site) before deploying again.')));
         // The one message: the password leaves the holder here, and no copy is kept.
-        const start: DeployStartMessage = { t: 'start', ...click, dataDir, appRoot, password: password?.held ? password.take() : null };
+        const start: DeployStartMessage | RollbackStartMessage = 'scope' in click
+          ? { t: 'start', ...click, dataDir, appRoot, password: password?.held ? password.take() : null }
+          : { t: 'rollback', ...click, dataDir, appRoot };
         try {
           child.send(start, (err) => {
-            if (err) settle(failed("The deploy process couldn't be given the click. Nothing was deployed."));
+            if (err) settle(failure("The deploy process couldn't be given the click. Nothing was deployed."));
           });
         } catch {
-          settle(failed("The deploy process couldn't be given the click. Nothing was deployed."));
+          settle(failure("The deploy process couldn't be given the click. Nothing was deployed."));
         }
       });
-    },
   };
+  return { run, rollback: (click) => run(click, null) };
 }

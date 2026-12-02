@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Accounts, type OwnerState } from '../../../src/server/accounts.js';
-import { handleStart, loadSettings, parseStart, proofNow, recheckFor, RECIPES, sameKey, settingsFile, type ChildDeps } from '../../sites/deploy-child.js';
+import { handleStart, handleRollbackStart, parseRollbackStart, loadSettings, parseStart, proofNow, recheckFor, RECIPES, sameKey, settingsFile, type ChildDeps } from '../../sites/deploy-child.js';
 import type { DeployRequest } from '../../sites/runner.js';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'icathos-deploy-child-'));
@@ -207,4 +207,89 @@ test('the child prints nothing and never names a value in its source: no console
   assert.doesNotMatch(src, /console\./);
   assert.doesNotMatch(src, /process\.env/);
   assert.doesNotMatch(src, /writeFile|appendFile/, 'the child writes nothing itself; the record is the runner\'s');
+});
+
+
+const ROLLBACK_START = { t: 'rollback', siteId: 'galexii', confirm: 'galexii', by: { id: 'owner', name: 'Sky' }, network: true, proof: 'key-1', dataDir: DATA, appRoot: APP };
+const ROLLED = { ok: true, code: 'rolled-back' as const, message: 'Restored.', runId: 'rb-1', forRunId: 'deploy-1', rolledBack: [], checks: [], migrated: null, recordComplete: true };
+
+test('rollback child: every gate passes before engine entry, and the engine receives a live recheck', async () => {
+  write(GOOD);
+  let owner: OwnerState = { kind: 'named', id: 'owner' };
+  let proof: string | null = 'key-1';
+  let connected = true;
+  let calls = 0;
+  const { d, seen } = deps({ owner: () => () => owner, proofNow: () => proof, connected: () => connected,
+    rollback: async (recipe, local, req) => {
+      calls++;
+      assert.equal(recipe.id, 'galexii');
+      assert.equal(local.recordDir, join(DATA, 'sites'));
+      assert.deepEqual([req.siteId, req.confirm, req.by], ['galexii', 'galexii', ROLLBACK_START.by]);
+      assert.equal('migrations' in req, false);
+      assert.equal(req.recheck(), null);
+      owner = { kind: 'named', id: 'someone' };
+      assert.equal(req.recheck()?.code, 'not-owner');
+      owner = { kind: 'none' };
+      assert.equal(req.recheck()?.code, 'not-owner');
+      owner = { kind: 'missing', id: 'owner' };
+      assert.equal(req.recheck()?.code, 'not-owner');
+      owner = { kind: 'named', id: 'owner' };
+      proof = 'restarted';
+      assert.equal(req.recheck()?.code, 'desktop-only');
+      proof = null;
+      assert.equal(req.recheck()?.code, 'desktop-only');
+      proof = 'key-1'; connected = false;
+      assert.equal(req.recheck()?.code, 'office-gone');
+      return ROLLED;
+    },
+  });
+  assert.equal((await handleRollbackStart(ROLLBACK_START, d)).code, 'rolled-back');
+  assert.equal(calls, 1);
+  assert.equal(seen.length, 0, 'never the deploy engine');
+});
+
+test('rollback child refuses every malformed or unauthorized click before the engine, even if the route was bypassed', async () => {
+  write(GOOD);
+  const cases: [string, unknown, Partial<ChildDeps>][] = [
+    ['wrong message', { ...ROLLBACK_START, t: 'start' }, {}],
+    ['no typed id', { ...ROLLBACK_START, confirm: '' }, {}],
+    ['wrong typed id', { ...ROLLBACK_START, confirm: 'yes' }, {}],
+    ['unknown site', { ...ROLLBACK_START, siteId: 'unknown', confirm: 'unknown' }, {}],
+    ['prototype site', { ...ROLLBACK_START, siteId: 'constructor', confirm: 'constructor' }, {}],
+    ['bad site path', { ...ROLLBACK_START, siteId: '../galexii' }, {}],
+    ['no account', { ...ROLLBACK_START, by: {} }, {}],
+    ['different account', { ...ROLLBACK_START, by: { id: 'someone', name: 'Other' } }, {}],
+    ['no owner', ROLLBACK_START, { owner: () => () => ({ kind: 'none' }) }],
+    ['revoked owner', ROLLBACK_START, { owner: () => () => ({ kind: 'missing', id: 'owner' }) }],
+    ['changed owner', ROLLBACK_START, { owner: () => () => ({ kind: 'named', id: 'other' }) }],
+    ['remote/proxy', { ...ROLLBACK_START, network: false }, {}],
+    ['missing proof', { ...ROLLBACK_START, proof: '' }, {}],
+    ['wrong proof', { ...ROLLBACK_START, proof: 'wrong' }, {}],
+    ['missing proof file', ROLLBACK_START, { proofNow: () => null }],
+    ['closed office channel', ROLLBACK_START, { connected: () => false }],
+    ['relative data path', { ...ROLLBACK_START, dataDir: '.' }, {}],
+    ['relative app path', { ...ROLLBACK_START, appRoot: '.' }, {}],
+    ['password supplied', { ...ROLLBACK_START, password: TYPED }, {}],
+    ['deploy fields', { ...ROLLBACK_START, scope: 'all', commit: SHA }, {}],
+    ['unknown field', { ...ROLLBACK_START, command: 'anything' }, {}],
+    ['extra account field', { ...ROLLBACK_START, by: { ...ROLLBACK_START.by, owner: true } }, {}],
+    ['bad settings', ROLLBACK_START, { read: () => '{}' }],
+    ['no settings', ROLLBACK_START, { read: () => { throw Error('missing'); } }],
+    ['settings inside app', { ...ROLLBACK_START, dataDir: APP }, {}],
+  ];
+  for (const [why, msg, over] of cases) {
+    let calls = 0;
+    const { d, seen } = deps({ rollback: async () => { calls++; return ROLLED; }, ...over });
+    const result = await handleRollbackStart(msg, d);
+    assert.equal(result.ok, false, why);
+    assert.equal(result.code, 'refused', why);
+    assert.equal(calls, 0, why + ': no engine entry');
+    assert.equal(seen.length, 0, why + ': no deploy entry');
+    assert.equal(JSON.stringify(result).includes(TYPED), false);
+  }
+  assert.ok(parseRollbackStart(ROLLBACK_START));
+  const { d } = deps({ rollback: async () => { throw Error(TYPED); } });
+  const result = await handleRollbackStart(ROLLBACK_START, d);
+  assert.equal(result.code, 'failed');
+  assert.equal(result.message.includes(TYPED), false);
 });
