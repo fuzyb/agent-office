@@ -23,6 +23,7 @@
 // Workers can't reach any of it: worker hooks use /hooks/* with per-worker tokens and have no session.
 
 import type http from 'node:http';
+import type { OwnerState } from '../../accounts.js';
 
 export const OWNER_ONLY_CONFIRM = "I'm merging an owner-only change";
 export const MAX_REASON = 300;
@@ -123,16 +124,21 @@ export function fromDesktop(req: http.IncomingMessage, trustProxy: boolean, proo
 
 export type Refusal = { status: number; code: OwnerRefusalCode; message: string };
 
+export const OWNER_MISSING = "The owner's account was revoked, so this is refused until someone at the office machine runs `agent-office accounts owner <name>` or `agent-office accounts owner none`.";
+
 /**
- * Who may send this command, from where. `ownerId` is the owner account's id (undefined when none is
- * set, or its account is gone); `accountId` the session's (undefined for a shared-password guest).
+ * Who may send this command, from where. `owner` is the terminal's designation (none, named, or named but
+ * its account gone); `accountId` the session's (undefined for a shared-password guest).
  */
-export function ownerGate(type: OwnerCommandType | 'worker.pause' | 'worker.resume', ownerId: string | undefined, accountId: string | undefined, desktop: boolean): Refusal | null {
+export function ownerGate(type: OwnerCommandType | 'worker.pause' | 'worker.resume', owner: OwnerState, accountId: string | undefined, desktop: boolean): Refusal | null {
+  // A named owner whose account is gone: everything owner-only, pause and resume included, fails closed.
+  if (owner.kind === 'missing') return { status: 403, code: 'not-owner', message: OWNER_MISSING };
   if (type === 'worker.pause' || type === 'worker.resume') {
-    // Until an owner is named, any signed-in session may pause and resume, as before (Sky's OK pending).
-    if (ownerId === undefined || accountId === ownerId) return null;
+    // Never named, or cleared at the terminal: any signed-in session may pause and resume (decision B).
+    if (owner.kind === 'none' || accountId === owner.id) return null;
     return { status: 403, code: 'not-owner', message: 'Only the owner can pause or resume workers.' };
   }
+  const ownerId = owner.kind === 'named' ? owner.id : undefined;
   if (ownerId === undefined) return { status: 403, code: 'not-owner', message: 'No owner account is set. On the office\'s own machine run: agent-office accounts owner <name>.' };
   if (accountId !== ownerId) return { status: 403, code: 'not-owner', message: accountId ? 'Only the owner can do this.' : 'Only the owner can do this; the shared office password is not the owner. Sign in with the owner\'s own account.' };
   if (DESKTOP_ONLY.includes(type) && !desktop) return { status: 403, code: 'desktop-only', message: "This is done from the Icathos desktop app on the office's own machine only: not a browser, a phone, a proxy or a tunnel." };

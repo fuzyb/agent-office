@@ -13,8 +13,9 @@ import { Readable } from 'node:stream';
 import { Accounts, accountsCommand } from '../src/server/accounts.js';
 import { handleIcathosCommand, ICATHOS_COMMAND_PATH, type CommandFloor, type IcathosCtx } from '../src/server/http/routes/icathos.js';
 import {
-  confirmRefusal, DESKTOP_ONLY, NOT_WIRED, OWNER_COMMANDS, OWNER_ONLY_CONFIRM, ownerGate, parseOwnerCommand,
+  confirmRefusal, DESKTOP_ONLY, NOT_WIRED, OWNER_COMMANDS, OWNER_MISSING, OWNER_ONLY_CONFIRM, ownerGate, parseOwnerCommand,
 } from '../src/server/http/routes/icathos-owner.js';
+import type { OwnerState } from '../src/server/accounts.js';
 import { createDesktopProof, DESKTOP_PROOF_FILE, DESKTOP_PROOF_HEADER } from '../src/server/desktop-proof.js';
 import type { WorkerInfo } from '../src/shared/protocol.js';
 
@@ -30,7 +31,9 @@ const HOST = 'office.test:4800';
 const OWNER = 'owner-acct';
 const SHA = 'f1c2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4';
 
-function office(ownerAccountId: string | undefined, opts: { trustProxy?: boolean; proof?: IcathosCtx['desktopProof'] } = {}) {
+/** A stand-in office whose owner is `ownerAccountId` (named), none when undefined, or `opts.owner` as given. */
+function office(ownerAccountId: string | undefined, opts: { trustProxy?: boolean; proof?: IcathosCtx['desktopProof']; owner?: OwnerState } = {}) {
+  const owner: OwnerState = opts.owner ?? (ownerAccountId === undefined ? { kind: 'none' } : { kind: 'named', id: ownerAccountId });
   const prompts: string[] = [];
   const pauses: string[] = [];
   const w = { id: 'u1', kind: 'agent', name: 'U1', status: 'idle' } as WorkerInfo;
@@ -46,7 +49,7 @@ function office(ownerAccountId: string | undefined, opts: { trustProxy?: boolean
   };
   const ctx: IcathosCtx = {
     cfg: { trustProxy: opts.trustProxy ?? false } as IcathosCtx['cfg'],
-    accounts: { ownerAccountId },
+    accounts: { owner },
     desktopProof: opts.proof ?? PROOF,
     workerFloor: (id) => (floor.workers.get(id) ? floor : undefined),
     floors: new Map([[floor.id, floor]]),
@@ -305,39 +308,144 @@ test('nothing runs: every command that passes every check answers not-available,
   }
 });
 
-test('ownerGate on its own: the order is owner, then desktop', () => {
-  assert.equal(ownerGate('approval.merge', OWNER, OWNER, true), null);
-  assert.equal(ownerGate('approval.merge', OWNER, OWNER, false)?.code, 'desktop-only');
-  assert.equal(ownerGate('approval.merge', OWNER, 'x', false)?.code, 'not-owner');
-  assert.equal(ownerGate('approval.hold', OWNER, OWNER, false), null);
-  assert.equal(ownerGate('worker.pause', undefined, undefined, false), null);
-  assert.equal(ownerGate('worker.pause', OWNER, undefined, false)?.code, 'not-owner');
+test('ownerGate on its own: a missing owner fails closed first, then owner, then desktop', () => {
+  const named = { kind: 'named', id: OWNER } as const;
+  const none = { kind: 'none' } as const;
+  const missing = { kind: 'missing', id: OWNER } as const;
+  assert.equal(ownerGate('approval.merge', named, OWNER, true), null);
+  assert.equal(ownerGate('approval.merge', named, OWNER, false)?.code, 'desktop-only');
+  assert.equal(ownerGate('approval.merge', named, 'x', false)?.code, 'not-owner');
+  assert.equal(ownerGate('approval.hold', named, OWNER, false), null);
+  assert.equal(ownerGate('worker.pause', none, undefined, false), null, 'never named: open (decision B)');
+  assert.equal(ownerGate('worker.pause', named, undefined, false)?.code, 'not-owner');
+  for (const type of ['worker.pause', 'worker.resume', ...OWNER_COMMANDS] as const) {
+    for (const who of [OWNER, 'x', undefined]) {
+      const r = ownerGate(type, missing, who, true);
+      assert.equal(r?.code, 'not-owner', `${type} as ${who} with the owner missing`);
+      assert.equal(r?.message, OWNER_MISSING);
+    }
+  }
 });
 
 // ── The owner account ────────────────────────────────────────────────────────────
 
-test('accounts.json: the owner is an existing account, saved and re-read, cleared on revoke, never inherited', async () => {
+/** A throwaway accounts.json with two admin accounts, Sky and Ada. */
+async function accountsWith(dir: string) {
+  const a = new Accounts(dir);
+  const sky = await a.join(a.invite('the terminal', 'admin', 'Sky').token as string, '', 'long-enough-password');
+  const ada = await a.join(a.invite('the terminal', 'admin', 'Ada').token as string, '', 'long-enough-password');
+  assert.ok(typeof sky !== 'string' && typeof ada !== 'string');
+  return { a, sky, ada };
+}
+
+test('accounts.json: the owner is an existing account, saved and re-read; revoking it never clears the designation', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'ao-owner-'));
   try {
-    const a = new Accounts(dir);
-    const sky = await a.join(a.invite('the terminal', 'admin', 'Sky').token as string, '', 'long-enough-password');
-    const ada = await a.join(a.invite('the terminal', 'admin', 'Ada').token as string, '', 'long-enough-password');
-    assert.ok(typeof sky !== 'string' && typeof ada !== 'string');
+    const { a, sky } = await accountsWith(dir);
     assert.equal(a.ownerAccountId, undefined);
+    assert.deepEqual(a.owner, { kind: 'none' });
     assert.equal(a.setOwner('no-such-account'), undefined);
-    assert.equal(a.ownerAccountId, undefined);
+    assert.deepEqual(a.owner, { kind: 'none' });
     a.setOwner(sky.id);
-    assert.equal(a.ownerAccountId, sky.id);
+    assert.deepEqual(a.owner, { kind: 'named', id: sky.id });
     assert.equal(a.state(new Set()).ownerAccountId, sky.id);
-    assert.equal(new Accounts(dir).ownerAccountId, sky.id, 'saved and read back');
-    // An owner id in the file that names no account is no owner.
+    assert.deepEqual(new Accounts(dir).owner, { kind: 'named', id: sky.id }, 'saved and read back');
     a.revoke(sky.id);
-    assert.equal(a.ownerAccountId, undefined);
-    assert.equal(new Accounts(dir).ownerAccountId, undefined);
-    assert.equal(JSON.parse(readFileSync(path.join(dir, 'accounts.json'), 'utf8')).ownerAccountId, undefined, 'revoking the owner clears it in the file');
-    assert.equal(a.state(new Set()).ownerAccountId, undefined);
+    // The designation stays, and fails closed: nobody inherits it, and it never quietly becomes "none".
+    assert.equal(a.ownerAccountId, sky.id);
+    assert.deepEqual(a.owner, { kind: 'missing', id: sky.id });
+    assert.deepEqual(new Accounts(dir).owner, { kind: 'missing', id: sky.id });
+    assert.equal(JSON.parse(readFileSync(path.join(dir, 'accounts.json'), 'utf8')).ownerAccountId, sky.id, 'still in the file');
+    // The revoked account itself can't sign in or be found.
+    assert.equal(a.get(sky.id), undefined);
+    assert.equal(await a.check('Sky', 'long-enough-password'), undefined);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("network revocation: another admin revoking the owner over the socket leaves ownerAccountId as it was, and pause is refused", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ao-owner-net-'));
+  try {
+    const { a, sky, ada } = await accountsWith(dir);
+    a.setOwner(sky.id);
+    const { accountsHandlers } = await import('../src/server/ws/handlers/accounts.js');
+    const warnings: string[] = [];
+    // The real handler, on a stand-in office: Ada (an admin) revokes Sky's account, as the network can.
+    const ctx = {
+      accounts: a,
+      meOf: (id: string | undefined) => ({ admin: !id || a.get(id)?.role === 'admin' }),
+      warn: (_c: unknown, m: string) => warnings.push(m),
+      toastAll: () => {},
+      accountsChanged: () => {},
+      signins: { forget: () => {} },
+      accountLimits: new Map(),
+    };
+    const log = console.log;
+    console.log = () => {};
+    try {
+      for (const by of [ada.id, undefined]) { // an admin account, then a shared-password guest (an admin too)
+        const c = { accountId: by, peer: { name: by ? 'Ada' : 'Guest' } };
+        (accountsHandlers['accounts.revoke'] as (ctx: unknown, c: unknown, msg: unknown) => void)(ctx, c, { t: 'accounts.revoke', accountId: sky.id });
+      }
+    } finally {
+      console.log = log;
+    }
+    assert.equal(a.get(sky.id), undefined, 'the account itself is gone');
+    assert.equal(a.ownerAccountId, sky.id, 'the designation is unchanged');
+    assert.equal(JSON.parse(readFileSync(path.join(dir, 'accounts.json'), 'utf8')).ownerAccountId, sky.id);
+    assert.deepEqual(a.owner, { kind: 'missing', id: sky.id });
+    // Through the route: pause, resume and every owner command now fail closed, for anyone.
+    const o = office(undefined, { owner: a.owner });
+    for (const type of ['worker.pause', 'worker.resume']) {
+      for (const account of [ada.id, 'someone', null]) {
+        const r = await call(o.ctx, { type, workerId: 'u1' }, { account });
+        assert.deepEqual([r.status, r.json.code], [403, 'not-owner'], `${type} as ${account}`);
+        assert.match(r.json.message, /owner's account was revoked/);
+      }
+    }
+    for (const body of Object.values(VALID)) {
+      const r = await call(o.ctx, body, { account: ada.id, desktop: true });
+      assert.deepEqual([r.status, r.json.code], [403, 'not-owner'], body.type as string);
+    }
+    assert.deepEqual(o.pauses, [], 'nothing was paused');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('terminal `owner none` reopens pause and resume to any signed-in session (decision B); naming a new owner makes them the owner\'s', async () => {
+  const home = mkdtempSync(path.join(tmpdir(), 'ao-owner-none-'));
+  const dataDir = path.join(home, '.agent-office');
+  const [log, err] = [console.log, console.error];
+  console.log = () => {};
+  console.error = () => {};
+  try {
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync(dataDir);
+    const { a, sky, ada } = await accountsWith(dataDir);
+    a.setOwner(sky.id);
+    a.revoke(sky.id);
+    assert.equal(new Accounts(dataDir).owner.kind, 'missing');
+    assert.equal(accountsCommand(['owner', 'none', '-d', home]), 0);
+    const cleared = new Accounts(dataDir).owner;
+    assert.deepEqual(cleared, { kind: 'none' });
+    const open = office(undefined, { owner: cleared });
+    assert.equal((await call(open.ctx, { type: 'worker.pause', workerId: 'u1' }, { account: 'someone' })).json.ok, true);
+    assert.equal((await call(open.ctx, { type: 'worker.resume', workerId: 'u1' }, { account: null })).json.ok, true);
+    assert.deepEqual(open.pauses, ['pause:u1', 'unpause:u1']);
+    // Owner commands stay refused with no owner.
+    assert.equal((await call(open.ctx, VALID['approval.hold'], { account: ada.id })).json.code, 'not-owner');
+    // A new owner, named at the terminal.
+    assert.equal(accountsCommand(['owner', 'Ada', '-d', home]), 0);
+    const named = new Accounts(dataDir).owner;
+    assert.deepEqual(named, { kind: 'named', id: ada.id });
+    const closed = office(undefined, { owner: named });
+    assert.equal((await call(closed.ctx, { type: 'worker.pause', workerId: 'u1' }, { account: 'someone' })).json.code, 'not-owner');
+    assert.equal((await call(closed.ctx, { type: 'worker.pause', workerId: 'u1' }, { account: ada.id })).json.ok, true);
+  } finally {
+    [console.log, console.error] = [log, err];
+    rmSync(home, { recursive: true, force: true });
   }
 });
 
@@ -359,6 +467,10 @@ test('`agent-office accounts owner` names, shows and clears the owner, on this m
     assert.equal(new Accounts(dataDir).ownerAccountId, sky.id);
     assert.equal(accountsCommand(['owner', '-d', home]), 0);
     assert.ok(out.some((l) => l === 'Owner: Sky'));
+    // The terminal says plainly when the named owner's account is gone.
+    new Accounts(dataDir).revoke(sky.id);
+    assert.equal(accountsCommand(['owner', '-d', home]), 0);
+    assert.ok(out.some((l) => /^Owner: MISSING: the owner's account .* was revoked/.test(l)), out.join(' | '));
     assert.equal(accountsCommand(['owner', 'none', '-d', home]), 0);
     assert.equal(new Accounts(dataDir).ownerAccountId, undefined);
   } finally {
@@ -367,9 +479,12 @@ test('`agent-office accounts owner` names, shows and clears the owner, on this m
   }
 });
 
-test('nothing over the network sets the owner: no socket message or route mentions it', () => {
+test('nothing over the network sets or clears the owner: no socket message or route mentions it, and revoke keeps it', () => {
   const read = (p: string) => readFileSync(path.join(import.meta.dirname, '..', ...p.split('/')), 'utf8');
   assert.doesNotMatch(read('src/server/ws/handlers/accounts.ts'), /setOwner|ownerAccountId/);
+  const revoke = read('src/server/accounts.ts').match(/ {2}revoke\(id: string\)[\s\S]*?\n {2}\}/)?.[0] ?? '';
+  assert.ok(revoke.length > 0, 'found Accounts.revoke');
+  assert.doesNotMatch(revoke.replace(/^\s*\/\/.*$/gm, ''), /ownerAccountId/, 'revoke never touches the owner designation');
   assert.doesNotMatch(read('src/shared/protocol/accounts.ts').match(/export type AccountsClientMsg[\s\S]*?;\n\n/)?.[0] ?? '', /owner/i);
   assert.doesNotMatch(read('src/server/http/routes/icathos.ts'), /setOwner/);
 });

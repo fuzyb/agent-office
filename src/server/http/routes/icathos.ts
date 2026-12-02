@@ -3,7 +3,7 @@
 // (S4-M4) adds the owner's commands, approval.*, site.* and app.* (icathos-owner.ts): owner only, some
 // desktop only, typed confirmation, and none of them runs anything yet. Nothing else is accepted: no
 // assign, send home, hire, review or setting. Once an owner account is named, pause and resume are the
-// owner's too.
+// owner's too; while the named owner's account is gone, they're refused (fail closed).
 //
 // Who may: a signed-in session (the router's existing check; no new credential). Against other sites:
 //   1. the request's Origin must be this office's own (sameOrigin, as the WebSocket upgrade checks);
@@ -23,6 +23,7 @@ import type { WorkerInfo } from '../../../shared/protocol.js';
 import { talkLog, type TalkLog } from '../../icathos-talk.js';
 import type { Route, RouteRequest } from '../router.js';
 import type { Session } from '../../auth.js';
+import type { OwnerState } from '../../accounts.js';
 import { readBody, sameOrigin, send } from '../util.js';
 import { confirmRefusal, fromDesktop, isOwnerCommandType, NOT_WIRED, OWNER_COMMANDS, ownerGate, parseOwnerCommand, type OwnerRefusalCode } from './icathos-owner.js';
 
@@ -64,8 +65,8 @@ export interface CommandFloor {
 /** What the route reads from the office: no more. */
 export interface IcathosCtx {
   cfg: Ctx['cfg'];
-  /** The owner account's id, when one is named and still exists (accounts.json). */
-  accounts: { readonly ownerAccountId: string | undefined };
+  /** The owner, as named at the office machine's terminal (accounts.json). */
+  accounts: { readonly owner: OwnerState };
   /** This office run's desktop proof (desktop-proof.ts). */
   desktopProof: { matches(presented: unknown): boolean };
   workerFloor(id: string): CommandFloor | undefined;
@@ -205,12 +206,12 @@ export async function handleIcathosCommand(ctx: IcathosCtx, { req, res, session 
     return (err as Error).message === 'too large' ? send(res, 413, { error: 'Too large' }) : send(res, 400, { error: 'Send JSON' });
   }
   const accountId = session.account?.id;
-  const ownerId = ctx.accounts.ownerAccountId;
+  const owner = ctx.accounts.owner;
   const by = session.account?.name ?? 'Icathos';
   if (isObj(body) && isOwnerCommandType(body.type)) {
     const owned = parseOwnerCommand(body);
     if (!owned) return send(res, 400, { error: `Not an allowed command (${[...ALLOWED, ...OWNER_COMMANDS].join(', ')})` });
-    const no = ownerGate(owned.type, ownerId, accountId, fromDesktop(req, ctx.cfg.trustProxy, ctx.desktopProof)) ?? confirmRefusal(owned);
+    const no = ownerGate(owned.type, owner, accountId, fromDesktop(req, ctx.cfg.trustProxy, ctx.desktopProof)) ?? confirmRefusal(owned);
     console.log(`  icathos: ${by} asked ${owned.type}: ${no ? no.code : 'not-available (not built yet)'}`);
     if (no) return send(res, no.status, { ok: false, code: no.code, message: no.message } satisfies CommandAnswer);
     return send(res, 200, { ok: false, code: 'not-available', message: NOT_WIRED[owned.type] } satisfies CommandAnswer);
@@ -218,7 +219,7 @@ export async function handleIcathosCommand(ctx: IcathosCtx, { req, res, session 
   const command = parseIcathosCommand(body);
   if (!command) return send(res, 400, { error: `Not an allowed command (${[...ALLOWED, ...OWNER_COMMANDS].join(', ')})` });
   if (command.type === 'worker.pause' || command.type === 'worker.resume') {
-    const no = ownerGate(command.type, ownerId, accountId, false);
+    const no = ownerGate(command.type, owner, accountId, false);
     if (no) return send(res, no.status, { ok: false, code: no.code, message: no.message } satisfies CommandAnswer);
   }
   return send(res, 200, runIcathosCommand(ctx, command, by));

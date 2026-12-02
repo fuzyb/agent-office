@@ -10,6 +10,15 @@ const PASSWORD_MAX = 512;
 const INVITE_TTL_MS = 7 * 24 * 60 * 60_000;
 const MAX_INVITES = 100;
 
+/**
+ * Who the owner is (S4-M4):
+ * - none: never named, or cleared at the terminal with `owner none` (pause and resume stay open, decision B);
+ * - named: the owner's account exists;
+ * - missing: the named account was revoked or is gone. Everything owner-only, pause and resume included,
+ *   is refused until the terminal names a new owner or runs `owner none`.
+ */
+export type OwnerState = { kind: 'none' } | { kind: 'named'; id: string } | { kind: 'missing'; id: string };
+
 export interface Account {
   id: string;
   name: string;
@@ -28,8 +37,10 @@ interface Saved {
   /** Missing means on: offices from before accounts keep working with their password. */
   sharedPassword?: boolean;
   /**
-   * The owner: the one account that may merge, deploy and update from Icathos (Stage 4, S4-M4). Set only
-   * from this machine (`agent-office accounts owner <name>`), never over the network. Missing: no owner.
+   * The owner: the one account that may merge, deploy and update from Icathos (Stage 4, S4-M4). Set and
+   * cleared only from this machine (`agent-office accounts owner <name>` / `owner none`), never over the
+   * network: revoking the owner's account leaves it here, and the owner's commands then fail closed
+   * (`owner` says 'missing') until the terminal names a new owner or runs `owner none`. Absent: never named.
    */
   ownerAccountId?: string;
 }
@@ -85,11 +96,17 @@ export class Accounts {
     return this.data.accounts.length > 0;
   }
 
-  /** The owner account's id, when one is named and its account still exists. */
+  /** The owner as named at the terminal, whether or not its account still exists (see `owner`). */
   get ownerAccountId(): string | undefined {
     this.sync();
-    const id = this.data.ownerAccountId;
-    return id && this.data.accounts.some((a) => a.id === id) ? id : undefined;
+    return this.data.ownerAccountId || undefined;
+  }
+
+  /** The owner's state: never named, named and present, or named but its account is gone (fail closed). */
+  get owner(): OwnerState {
+    const id = this.ownerAccountId;
+    if (!id) return { kind: 'none' };
+    return this.data.accounts.some((a) => a.id === id) ? { kind: 'named', id } : { kind: 'missing', id };
   }
 
   /** Names the owner (an existing account), or no owner with `undefined`. */
@@ -218,8 +235,8 @@ export class Accounts {
     const i = this.data.accounts.findIndex((a) => a.id === id);
     if (i < 0) return undefined;
     const [a] = this.data.accounts.splice(i, 1);
-    // A revoked owner is no owner: nobody inherits it.
-    if (this.data.ownerAccountId === a.id) delete this.data.ownerAccountId;
+    // The owner designation is the terminal's alone: revoking the owner's account (which the network may do)
+    // leaves it in place, so the owner's commands fail closed instead of reopening (see `owner`).
     this.save();
     return a;
   }
@@ -369,7 +386,7 @@ export function accountsCommand(argv: string[]): number {
     case 'list': {
       const s = accounts.state(new Set());
       console.log(`Shared office password: ${s.sharedPassword ? 'on' : 'off'}`);
-      console.log(`Owner: ${s.accounts.find((a) => a.id === s.ownerAccountId)?.name ?? 'none (agent-office accounts owner <name>)'}`);
+      console.log(`Owner: ${ownerText(accounts)}`);
       console.log(`\nAccounts (${s.accounts.length}):`);
       for (const a of s.accounts) {
         console.log(`  ${a.name.padEnd(NAME_MAX)}  ${a.role.padEnd(6)}  since ${day(a.createdAt)}  ${a.lastSeenAt ? `last seen ${day(a.lastSeenAt)}` : 'never signed in'}`);
@@ -414,13 +431,12 @@ export function accountsCommand(argv: string[]): number {
     }
     case 'owner': {
       if (!arg) {
-        const id = accounts.ownerAccountId;
-        console.log(`Owner: ${id ? accounts.get(id)?.name : 'none'}`);
+        console.log(`Owner: ${ownerText(accounts)}`);
         return 0;
       }
       if (arg === 'none') {
         accounts.setOwner(undefined);
-        console.log('No owner now: merge, deploy and update from Icathos are refused for everyone.');
+        console.log('No owner now: merge, deploy and update from Icathos are refused for everyone, and pause and resume are open to anyone signed in (decision B).');
         return 0;
       }
       const a = accounts.byName(arg);
@@ -432,6 +448,14 @@ export function accountsCommand(argv: string[]): number {
     default:
       return usage(`unknown command ${cmd}`);
   }
+}
+
+/** The owner as the terminal shows it. */
+function ownerText(accounts: Accounts): string {
+  const o = accounts.owner;
+  if (o.kind === 'none') return 'none (agent-office accounts owner <name>)';
+  if (o.kind === 'named') return accounts.get(o.id)?.name ?? o.id;
+  return `MISSING: the owner's account (${o.id}) was revoked; owner-only commands, pause and resume are refused until you run \`agent-office accounts owner <name>\` or \`owner none\``;
 }
 
 function usage(msg: string): number {

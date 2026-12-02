@@ -12,7 +12,7 @@ export function people(ctx: Ctx): People {
   const meOf = (accountId: string | undefined): Me => {
     const a = ctx.accounts.get(accountId);
     if (!a) return { admin: !accountId };
-    return { account: { name: a.name, role: a.role }, admin: a.role === 'admin', ...(ctx.accounts.ownerAccountId === a.id ? { owner: true } : {}) };
+    return { account: { name: a.name, role: a.role }, admin: a.role === 'admin', ...(ctx.accounts.owner.kind === 'named' && ctx.accounts.owner.id === a.id ? { owner: true } : {}) };
   };
   /** Still signed in: the account wasn't revoked, and the shared password wasn't switched off. */
   const stillIn = (c: Client) => (c.accountId ? !!ctx.accounts.get(c.accountId) : ctx.accounts.sharedPassword);
