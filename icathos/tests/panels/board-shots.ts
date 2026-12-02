@@ -138,9 +138,9 @@ export async function run(out: string, port: number): Promise<{ failures: string
     check(b.scope === 'Icathos · tasks done / total 0 / 5', `scope ${b.scope}`);
     check(JSON.stringify(b.columns.map((c) => [c.name, c.count])) === JSON.stringify([['To do', '0'], ['In progress', '3'], ['In review', '2'], ['Ready to merge', '0'], ['Done', '0']]), `columns ${JSON.stringify(b.columns.map((c) => [c.name, c.count]))}`);
     const builder = b.columns[1].cards.find((c) => c.startsWith('World scene'));
-    check(builder === 'World scene: citadel tiles and ruins Builder 2 3 of 5 steps done · Lighting 60% No PR yet Checks running Show on map', `Builder 2's card: ${builder}`);
+    check(builder === 'World scene: citadel tiles and ruins Builder 2 3 of 5 steps done · Lighting 60% No PR yet Checks running', `Builder 2's card: ${builder}`);
     const reviewer = b.columns[2].cards.find((c) => c.startsWith('Review the scene'));
-    check(reviewer === 'Review the scene skeleton PR Reviewer H 1 of 3 steps done · Reading diff 33% PR #1 · example/fixture Checks passed Show on map', `Reviewer H's card: ${reviewer}`);
+    check(reviewer === 'Review the scene skeleton PR Reviewer H 1 of 3 steps done · Reading diff 33% PR #1 · example/fixture Checks passed', `Reviewer H's card: ${reviewer}`);
     const pkg = b.columns[1].cards.find((c) => c.startsWith('Package approval'));
     check(/Needs your OK on a package/.test(pkg ?? ''), `the blocker shows on its card: ${pkg}`);
     check(b.columns[3].cards.length === 0 && b.columns[4].cards.length === 0, 'Ready to merge and Done are empty in the fixture (said as "No tasks")');
@@ -154,7 +154,7 @@ export async function run(out: string, port: number): Promise<{ failures: string
     const c = results['board-1366x768-connecting'] as Read;
     check(c.conn === 'Connecting… · not live' && c.columns.length === 0 && c.foot.indexOf('FIXTURE') === -1, 'connecting shows no cards and no fixture label yet');
 
-    // Interaction: keyboard tabs, Show on map, focus kept across an update, a late reply, an unknown status.
+    // Interaction: keyboard tabs, a card click (Enter on its title), focus kept across an update, a late reply, an unknown status.
     {
       const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
       await open(page, port);
@@ -166,11 +166,11 @@ export async function run(out: string, port: number): Promise<{ failures: string
       const ring = await page.evaluate(() => getComputedStyle(document.activeElement as Element).outlineStyle);
       check(ring !== 'none', 'a visible focus ring on the tabs');
       await page.click('.icb-tab[data-tab="icathos"]');
-      await page.focus('.icb-show[data-show="fx-t2"]');
+      await page.focus('.icb-hit[data-show="fx-t2"]');
       await page.keyboard.press('Enter');
       const asked = (await page.evaluate('window.__icathosBoard.highlighted()')) as string[];
       const said = await page.evaluate(() => document.querySelector('.icb-said')!.textContent);
-      check(JSON.stringify(asked) === JSON.stringify(['fx-builder']) && said === 'Highlighted Builder 2 on the map.', `Show on map asks for the owner unit (${JSON.stringify(asked)}, ${said})`);
+      check(JSON.stringify(asked) === JSON.stringify(['fx-builder']) && said === 'Highlighted Builder 2 on the map.', `a card asks for its owner unit (${JSON.stringify(asked)}, ${said})`);
       // A data change (the reviewer's task moves to Done) keeps focus on the same card's button.
       await page.evaluate(() => {
         const t = window.__icathosBoard!.snapshot().tasks.find((x) => x.id === 'fx-t4')!;
@@ -204,7 +204,7 @@ export async function run(out: string, port: number): Promise<{ failures: string
     }
 
     // A short recording (page frames only): tabs are switched, the feed moves a task to Done and its
-    // bar follows, Show on map is pressed, then the store goes "Resyncing · not live" and back.
+    // bar follows, a card is clicked, then the store goes "Resyncing · not live" and back.
     {
       const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
       await open(page, port);
@@ -224,7 +224,7 @@ export async function run(out: string, port: number): Promise<{ failures: string
         window.__icathosBoard!.upsertTask({ ...t, progress: { done: 4, planned: 5, label: 'Self-check' } });
       });
       await rec.hold(1300);
-      await page.click('.icb-show[data-show="fx-t2"]');
+      await page.click('.icb-hit[data-show="fx-t2"]');
       await rec.hold(1000);
       await page.evaluate("window.__icathosBoard.setStatus('resyncing')");
       await rec.hold(1300);
