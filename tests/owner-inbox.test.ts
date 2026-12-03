@@ -253,3 +253,75 @@ test('server alone owns exactly one reader start and stop; stop precedes floor s
   assert.ok(server.indexOf('stopOwnerInbox(ctx)') < server.indexOf('f.shutdown(keep)'));
   assert.doesNotMatch(cli, /(?:start|stop)OwnerInbox/);
 });
+
+for (const mode of ['busy', 'paused', 'two', 'limited', 'off', 'kill', 'stop']) test(`late Enter cancellation restores the acknowledged part as unconfirmed: ${mode}`, async t => {
+  const r = rig(t); r.add(note(2)); await r.poll();
+  assert.deepEqual(r.state().delivered, [2]); assert.equal(r.state().flight, null);
+  const gate = r.guards.at(-1)!;
+  if (mode === 'busy') r.workers([{ ...chief(), status: 'working' }]);
+  if (mode === 'paused') r.workers([{ ...chief(), paused: { by: 'Sky', at: 1 } }]);
+  if (mode === 'two') r.workers([chief(), chief('second')]);
+  if (mode === 'limited') r.limited(true);
+  if (mode === 'off') saveInboxConfig(r.dir, { ...r.cfg, enabled: false });
+  if (mode === 'kill') r.deps.env.AGENT_OFFICE_OWNER_INBOX = 'off';
+  if (mode === 'stop') r.reader().stop();
+  assert.equal(gate(), false); assert.equal(gate(), false);
+  assert.deepEqual(r.state().flight, { id: 2, part: 0, worker: 'chief', reported: true });
+  assert.equal(r.state().pending[0].part, 0); assert.deepEqual(r.state().delivered, []);
+  assert.ok(r.alerts.some(a => /unconfirmed-delivery/.test(a)));
+  saveInboxConfig(r.dir, r.cfg); delete r.deps.env.AGENT_OFFICE_OWNER_INBOX;
+  r.workers([chief()]); r.limited(false); r.restart(); await r.poll();
+  assert.equal(r.sent.length, 1, 'restart must not automatically resend cancelled text');
+  assert.equal(gate(), false, 'a cancelled gate stays cancelled after permission returns');
+  assert.equal(await inboxCommand(['--dir', r.home, 'retry', '2'], { env: {}, out: () => {} }), 0);
+  await r.poll(); assert.equal(r.sent.length, 2); assert.equal(r.state().flight, null);
+});
+
+test('late cancellation of the final multipart acknowledgement restores only that part', async t => {
+  const r = rig(t); const c = note(2, '@chief ' + 'x'.repeat(1500));
+  const parts = inboxParts(c, classify(c, 'Sky').text); assert.equal(parts.length, 2);
+  r.add(c); await r.poll(); await r.poll();
+  assert.equal(r.sent.length, 2); assert.deepEqual(r.state().delivered, [2]);
+  r.limited(true); assert.equal(r.guards.at(-1)!(), false);
+  assert.equal(r.state().flight?.part, 1); assert.equal(r.state().pending[0].part, 1);
+  r.limited(false); await r.poll(); assert.equal(r.sent.length, 2);
+  await inboxCommand(['--dir', r.home, 'retry', '2'], { env: {}, out: () => {} });
+  await r.poll(); assert.equal(r.sent.length, 3); assert.equal(r.sent[2].text, parts[1]);
+  assert.deepEqual(r.state().delivered, [2]);
+});
+
+test('late cancellation preserves a replacement generation and baseline but holds its recovered part', async t => {
+  const r = rig(t); r.add(note(2)); await r.poll(); const gate = r.guards.at(-1)!;
+  Object.assign(r.cfg, { generation: 'replacement', after: 2, since: note(2).created_at });
+  saveInboxState(r.dir, initialInboxState(r.cfg)); saveInboxConfig(r.dir, r.cfg);
+  assert.equal(gate(), false); assert.equal(r.state().generation, 'replacement');
+  assert.equal(r.state().cursor, 2); assert.equal(r.state().pending[0].recovered, true);
+  assert.equal(r.state().flight?.id, 2); r.restart(); await r.poll(); assert.equal(r.sent.length, 1);
+  await inboxCommand(['--dir', r.home, 'retry', '2'], { env: {}, out: () => {} });
+  await r.poll(); assert.equal(r.sent.length, 2);
+});
+
+test('failed cancellation bookkeeping is retried before dispatch after configuration is repaired', async t => {
+  const r = rig(t); r.add(note(2)); await r.poll();
+  writeFileSync(path.join(r.dir, 'owner-inbox.json'), '{broken');
+  assert.equal(r.guards.at(-1)!(), false); assert.ok(r.alerts.some(a => /unconfirmed/.test(a)));
+  saveInboxConfig(r.dir, r.cfg); await r.poll();
+  assert.equal(r.state().flight?.id, 2); assert.deepEqual(r.state().delivered, []);
+  assert.equal(r.sent.length, 1);
+});
+
+test('unconfirmed logs once per marker across polling and restart, and again for a new marker', async t => {
+  const r = rig(t); r.add(note(2)); r.crash(true); await r.poll();
+  const logged = () => readFileSync(path.join(r.dir, 'owner-inbox-log.jsonl'), 'utf8').trim().split('\n')
+    .map(line => JSON.parse(line)).filter(row => row.outcome === 'unconfirmed');
+  assert.equal(logged().length, 1); r.restart(); await r.poll(); await r.poll();
+  assert.equal(logged().length, 1); assert.equal(r.state().flight?.reported, true);
+  await inboxCommand(['--dir', r.home, 'retry', '2'], { env: {}, out: () => {} });
+  await r.poll(); assert.equal(logged().length, 2); await r.poll(); assert.equal(logged().length, 2);
+});
+
+test('a successful delayed Enter check leaves the durable acknowledgement unchanged', async t => {
+  const r = rig(t); r.add(note(2)); await r.poll();
+  assert.equal(r.guards.at(-1)!(), true); assert.equal(r.state().flight, null);
+  assert.deepEqual(r.state().delivered, [2]); assert.deepEqual(r.alerts, []);
+});
