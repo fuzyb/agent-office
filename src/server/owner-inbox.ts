@@ -28,7 +28,7 @@ export type InboxGh = (args: string[]) => Promise<string>;
 export interface InboxDeps {
   dataDir: string; gh: InboxGh; env?: NodeJS.ProcessEnv; now?: () => number;
   floor: (id: string) => { repo?: string; workers: WorkerInfo[] } | undefined;
-  limited: (worker: WorkerInfo) => boolean;
+  limited: (worker: WorkerInfo, floor: string) => boolean;
   prompt: (floor: string, worker: string, text: string, stillMay: () => boolean) => string | undefined;
   alert: (floor: string, text: string) => void;
 }
@@ -76,7 +76,9 @@ export function onInboxIssue(c: InboxComment) {
   return c.issue_url === `https://api.github.com/${ROOT}/${INBOX_ISSUE}` && c.html_url === commentLink(c.id);
 }
 export function classify(c: InboxComment, owner: string) {
-  const own = c.body.split('\n').filter(line => !/^\s*>/.test(line)).join('\n').replace(RELAY_FOOTER_LINE, '');
+  // Bracketed paste is a terminal transport: strip controls, including its escape delimiter.
+  const safe = c.body.replace(/\r\n?/g, '\n').replace(/[\u2028\u2029]/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
+  const own = safe.split('\n').filter(line => !/^\s*>/.test(line)).join('\n').replace(RELAY_FOOTER_LINE, '');
   const reason = !onInboxIssue(c) ? 'wrong-issue-or-pr' : c.user.login.toLowerCase() !== owner.toLowerCase() ? 'other-author' :
     AGENT_FOOTER.test(own) ? 'agent-marker' : !ADDRESSED.test(own) ? 'not-addressed' : null;
   return { text: own, reason, looks: LOOKS_ADDRESSED.test(c.body) };
@@ -163,13 +165,15 @@ export class OwnerInbox {
     const chiefs = floor.workers.filter(w => w.kind === 'agent' && w.role === 'chief-of-staff');
     if (chiefs.length !== 1) return null;
     const w = chiefs[0];
-    return (w.status === 'idle' || w.status === 'done') && !w.paused && !this.d.limited(w) ? w : null;
+    return (w.status === 'idle' || w.status === 'done') && !w.paused && !this.d.limited(w, c.floor) ? w : null;
   }
   private async check() {
     let c: InboxConfig | null = null;
+    let attempted = false;
     try {
       c = readInboxConfig(this.d.dataDir);
       if (!this.enabled(c) || this.now() < this.due) return;
+      attempted = true;
       const state = this.transaction(c, s => {
         if (s.flight) this.record(s, s.flight.id, 'unconfirmed', 'unconfirmed-delivery', true);
         s.chief = this.recipient(c!)?.id ?? null;
@@ -182,6 +186,7 @@ export class OwnerInbox {
       }
       const comments: InboxComment[] = [];
       for (let page = 1; page <= 10; page++) {
+        this.transaction(c, () => undefined); // Stop between bounded GETs if the operator switches off.
         const batch = await this.api.page(state.since, page);
         comments.push(...batch);
         if (batch.length < 100) break;
@@ -207,9 +212,10 @@ export class OwnerInbox {
       this.wait = POLL_MS;
     } catch {
       // gh errors can contain arbitrary response text. Persist a fixed code only.
+      attempted = true;
       this.wait = Math.min(this.wait * 2, 30 * 60_000);
       if (c) try { this.transaction(c, s => { s.error = 'read-or-delivery-failed'; }); } catch { /* off, locked or invalid: no effects */ }
-    } finally { this.due = this.now() + this.wait; }
+    } finally { if (attempted) this.due = this.now() + this.wait; }
   }
   private async deliver(c: InboxConfig) {
     const pending = this.transaction(c, s => s.pending.map(p => ({ ...p })));
@@ -277,7 +283,7 @@ export class OwnerInbox {
   }
 }
 
-// The core registers dependencies; server.ts owns start/stop after startup and before floor shutdown.
+// The core registers dependencies by Config identity; only the approved CLI owns start/stop.
 const readers = new WeakMap<object, OwnerInbox>();
 export function registerOwnerInbox(key: object, deps: InboxDeps) { readers.set(key, new OwnerInbox(deps)); }
 export function startOwnerInbox(key: object) { readers.get(key)?.start(); }

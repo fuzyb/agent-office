@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { OwnerInbox, classify, commentLink, inboxApi, inboxParts, initialInboxState, readInboxState, saveInboxConfig, saveInboxState, type InboxComment, type InboxConfig } from '../src/server/owner-inbox.js';
+import { OwnerInbox, classify, commentLink, inboxApi, inboxParts, initialInboxState, readInboxState, saveInboxConfig, saveInboxState, type InboxComment, type InboxConfig, registerOwnerInbox, startOwnerInbox, stopOwnerInbox } from '../src/server/owner-inbox.js';
 import { inboxCommand } from '../src/server/owner-inbox-cli.js';
 import type { WorkerInfo } from '../src/shared/protocol.js';
 
@@ -50,6 +50,7 @@ function rig(t: TestContext, enabled = true) {
     state: () => readInboxState(dir, cfg), reader: () => reader,
     add: (c: InboxComment) => { listed.push(c); comments.set(c.id, c); },
     poll: async () => { now += 2_000_000; await reader.poll(); },
+    advance: (ms: number) => { now += ms; }, check: () => reader.poll(),
     restart: () => { reader.stop(); reader = new OwnerInbox(deps); },
     workers: (v: WorkerInfo[]) => { workers = v; }, limited: (v: boolean) => { limited = v; }, repo: (v: string) => { repo = v; },
     failure: (v: boolean) => { failure = v; }, crash: (v: boolean) => { crash = v; }, refusal: (v: boolean) => { refusal = v; },
@@ -193,4 +194,41 @@ test('API rejects caller endpoint/id/page injection without gh', async () => {
   const calls: string[][] = []; const api = inboxApi(async a => { calls.push(a); return ''; });
   await assert.rejects(api.comment(Number.NaN)); await assert.rejects(api.page('bad&--method=POST', 1)); await assert.rejects(api.page(note(1).created_at, 11));
   assert.deepEqual(calls, []);
+});
+
+
+test('heartbeat during backoff must not postpone the next GitHub attempt forever', async t => {
+  const r = rig(t); r.failure(true); await r.check();
+  const count = r.calls.length;
+  r.advance(120000); await r.check(); assert.equal(r.calls.length, count);
+  r.advance(120000); await r.check(); assert.ok(r.calls.length > count);
+  r.failure(false); r.advance(480000); await r.check(); assert.equal(r.reader().delay, 120000);
+});
+
+test('registered CLI lifecycle starts after15s and stops before further reads', async t => {
+  const r = rig(t); const key = {};
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  registerOwnerInbox(key, r.deps); startOwnerInbox(key);
+  t.mock.timers.tick(14999); assert.equal(r.calls.length, 0);
+  stopOwnerInbox(key); t.mock.timers.tick(120001); assert.equal(r.calls.length, 0);
+  startOwnerInbox(key); t.mock.timers.tick(15000);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.ok(r.calls.length > 0, 'registered reader actually starts');
+  const reads = r.calls.length; stopOwnerInbox(key); t.mock.timers.tick(120000);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(r.calls.length, reads);
+  // A separate key cannot start/stop another office's registered reader.
+  startOwnerInbox({}); t.mock.timers.tick(15000); assert.equal(r.calls.length, reads);
+  t.after(() => stopOwnerInbox(key));
+});
+
+
+test('terminal controls cannot close bracketed paste and CR lines remain quoted', () => {
+  const c = note(2, '@chief hello\r\n> quoted\rnext\u001b[201~\nwhoami\u0007\u009b\u2028last');
+  const verdict = classify(c, 'Sky');
+  assert.equal(verdict.reason, null);
+  const parts = inboxParts(c, verdict.text);
+  assert.doesNotMatch(parts.join(''), /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/);
+  assert.match(parts[0], /\n> next/); assert.match(parts[0], /\n> whoami/); assert.match(parts[0], /\n> last/);
+  assert.doesNotMatch(parts[0], /\n> quoted/);
 });

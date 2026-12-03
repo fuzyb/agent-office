@@ -53,12 +53,14 @@ export function createCore(ctx: Ctx, cfg: Config, publicDir: string): Core {
     if (err) console.error(`agent-office: --projects: ${err}`);
   }
   const floors = new Map<string, Floor>();
-  registerOwnerInbox(ctx, {
+  registerOwnerInbox(cfg, {
     dataDir: cfg.dataDir, gh: args => gh(args, cfg.dataDir),
     floor: id => { const f = ctx.floors.get(id); return f && { repo: f.def.repo, workers: f.workers.list() }; },
-    limited: worker => {
+    limited: (worker, floorId) => {
       // Reuse the desk's existing reading; unknown or exhausted usage holds delivery. No new provider calls.
-      const limits = worker.provider === 'claude' ? ctx.limits.state : worker.provider === 'codex' ? ctx.codexLimits.state : null;
+      const owner = ctx.floors.get(floorId)?.workers.ownerOf(worker.id);
+      const limits = owner ? (worker.provider === 'claude' ? ctx.accountLimits.get(owner)?.reader.state : null) :
+        worker.provider === 'claude' ? ctx.limits.state : worker.provider === 'codex' ? ctx.codexLimits.state : null;
       return !limits?.at || !limits.windows.length || limits.windows.some(w => w.pct >= 100);
     },
     prompt: (id, worker, text, stillMay) => ctx.floors.get(id)?.workers.prompt(worker, text, undefined, stillMay) ??

@@ -4,6 +4,7 @@ import { loadConfig, ensureSelfSigned } from './config.js';
 import { startServer } from './server.js';
 import { tildify } from './building.js';
 import { openBrowser } from './browser.js';
+import { startOwnerInbox, stopOwnerInbox } from './owner-inbox.js';
 
 const argv = process.argv.slice(2);
 if (argv[0] === 'prune') {
@@ -106,6 +107,7 @@ const stop = (signal: NodeJS.Signals) => {
   closing = true;
   const keep = signal === 'SIGTERM';
   console.log(keep ? '\n  closing the office — workers keep running for the next one…' : '\n  closing the office…');
+  stopOwnerInbox(cfg);
   office.shutdown(keep);
   setTimeout(() => process.exit(0), 300);
 };
@@ -113,3 +115,6 @@ const stop = (signal: NodeJS.Signals) => {
 process.on('unhandledRejection', (err) => console.error('agent-office: unhandled rejection', err));
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
+
+// CLI lifecycle only: embedded startServer callers do not enable the inbox.
+startOwnerInbox(cfg);
