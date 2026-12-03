@@ -105,7 +105,7 @@ Run them when Phase A starts, again after any update to either app, and once mor
 ## 5. Phase B: the switch moment (Sky's click; nothing is stopped)
 
 1. **New hires go to Icathos.** From now on Sky hires only in Icathos. Icathos's Phase A limit of 2 ends here.
-2. **Move the owner inbox, in one step** (Decision 21): Mission Control stops reading `@chief` notes, and Icathos starts. Then post a test note and check that exactly one app answers.
+2. **Move the owner inbox** (Decision 21; [reader runbook](../../docs/owner-inbox.md)). Sky stops Mission Control's reader **first**: set `HQ_OWNER_INBOX=off` and restart it when idle. In its inbox window, copy the last delivered comment id and note pending entries. Then run `agent-office inbox --dir <home> on --after <commentId> --floor <Icathos agent-office floor id>`. Sky supplies the id of the `fuzyb/agent-office` floor. Check `inbox --dir <home> status` for the expected baseline, one Chief and a good read; then Sky posts one test note and confirms it reaches only that Chief, once. Reconcile pending, dropped, gap or unconfirmed entries before declaring hand-over complete. The new reader is off by default; `AGENT_OFFICE_OWNER_INBOX=off` always wins. No agent reads the old reader's state or performs this switch.
 3. **Drain Mission Control.**
    - Its existing workers finish their turns and PRs there. Sky keeps its window open while they do.
    - Answer their PRs and questions in Mission Control as usual.
@@ -114,7 +114,7 @@ Run them when Phase A starts, again after any update to either app, and once mor
    - Closing the window ends the service, and with it any running turn (section 0).
 
 **Rolling Phase B back:**
-- Move the owner inbox back to Mission Control, and hire there again.
+- Run `agent-office inbox --dir <home> off`, then `status`. Sky reconciles pending/unconfirmed notes and sets Mission Control's cursor to the agreed last delivered id before turning its reader on. See the [rollback procedure](../../docs/owner-inbox.md#rollback). Hire there again.
 - Icathos's workers finish in Icathos.
 - Nothing was stopped or copied, so both apps are as they were.
 

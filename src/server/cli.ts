@@ -10,6 +10,10 @@ if (argv[0] === 'prune') {
   const { prune } = await import('./prune.js');
   process.exit(await prune(argv.slice(1)));
 }
+if (argv[0] === 'inbox') {
+  const { inboxCommand } = await import('./owner-inbox-cli.js');
+  process.exit(await inboxCommand(argv.slice(1)));
+}
 if (argv[0] === 'accounts') {
   const { accountsCommand } = await import('./accounts.js');
   process.exit(accountsCommand(argv.slice(1)));

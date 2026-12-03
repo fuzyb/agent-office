@@ -239,14 +239,27 @@ function sources(dir = path.join(import.meta.dirname, '..', 'src')): { file: str
   return out;
 }
 
-test('owner inbox: this office never reads the @chief notes; Mission Control stays the only reader until Phase B', () => {
+// Sky's Decision 21 exception is these two modules, not an owner-inbox filename pattern.
+const INBOX_MODULES = new Set(['src/server/owner-inbox.ts', 'src/server/owner-inbox-cli.ts']);
+// Wiring files stay covered: only their exact approved dependency import is allowed.
+const INBOX_IMPORTS: Readonly<Record<string, string>> = {
+  'src/server/cli.ts': "const { inboxCommand } = await import('./owner-inbox-cli.js');",
+  'src/server/office/core.ts': "import { registerOwnerInbox } from '../owner-inbox.js';",
+  'src/server/server.ts': "import { startOwnerInbox, stopOwnerInbox } from './owner-inbox.js';",
+};
+function assertInboxBoundary(file: string, text: string) {
+  const normalized = file.split(path.sep).join('/');
+  if (INBOX_MODULES.has(normalized)) return;
+  const checked = text.split(/\r?\n/).filter(line => line.trim() !== INBOX_IMPORTS[normalized]).join('\n');
+  assert.doesNotMatch(checked, /@chief/i, `${file} mentions @chief`);
+  assert.doesNotMatch(checked, /owner[- ]inbox/i, `${file} mentions an owner inbox`);
+  assert.doesNotMatch(checked, /ai-operations-hq/i, `${file} names the governance repository`);
+}
+
+test('owner inbox: only the two approved reader modules may read @chief notes', () => {
   const all = sources();
   assert.ok(all.length > 100, 'scanned the office source');
-  for (const { file, text } of all) {
-    assert.doesNotMatch(text, /@chief/i, `${file} mentions @chief`);
-    assert.doesNotMatch(text, /owner[- ]inbox/i, `${file} mentions an owner inbox`);
-    assert.doesNotMatch(text, /ai-operations-hq/i, `${file} names the governance repository`);
-  }
+  for (const { file, text } of all) assertInboxBoundary(file, text);
   // The only issue-comments call is the office POSTING a comment someone wrote in its UI; nothing lists
   // comments to route them to workers.
   const commentCalls = all.flatMap(({ file, text }) => [...text.matchAll(/issues\/\$\{[^}]+\}\/comments/g)].map(() => file));
@@ -264,4 +277,17 @@ test("no state copied: the office's source never names Mission Control's folders
       assert.doesNotMatch(text, re, `${file} mentions ${re}`);
     }
   }
+});
+
+
+test('owner inbox guard still catches non-inbox files and extra wiring-file content', () => {
+  for (const file of ['src/server/other.ts', 'src/server/owner-inbox-extra.ts', 'src/server/cli.ts']) {
+    for (const text of ["const address = '@chief';", "const name = 'owner-inbox';", "const repo = 'fuzyb/ai-operations-hq';"]) {
+      assert.throws(() => assertInboxBoundary(file, text), /mentions|names/);
+    }
+  }
+  const file = 'src/server/cli.ts';
+  assert.doesNotThrow(() => assertInboxBoundary(file, INBOX_IMPORTS[file]));
+  assert.throws(() => assertInboxBoundary(file, INBOX_IMPORTS[file] + "\nconst address = '@chief';"), /mentions @chief/);
+  assert.throws(() => assertInboxBoundary('src/server/other.ts', INBOX_IMPORTS[file]), /mentions an owner inbox/);
 });
