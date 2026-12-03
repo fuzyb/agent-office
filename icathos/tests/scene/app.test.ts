@@ -242,3 +242,19 @@ test('disconnect stops the track hand-over too', () => {
   s.feed.tick(1000);
   assert.equal(p.calls.tracks.length, n, 'no track state after disconnect');
 });
+
+
+test('a Sites connection updates the existing panels and stops its source exactly once on disposal', async () => {
+  const { connectSitesSource, createSitesSource } = await import('../../scene/sites-source.js');
+  const { FIXTURE_GALEXII } = await import('../../sites/fixture.js');
+  const { publicStatus } = await import('../../sites/public-status.js');
+  const { GALEXII } = await import('../../sites/recipes/galexii.js');
+  const s = scene(), p = standIn(); p.watch(s.feed.store); s.feed.tick(0);
+  let reads = 0, canceled = 0;
+  const source = createSitesSource(async () => { reads++; return { status: 200, text: async () => JSON.stringify({ sites: [publicStatus(FIXTURE_GALEXII, GALEXII)] }) }; }, () => () => { canceled++; });
+  const stop = connectSitesSource(source, () => p.panels.update(s.feed.state, s.feed.status));
+  await new Promise(setImmediate);
+  assert.equal(reads, 1); assert.equal(p.calls.updates.length, 1); assert.equal(source.state()?.[0].origin.kind, 'live');
+  stop(); stop(); await source.refresh();
+  assert.equal(reads, 1); assert.equal(p.calls.updates.length, 1); assert.equal(canceled, 1); assert.equal(source.state(), null);
+});

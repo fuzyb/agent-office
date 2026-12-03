@@ -72,7 +72,7 @@ test('exactly GET /api/whoami and GET /api/observer (optionally ?resume=): no pr
 test('the proxy table: the two anchored routes to the office, refusing (404, not forwarded) anything not allowed', () => {
   assert.equal(officeProxy(null), undefined, 'no office: no proxy at all');
   const table = officeProxy('http://127.0.0.1:4613')!;
-  assert.deepEqual(Object.keys(table).sort(), [OFFICE_PROXY_ROUTES.observer, OFFICE_PROXY_ROUTES.whoami].sort());
+  assert.deepEqual(Object.keys(table).sort(), [OFFICE_PROXY_ROUTES.observer, OFFICE_PROXY_ROUTES.whoami, OFFICE_PROXY_ROUTES.sites].sort());
   for (const route of Object.values(table)) {
     assert.equal(route.target, 'http://127.0.0.1:4613');
     const bypass = route.bypass as (req: { method?: string; url?: string }) => unknown;
@@ -97,4 +97,11 @@ test('a remote ICATHOS_OFFICE is refused when the dev/preview config loads', asy
     if (before === undefined) delete process.env.ICATHOS_OFFICE;
     else process.env.ICATHOS_OFFICE = before;
   }
+});
+
+
+test('Sites proxy forwards exactly the approved GET and no selector', () => {
+  assert.equal(officeProxyAllows('GET','/api/icathos/sites'),true);
+  for(const path of ['/api/icathos/sites?','/api/icathos/sites?path=x','/api/icathos/sites/','/api/icathos/%73ites','/api/icathos/sites/x'])assert.equal(officeProxyAllows('GET',path),false,path);
+  for(const method of ['POST','HEAD','OPTIONS','PUT'])assert.equal(officeProxyAllows(method,'/api/icathos/sites'),false);
 });

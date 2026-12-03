@@ -17,13 +17,14 @@
 //   - the Ledger: the Backend desk's ledger handler (icathos/server/ledger.ts) over the fixture ledger, or, live, over
 //     the feed's own v1 usage with no per-turn records (the office doesn't serve them to the app yet, so the panel
 //     says "not in the feed yet" and shows only the plan figures);
-//   - Sites: the fixture site readings, or, live, none ("not read yet": the sites are read on the office's machine,
-//     and no route gives them to the app yet). Read only: Deploy stays off in the app.
+//   - Sites: labelled fixture readings, or owner-only live readings from GET /api/icathos/sites.
+//     The source is disposed with the app. This data connection adds no command channel.
 import { approvalChannel, mountPanels, type ApprovalsSource, type LedgerSource, type LedgerState, type Panels, type SitesSource } from '../panels/index.js';
 import { ledgerGet, type LedgerPeriod } from '../api/usage.js';
 import { handleLedgerMessage, type LedgerSource as LedgerFacts } from '../server/ledger.js';
 import { createFixtureLedgerSource } from '../server/ledger-fixtures.js';
 import { LIVE_ORIGIN } from '../server/live-adapter.js';
+import { connectSitesSource, createSitesSource } from './sites-source.js';
 import { FIXTURE_GALEXII } from '../sites/fixture.js';
 import { connectPanels } from './connect.js';
 import type { FeedSource } from './feed/source.js';
@@ -74,15 +75,16 @@ export function ledgerSource(facts: LedgerFacts): LedgerSource {
   };
 }
 
-/** Sites: the fixture readings with the fixture feed; live, none read (the app has no route to them yet). */
+/** Sites: labelled fixture readings, or a session-authenticated live source started by the mount. */
 export function sitesSource(feed: FeedSource): SitesSource {
-  return { state: () => (feed.mode === 'fixture' ? [FIXTURE_GALEXII] : null) };
+  return feed.mode === 'fixture' ? { state: () => [FIXTURE_GALEXII] } : createSitesSource();
 }
 
 /** Mount the whole page in `container`: the map, then the panels over it, wired together. */
 export function mountApp(container: HTMLElement, opts: Omit<MountOptions, 'fixtureTag'> = {}): AppHandle {
   // the panels show the feed's origin label under their top bar, so the scene's own copy stays off
   const scene = mountScene(container, { ...opts, fixtureTag: false });
+  const sites = sitesSource(scene.feed);
   const panels = mountPanels(container, {
     now: () => scene.feed.now(),
     tickMs: 0, // refreshed by the feed's clock instead (connect.ts)
@@ -90,9 +92,11 @@ export function mountApp(container: HTMLElement, opts: Omit<MountOptions, 'fixtu
     reducedMotion: scene.motion.reduced,
     approvals: approvalsSource(scene.feed),
     ledger: ledgerSource(ledgerFacts(scene.feed)),
-    sites: sitesSource(scene.feed),
+    sites,
   });
   const disconnect = connectPanels(container, scene, panels);
+  const liveSites = 'start' in sites ? sites as ReturnType<typeof createSitesSource> : null;
+  const stopSites = connectSitesSource(liveSites, () => panels.update(scene.feed.state, scene.feed.status));
   const hooks = opts.testHooks ? window.__icathos : undefined;
   if (hooks) {
     hooks.panelsSelected = () => panels.selected;
@@ -112,6 +116,7 @@ export function mountApp(container: HTMLElement, opts: Omit<MountOptions, 'fixtu
     dispose() {
       if (disposed) return;
       disposed = true;
+      stopSites();
       disconnect();
       panels.destroy();
       scene.dispose();
