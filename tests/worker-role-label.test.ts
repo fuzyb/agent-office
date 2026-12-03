@@ -56,6 +56,19 @@ const NOT_A_WORKERS_ROLE: Record<string, string> = {
   'workers/last-message.ts': "a transcript message's author ('assistant'), for a worker's last reply (Icathos)",
 };
 
+// Decision 21 permits only this exact reviewed recipient selector, not general role authority.
+const INBOX_ROLE_LINES: Readonly<Record<string, readonly string[]>> = {
+  'owner-inbox.ts': ["const chiefs = floor.workers.filter(w => w.kind === 'agent' && w.role === 'chief-of-staff');"],
+};
+function assertLabelOnly(file: string, lines: readonly string[]) {
+  if (Object.hasOwn(INBOX_ROLE_LINES, file)) {
+    assert.deepEqual(lines, INBOX_ROLE_LINES[file], 'only the approved inbox role-lines entry is exempt');
+    return;
+  }
+  const all = lines.join('\n');
+  for (const id of WORKER_ROLES.map((r) => r.id)) assert.ok(!all.includes(`'${id}'`) && !all.includes(`"${id}"`), `${file}: a reviewed line names the role ${id}`);
+}
+
 test("every line of server code that mentions a worker's role has been looked at, and nothing else mentions one", () => {
   const snapshot = JSON.parse(readFileSync(path.join(import.meta.dirname, 'worker-role-lines.json'), 'utf8')) as Record<string, string[]>;
   const found = roleLines();
@@ -64,9 +77,17 @@ test("every line of server code that mentions a worker's role has been looked at
     else assert.ok(file in NOT_A_WORKERS_ROLE, `${file} uses \`role\`: if it is a worker's, nothing may decide anything by it; if it is something else, say what in NOT_A_WORKERS_ROLE`);
   }
   for (const file of Object.keys(snapshot)) assert.ok(found.has(file), `${file} no longer mentions a role: take it off tests/worker-role-lines.json`);
-  // What the reviewed lines do is read in the review: pass it on, parse it, save it, say it, compare it for a clash. None is a branch on what a role is.
-  const all = Object.values(snapshot).flat().join('\n');
-  for (const id of WORKER_ROLES.map((r) => r.id)) assert.ok(!all.includes(`'${id}'`) && !all.includes(`"${id}"`), `a reviewed line names the role ${id}`);
+  // Every other reviewed line remains subject to the original label-only check.
+  for (const [file, lines] of Object.entries(snapshot)) assertLabelOnly(file, lines);
+});
+
+test('role guard still catches the inbox selector in a non-inbox file and extra inbox role checks', () => {
+  const approved = INBOX_ROLE_LINES['owner-inbox.ts'];
+  assert.doesNotThrow(() => assertLabelOnly('owner-inbox.ts', approved));
+  for (const file of ['other.ts', 'owner-inbox-extra.ts']) {
+    assert.throws(() => assertLabelOnly(file, approved), /a reviewed line names the role chief-of-staff/);
+  }
+  assert.throws(() => assertLabelOnly('owner-inbox.ts', [...approved, "if (w.role === 'developer') allow();"]), /only the approved inbox role-lines entry/);
 });
 
 // --- The route that decides what an agent may do --------------------------------------------------------
