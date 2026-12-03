@@ -207,7 +207,7 @@ test('heartbeat during backoff must not postpone the next GitHub attempt forever
   r.failure(false); r.advance(480000); await r.check(); assert.equal(r.reader().delay, 120000);
 });
 
-test('registered CLI lifecycle starts after15s and stops before further reads', async t => {
+test('registered server lifecycle starts after15s and stops before further reads', async t => {
   const r = rig(t); const key = {};
   t.mock.timers.enable({ apis: ['setTimeout'] });
   registerOwnerInbox(key, r.deps); startOwnerInbox(key);
@@ -240,4 +240,16 @@ test('terminal deferred gate fails closed on corrupt configuration instead of th
   const r = rig(t); r.add(note(2)); await r.poll(); assert.equal(r.sent.length, 1);
   writeFileSync(path.join(r.dir, 'owner-inbox.json'), '{broken');
   assert.equal(r.guards.at(-1)!(), false);
+});
+
+
+test('server alone owns exactly one reader start and stop; stop precedes floor shutdown', () => {
+  const root = path.join(import.meta.dirname, '..');
+  const server = readFileSync(path.join(root, 'src/server/server.ts'), 'utf8');
+  const cli = readFileSync(path.join(root, 'src/server/cli.ts'), 'utf8');
+  assert.equal((server.match(/startOwnerInbox\(cfg\)/g) ?? []).length, 1);
+  assert.equal((server.match(/stopOwnerInbox\(cfg\)/g) ?? []).length, 1);
+  assert.ok(server.indexOf('startOwnerInbox(cfg)') > server.indexOf('await new Promise<void>'));
+  assert.ok(server.indexOf('stopOwnerInbox(cfg)') < server.indexOf('f.shutdown(keep)'));
+  assert.doesNotMatch(cli, /(?:start|stop)OwnerInbox/);
 });

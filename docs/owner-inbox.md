@@ -19,7 +19,7 @@ There is no HTTP route, app button or agent tool. Office worker terminals cannot
 
 `AGENT_OFFICE_OWNER_INBOX=off` in the running office's environment always wins. The reader rechecks the file before every send, including after GitHub awaits. Its config heartbeat is at most two minutes, even during GitHub backoff. Stopping the reader also prevents an in-progress fetch from sending.
 
-The normal office CLI starts the reader after the office is ready and stops it before its existing shutdown call. Programmatic `startServer()` callers do not start inbox polling. `server.ts` is unchanged; lifecycle integration for embedded callers is outside the approved paths.
+The server starts the registered reader after the office is ready and stops it before shutting down floors. This applies to both the normal CLI and programmatic `startServer()` callers. The office has no extensible server lifecycle registry: `office/services.ts` constructs services directly, while `services.ts` discovers worker web servers. Under Sky's conditional approval, `server.ts` contains only the reader import, one start call and one stop call; the feature remains in its own module.
 
 ## What qualifies
 
