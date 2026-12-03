@@ -1,4 +1,7 @@
 {
+ "owner-inbox.ts": [
+  "const chiefs = floor.workers.filter(w => w.kind === 'agent' && w.role === 'chief-of-staff');"
+ ],
  "qa/service.ts": [
   "if (!w.role || !REVIEWERS.has(w.role)) return blocked.push({ workerId: w.id, name: w.name, floorName: w.floorName, reasons: ['it is not a QA Engineer or a Reviewer'] }), false;"
  ],
