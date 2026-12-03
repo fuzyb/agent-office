@@ -52,7 +52,7 @@ test('1. the office must be on this machine: 127.0.0.1 or localhost, http(s), ju
 });
 
 test('2. only GET /api/observer (resume only) and GET /api/whoami pass through, from the app only', () => {
-  assert.deepEqual(Object.keys(OFFICE_ROUTES).sort(), ['/api/observer', '/api/whoami']);
+  assert.deepEqual(Object.keys(OFFICE_ROUTES).sort(), ['/api/icathos/sites', '/api/observer', '/api/whoami']);
   const t = (url: string, method = 'GET', office: string | null = OFFICE) => officeTarget(office, APP_ORIGIN, url, method);
   assert.equal(t('icathos://app/api/whoami'), `${OFFICE}/api/whoami`);
   assert.equal(t('icathos://app/api/observer'), `${OFFICE}/api/observer`);

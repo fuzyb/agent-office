@@ -134,3 +134,11 @@ test('7. the actual protocol callback: every refused request makes ZERO office f
   });
   assert.equal((await none(new Request('icathos://app/api/whoami'))).status, 404);
 });
+
+
+test('Sites GET is literal, query-free and method-specific', () => {
+  const url = APP_ORIGIN + '/api/icathos/sites';
+  assert.equal(officeTarget(OFFICE, APP_ORIGIN, url, 'GET'), OFFICE + '/api/icathos/sites');
+  for (const value of [url+'?',url+'?site=x',url+'/',url+'#x',APP_ORIGIN+'/api/icathos/%73ites',APP_ORIGIN+'/api/icathos/./sites',APP_ORIGIN+'/api/icathos/x/../sites']) assert.equal(officeTarget(OFFICE, APP_ORIGIN, value, 'GET'), null, value);
+  for (const method of ['POST','HEAD','OPTIONS','PUT','get']) assert.equal(officeTarget(OFFICE, APP_ORIGIN, url, method), null);
+});
