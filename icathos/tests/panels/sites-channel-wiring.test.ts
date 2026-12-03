@@ -50,6 +50,7 @@ test('mounted Sites gets the page channel; confirmed commands use only the guard
   // Plain JavaScript, so the test runner's transform helpers never reach the browser.
   const seen = await page.evaluate(`(async () => {
     const { mountPanels } = await import('/icathos/panels/panels.ts');
+    const { sitesSource } = await import('/icathos/scene/app.ts');
     const { FIXTURE_GALEXII, FIXTURE_GALEXII_DOWN } = await import('/icathos/sites/fixture.ts');
     const { mountSites } = await import('/icathos/panels/sites/sites.ts');
     const { NO_CHANNEL } = await import('/icathos/panels/sites/view.ts');
@@ -81,7 +82,25 @@ test('mounted Sites gets the page channel; confirmed commands use only the guard
       const answer = await window.forwardSites(url, init);
       return new Response(answer.body, { status: answer.status });
     };
-    const panels = mountPanels(document.getElementById('app'), { sites: { state: () => sites }, tickMs: 0 });
+    const fixtureSource = sitesSource({ mode: 'fixture' });
+    const fixtureChecks = [];
+    for (const reading of [FIXTURE_GALEXII, FIXTURE_GALEXII_DOWN]) {
+      const fixture = mountPanels(document.getElementById('app'), { sites: { ...fixtureSource, state: () => [reading] }, tickMs: 0 });
+      fixture.showScreen('sites');
+      const root = fixture.root.querySelector('[data-icathos-sites]');
+      const actions = ['deploy', 'deploy-web', 'rollback'].map((action) => {
+        const button = root.querySelector('[data-action="' + action + '"]');
+        button.click();
+        return button.disabled;
+      });
+      fixtureChecks.push({ actions, sheetHidden: root.querySelector('.ics-sheet').hidden });
+      fixture.destroy();
+    }
+    const fixtureIsLive = fixtureSource.live === true;
+    const fixtureSends = sends;
+    const liveSource = sitesSource({ mode: 'live' });
+    const liveIsLive = liveSource.live === true;
+    const panels = mountPanels(document.getElementById('app'), { sites: { ...liveSource, state: () => sites }, tickMs: 0 });
     const checks = [];
     try {
       panels.showScreen('sites');
@@ -124,13 +143,13 @@ test('mounted Sites gets the page channel; confirmed commands use only the guard
         for (let i = 0; i < 200 && button.disabled; i++) await new Promise((done) => setTimeout(done, 10));
         checks.push({ action, enabled, initiallyDisabled, wrongDisabled, migrationRequired, ready, sendsBeforeClick, sent: sends - before, closed: sheet.hidden, code: root.querySelector('.ics-result').dataset.code });
       }
-      return { disabledWithoutChannel, unavailableChecks, checks };
+      return { disabledWithoutChannel, unavailableChecks, fixtureIsLive, fixtureSends, fixtureChecks, liveIsLive, checks };
     } finally {
       panels.destroy();
       globalThis.fetch = original;
     }
   })()`);
-  assert.deepEqual(seen, { disabledWithoutChannel: true, unavailableChecks: ['missing', 'refused', 'error'].map((kind) => ({ kind, deployDisabled: true, rollbackDisabled: true, deployReason: true, rollbackReason: true, message: true, sheetHidden: true })), checks: ['deploy-web', 'deploy', 'rollback'].map((action) => ({ action, enabled: true, initiallyDisabled: true, wrongDisabled: true, migrationRequired: action === 'deploy' ? true : null, ready: true, sendsBeforeClick: 0, sent: 1, closed: true, code: 'owner-only' })) });
+  assert.deepEqual(seen, { fixtureIsLive: false, fixtureSends: 0, fixtureChecks: [0, 1].map(() => ({ actions: [true, true, true], sheetHidden: true })), liveIsLive: true, disabledWithoutChannel: true, unavailableChecks: ['missing', 'refused', 'error'].map((kind) => ({ kind, deployDisabled: true, rollbackDisabled: true, deployReason: true, rollbackReason: true, message: true, sheetHidden: true })), checks: ['deploy-web', 'deploy', 'rollback'].map((action) => ({ action, enabled: true, initiallyDisabled: true, wrongDisabled: true, migrationRequired: action === 'deploy' ? true : null, ready: true, sendsBeforeClick: 0, sent: 1, closed: true, code: 'owner-only' })) });
   const bodies = [
     { type: 'site.deploy', siteId: 'galexii', scope: 'web', commit: 'f1c2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4', confirm: 'galexii f1c2a3b' },
     { type: 'site.deploy', siteId: 'galexii', scope: 'all', commit: 'f1c2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4', confirm: 'galexii f1c2a3b', migrations: { confirm: 'migrate galexii database', password: 'placeholder-not-a-password' } },

@@ -18,7 +18,7 @@
 //     the feed's own v1 usage with no per-turn records (the office doesn't serve them to the app yet, so the panel
 //     says "not in the feed yet" and shows only the plan figures);
 //   - Sites: labelled fixture readings, or owner-only live readings from GET /api/icathos/sites.
-//     The source is disposed with the app. This data connection adds no command channel.
+//     The source is disposed with the app. Only the live feed gets a command channel.
 import { approvalChannel, mountPanels, type ApprovalsSource, type LedgerSource, type LedgerState, type Panels, type SitesSource } from '../panels/index.js';
 import { ledgerGet, type LedgerPeriod } from '../api/usage.js';
 import { handleLedgerMessage, type LedgerSource as LedgerFacts } from '../server/ledger.js';
@@ -75,9 +75,9 @@ export function ledgerSource(facts: LedgerFacts): LedgerSource {
   };
 }
 
-/** Sites: labelled fixture readings, or a session-authenticated live source started by the mount. */
+/** Sites: read-only fixture readings, or a live source with the existing guarded command channel. */
 export function sitesSource(feed: FeedSource): SitesSource {
-  return feed.mode === 'fixture' ? { state: () => [FIXTURE_GALEXII] } : createSitesSource();
+  return feed.mode === 'live' ? { ...createSitesSource(), live: true } : { state: () => [FIXTURE_GALEXII] };
 }
 
 /** Mount the whole page in `container`: the map, then the panels over it, wired together. */

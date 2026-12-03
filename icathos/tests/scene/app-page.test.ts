@@ -187,46 +187,21 @@ test('assembled page: the top bar opens the Approvals tray, the Ledger and Sites
   await page.keyboard.press('Enter');
   assert.equal((await read()).screen, 'ledger');
   await page.keyboard.press('Escape');
-  // Sites: Deploy is enabled only through the guarded channel; the wiring test also checks no-channel stays off.
+  // Fixture Sites has no command channel, even though its sample main commit is known.
+  let commands = 0;
+  await page.route('**/api/icathos/command', async (route) => {
+    commands++;
+    await route.fulfill({ status: 403, contentType: 'application/json', body: '{}' });
+  });
   await page.click('.icp-sites-tab');
   const sites = await read();
-  assert.deepEqual([sites.screen, sites.sites, sites.deploy, await (async () => {
-    const { createAppHandler } = await import('../../shell/app-protocol.js');
-    const { APP_ORIGIN } = await import('../../shell/security.js');
-    const posted: { url: string; headers: Record<string, string>; body: string }[] = [];
-    const office = 'http://127.0.0.1:4613';
-    const proof = 'placeholder-proof-not-a-real-key_0123456789';
-    const handler = createAppHandler({
-      office, appOrigin: APP_ORIGIN, rendererRoot: '/bundle', csp: "default-src 'none'",
-      fetchOffice: async () => { assert.fail('no read route for a deploy'); },
-      postOffice: async (url, headers, body) => {
-        posted.push({ url, headers, body });
-        return new Response(JSON.stringify({ ok: false, code: 'owner-only', message: 'Owner session required.' }));
-      },
-      desktopProof: async () => proof,
-      readFile: async () => { assert.fail('no file route for a deploy'); },
-    });
-    await page.route('**/api/icathos/command', async (route) => {
-      const req = route.request();
-      const response = await handler(new Request(APP_ORIGIN + new URL(req.url()).pathname, { method: req.method(), headers: req.headers(), body: req.postData() }));
-      await route.fulfill({ status: response.status, contentType: 'application/json', body: await response.text() });
-    });
-    await page.click('[data-action="deploy"]');
-    assert.equal(await page.isDisabled('.ics-sheet [data-sheet="confirm"]'), true, 'the channel still requires typed confirmation');
-    assert.equal(posted.length, 0, 'opening the sheet sends nothing');
-    await page.fill('.ics-sheet [data-field="confirm"]', 'galexii f1c2a3b');
-    await page.fill('.ics-sheet [data-field="migrate-confirm"]', 'migrate galexii database');
-    await page.fill('.ics-sheet [data-field="password"]', 'placeholder-not-a-password');
-    assert.equal(posted.length, 0, 'typing alone sends nothing');
-    await page.click('.ics-sheet [data-sheet="confirm"]');
-    await page.waitForFunction(() => document.querySelector<HTMLElement>('.ics-result')?.dataset.code === 'owner-only');
-    assert.equal(await page.textContent('.ics-result-text'), 'Owner session required.', 'the owner refusal reaches the panel');
-    return posted;
-  })()], ['sites', 'Sites · 1 site', false, [{
-    url: 'http://127.0.0.1:4613/api/icathos/command',
-    headers: { accept: 'application/json', 'content-type': 'application/json', 'x-icathos': '1', origin: 'http://127.0.0.1:4613', 'x-icathos-desktop-proof': 'placeholder-proof-not-a-real-key_0123456789' },
-    body: JSON.stringify({ type: 'site.deploy', siteId: 'galexii', scope: 'all', commit: 'f1c2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4', confirm: 'galexii f1c2a3b', migrations: { confirm: 'migrate galexii database', password: 'placeholder-not-a-password' } }),
-  }]], 'Deploy is enabled through the existing guarded shell forward, which leaves owner authorization to the office');
+  assert.deepEqual([sites.screen, sites.sites, sites.deploy], ['sites', 'Sites · 1 site', true]);
+  for (const action of ['deploy', 'deploy-web', 'rollback']) {
+    assert.equal(await page.isDisabled('[data-action="' + action + '"]'), true, action + ' is disabled in fixture mode');
+    await page.evaluate((action) => document.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')!.click(), action);
+  }
+  assert.equal(await page.isHidden('.ics-sheet'), true, 'fixture actions cannot open confirmation');
+  assert.equal(commands, 0, 'fixture actions send no command');
   await page.click('.ics-back');
   assert.equal((await read()).screen, null);
   assert.deepEqual(errors, []);
