@@ -285,7 +285,7 @@ export class OwnerInbox {
   }
 }
 
-// Core registers dependencies by Config identity; the server composition root owns start/stop.
+// Core registers dependencies per server context; the server composition root owns start/stop.
 const readers = new WeakMap<object, OwnerInbox>();
 export function registerOwnerInbox(key: object, deps: InboxDeps) { readers.set(key, new OwnerInbox(deps)); }
 export function startOwnerInbox(key: object) { readers.get(key)?.start(); }

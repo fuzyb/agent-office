@@ -247,9 +247,9 @@ test('server alone owns exactly one reader start and stop; stop precedes floor s
   const root = path.join(import.meta.dirname, '..');
   const server = readFileSync(path.join(root, 'src/server/server.ts'), 'utf8');
   const cli = readFileSync(path.join(root, 'src/server/cli.ts'), 'utf8');
-  assert.equal((server.match(/startOwnerInbox\(cfg\)/g) ?? []).length, 1);
-  assert.equal((server.match(/stopOwnerInbox\(cfg\)/g) ?? []).length, 1);
-  assert.ok(server.indexOf('startOwnerInbox(cfg)') > server.indexOf('await new Promise<void>'));
-  assert.ok(server.indexOf('stopOwnerInbox(cfg)') < server.indexOf('f.shutdown(keep)'));
+  assert.equal((server.match(/startOwnerInbox\(ctx\)/g) ?? []).length, 1);
+  assert.equal((server.match(/stopOwnerInbox\(ctx\)/g) ?? []).length, 1);
+  assert.ok(server.indexOf('startOwnerInbox(ctx)') > server.indexOf('await new Promise<void>'));
+  assert.ok(server.indexOf('stopOwnerInbox(ctx)') < server.indexOf('f.shutdown(keep)'));
   assert.doesNotMatch(cli, /(?:start|stop)OwnerInbox/);
 });

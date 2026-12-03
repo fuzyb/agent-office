@@ -52,11 +52,11 @@ export async function startServer(cfg: Config, opts: StartOptions = {}) {
   services.start();
   tailnet.start(() => services.list().map((s) => s.port));
   ctx.codeStack.start();
-  startOwnerInbox(cfg);
+  startOwnerInbox(ctx);
 
   /** With `keep` (a restart), workers' terminals keep running for the next office to pick up. */
   const shutdown = (keep = false) => {
-    stopOwnerInbox(cfg);
+    stopOwnerInbox(ctx);
     stopTimers();
     ctx.cancelFloorsChanged();
     ctx.arcade.flush();

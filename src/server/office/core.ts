@@ -53,7 +53,7 @@ export function createCore(ctx: Ctx, cfg: Config, publicDir: string): Core {
     if (err) console.error(`agent-office: --projects: ${err}`);
   }
   const floors = new Map<string, Floor>();
-  registerOwnerInbox(cfg, {
+  registerOwnerInbox(ctx, {
     dataDir: cfg.dataDir, gh: args => gh(args, cfg.dataDir),
     floor: id => { const f = ctx.floors.get(id); return f && { repo: f.def.repo, workers: f.workers.list() }; },
     limited: (worker, floorId) => {
