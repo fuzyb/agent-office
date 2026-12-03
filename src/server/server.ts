@@ -16,6 +16,7 @@ import { requestHandler } from './http/router.js';
 import { routes } from './http/routes/index.js';
 import { startHookServer } from './hooks/server.js';
 import { acceptWebSockets } from './ws/upgrade.js';
+import { startOwnerInbox, stopOwnerInbox } from './owner-inbox.js';
 
 /** What a test can set about how the office starts: the client bundle it serves, instead of the built one. */
 export interface StartOptions {
@@ -51,9 +52,11 @@ export async function startServer(cfg: Config, opts: StartOptions = {}) {
   services.start();
   tailnet.start(() => services.list().map((s) => s.port));
   ctx.codeStack.start();
+  startOwnerInbox(ctx);
 
   /** With `keep` (a restart), workers' terminals keep running for the next office to pick up. */
   const shutdown = (keep = false) => {
+    stopOwnerInbox(ctx);
     stopTimers();
     ctx.cancelFloorsChanged();
     ctx.arcade.flush();
