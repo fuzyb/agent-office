@@ -27,6 +27,7 @@ import type { SiteStatus } from '../sites/status.js';
 import { mountLedger, type LedgerPanel } from './ledger/ledger.js';
 import type { LedgerNames, LedgerState } from './ledger/view.js';
 import { mountSites, type SitesPanel } from './sites/sites.js';
+import { siteChannel } from './sites/client.js';
 import type { ApprovalChannel } from './tray/client.js';
 import { mountTray, type Tray } from './tray/tray.js';
 import { createChatBar, type TalkChannel } from './chatbar.js';
@@ -115,6 +116,8 @@ export interface LedgerSource {
 
 export interface SitesSource {
   state(): readonly SiteStatus[] | null;
+  /** Only live readings may be given a command channel. Fixture readings stay read-only. */
+  live?: boolean;
 }
 
 /** The screens that open over the map. */
@@ -243,7 +246,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
     // The panel asks for its opening period while mounting, before it is returned: answered a moment later.
     ledgerPanel = mountLedger(root, { onBack: () => showScreen(null), onPeriod: (p) => queueMicrotask(() => ledgerPanel?.update(p, ask(p))), reducedMotion: opts.reducedMotion });
   }
-  const sitesPanel: SitesPanel | null = opts.sites ? mountSites(root, { onBack: () => showScreen(null), reducedMotion: opts.reducedMotion }) : null;
+  const sitesPanel: SitesPanel | null = opts.sites ? mountSites(root, { onBack: () => showScreen(null), channel: opts.sites.live === true ? siteChannel(fetch) : undefined, reducedMotion: opts.reducedMotion }) : null;
   const screenRoot = (s: Screen): HTMLElement | null =>
     s === 'board' ? board.root : s === 'approvals' ? (tray?.root ?? null) : s === 'ledger' ? (ledgerPanel?.root ?? null) : (sitesPanel?.root ?? null);
   // Where each screen opens from (focus goes back there when it closes).

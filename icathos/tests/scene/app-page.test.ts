@@ -187,10 +187,21 @@ test('assembled page: the top bar opens the Approvals tray, the Ledger and Sites
   await page.keyboard.press('Enter');
   assert.equal((await read()).screen, 'ledger');
   await page.keyboard.press('Escape');
-  // Sites, read only (Deploy stays off in the app)
+  // Fixture Sites has no command channel, even though its sample main commit is known.
+  let commands = 0;
+  await page.route('**/api/icathos/command', async (route) => {
+    commands++;
+    await route.fulfill({ status: 403, contentType: 'application/json', body: '{}' });
+  });
   await page.click('.icp-sites-tab');
   const sites = await read();
   assert.deepEqual([sites.screen, sites.sites, sites.deploy], ['sites', 'Sites · 1 site', true]);
+  for (const action of ['deploy', 'deploy-web', 'rollback']) {
+    assert.equal(await page.isDisabled('[data-action="' + action + '"]'), true, action + ' is disabled in fixture mode');
+    await page.evaluate((action) => document.querySelector<HTMLButtonElement>('[data-action="' + action + '"]')!.click(), action);
+  }
+  assert.equal(await page.isHidden('.ics-sheet'), true, 'fixture actions cannot open confirmation');
+  assert.equal(commands, 0, 'fixture actions send no command');
   await page.click('.ics-back');
   assert.equal((await read()).screen, null);
   assert.deepEqual(errors, []);
