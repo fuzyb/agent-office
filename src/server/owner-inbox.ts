@@ -254,8 +254,10 @@ export class OwnerInbox {
       try {
         const accepted = this.transaction(c, s => {
           const stillMay = () => {
-            const cfg = readInboxConfig(this.d.dataDir);
-            return this.enabled(cfg) && cfg.generation === c.generation && this.recipient(c)?.id === worker;
+            try {
+              const cfg = readInboxConfig(this.d.dataDir);
+              return this.enabled(cfg) && cfg.generation === c.generation && this.recipient(c)?.id === worker;
+            } catch { return false; } // Also called later by the terminal's Enter timer.
           };
           if (!stillMay()) { s.flight = null; return false; }
           const error = this.d.prompt(c.floor, worker, parts[p.part], stillMay);

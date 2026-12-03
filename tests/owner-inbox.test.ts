@@ -24,6 +24,7 @@ function rig(t: TestContext, enabled = true) {
   let now = 1000, limited = false;
   let workers = [chief()]; let repo = 'fuzyb/agent-office'; let listed: InboxComment[] = [];
   const comments = new Map<number, InboxComment>();
+  const guards: (() => boolean)[] = [];
   const calls: string[][] = [], sent: { id: string; text: string }[] = [], alerts: string[] = [];
   let failure = false, crash = false, refusal = false;
   const gh = async (args: string[]) => {
@@ -38,6 +39,7 @@ function rig(t: TestContext, enabled = true) {
   const deps = { dataDir: dir, gh, now: () => now, env: {} as NodeJS.ProcessEnv,
     floor: (id: string) => id === cfg.floor ? { repo, workers } : undefined, limited: () => limited,
     prompt: (_floor: string, id: string, text: string, stillMay: () => boolean) => {
+      guards.push(stillMay);
       assert.ok(stillMay());
       assert.deepEqual(readInboxState(dir, cfg).flight, { id: Number(text.match(/issuecomment-(\d+)/)![1]), part: Number(text.match(/Owner note (\d+)/)![1]) - 1, worker: id });
       if (crash) throw new Error('ambiguous-send');
@@ -46,7 +48,7 @@ function rig(t: TestContext, enabled = true) {
     }, alert: (_floor: string, text: string) => alerts.push(text) };
   let reader = new OwnerInbox(deps);
   t.after(() => reader.stop());
-  return { home, dir, cfg, calls, sent, alerts, comments, deps,
+  return { home, dir, cfg, calls, sent, alerts, comments, deps, guards,
     state: () => readInboxState(dir, cfg), reader: () => reader,
     add: (c: InboxComment) => { listed.push(c); comments.set(c.id, c); },
     poll: async () => { now += 2_000_000; await reader.poll(); },
@@ -231,4 +233,11 @@ test('terminal controls cannot close bracketed paste and CR lines remain quoted'
   assert.doesNotMatch(parts.join(''), /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/);
   assert.match(parts[0], /\n> next/); assert.match(parts[0], /\n> whoami/); assert.match(parts[0], /\n> last/);
   assert.doesNotMatch(parts[0], /\n> quoted/);
+});
+
+
+test('terminal deferred gate fails closed on corrupt configuration instead of throwing', async t => {
+  const r = rig(t); r.add(note(2)); await r.poll(); assert.equal(r.sent.length, 1);
+  writeFileSync(path.join(r.dir, 'owner-inbox.json'), '{broken');
+  assert.equal(r.guards.at(-1)!(), false);
 });
