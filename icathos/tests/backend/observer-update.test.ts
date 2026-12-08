@@ -4,7 +4,8 @@
 // leaves the three adapters' own streams as they were.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Observer, projectUpdate, type ObservedUpdate, type ObserverEnvelope } from '../../../src/server/observer.js';
+import { Observer, type ObserverEnvelope } from '../../../src/server/observer.js';
+import { projectUpdate, type ObservedUpdate } from '../../../src/server/icathos-update.js';
 import { asUpdate, ObserverCursor, type ObsEvent, type ObsSnapshot } from '../../server/observer-wire.js';
 import { LiveAdapter } from '../../server/live-adapter.js';
 

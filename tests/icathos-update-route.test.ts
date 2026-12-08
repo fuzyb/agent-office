@@ -12,12 +12,11 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import type { ChildProcess } from 'node:child_process';
 import {
-  appUpdater, checksPassedOf, ghChecksPassed, launcherHomeOf, midTurnNames, OFFICE_REPO, UPDATE_CHILD, type AppUpdates, type UpdateClick, type UpdaterDeps,
+  appUpdater, checksPassedOf, ghChecksPassed, launcherHomeOf, midTurnNames, OFFICE_REPO, UPDATE_CHILD, type AppUpdates, type ObservedUpdate, type UpdateClick, type UpdaterDeps,
 } from '../src/server/icathos-update.js';
 import { handleIcathosCommand, ICATHOS_COMMAND_PATH, type CommandFloor, type IcathosCtx } from '../src/server/http/routes/icathos.js';
 import { NOT_WIRED, ownerGate, type Refusal } from '../src/server/http/routes/icathos-owner.js';
 import { createDesktopProof, DESKTOP_PROOF_HEADER } from '../src/server/desktop-proof.js';
-import type { ObservedUpdate } from '../src/server/observer.js';
 
 const OLD = 'a'.repeat(40);
 const TIP = 'c'.repeat(40);
