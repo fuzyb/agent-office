@@ -234,7 +234,7 @@ test('12. the cookie and the proof stay in the main process: not in the preload,
   assert.equal((main.match(/readDesktopProof/g) ?? []).length, 2, 'defined once, used once (by the protocol handler)');
   // the one POST: the session's sign-in, manual redirects, exactly the handler's headers and body
   const fetches = [...main.matchAll(/ses\.fetch\(([^)]*)\)/g)].map((m) => m[1]);
-  assert.deepEqual(fetches, ["url, { credentials: 'include', redirect: 'manual', headers }", "url, { method: 'POST', credentials: 'include', redirect: 'manual', headers, body }"]);
+  assert.deepEqual(fetches, ["url, { credentials: 'include', redirect: 'manual', headers, signal }", "url, { method: 'POST', credentials: 'include', redirect: 'manual', headers, body }"]);
   // the renderer's only door (preload, IPC) carries nothing about the office, its session or the proof
   for (const f of ['preload.cts', 'ipc.ts']) assert.doesNotMatch(shell(f), /cookie|session|office|proof|desktop-proof|icathos\/command/i, f);
   // and no renderer code (scene, panels, the API) knows the proof's header or file
