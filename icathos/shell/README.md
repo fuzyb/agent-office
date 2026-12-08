@@ -9,7 +9,7 @@ from `icathos/scene`) and guards it. Every decision is in a pure, tested module:
 | `protocol.ts` | Which file an `icathos://app/...` URL serves. Never anything outside the bundle, and only known types. |
 | `ipc.ts` | The IPC channels: `icathos:command` (four unit commands, validated, from the app's own page only) and `icathos:app-ready` (no payload: the launcher's ready line, written once). |
 | `backend.ts` | How the backend is started: on the host's Node, never on Electron's executable. |
-| `office.ts` | Live data: which office (loopback only), which two read-only routes reach it, the one command route and what it carries (the desktop proof's file too), what the app gets back, and the sign-in window's rules. |
+| `office.ts` | Live data: which office (loopback only), which read-only routes reach it (the terminal stream with the desktop proof), the two writes (the command route and the terminal input) and what they carry (the desktop proof's file too), what the app gets back, and the sign-in window's rules. |
 | `app-protocol.ts` | The `icathos://app` callback: an exactly allowed office request goes to the office, and everything else is a bundle file or a 404. It's pure, with the office fetch injected, so it's tested without Electron. |
 | `main.ts` | Wires them to Electron. |
 | `preload.cts` | Exposes `window.icathos.command()` and `window.icathos.appReady()`, and nothing else. |
@@ -45,12 +45,13 @@ With `ICATHOS_OFFICE_URL` set, the app reads that Agent Office's read-only obser
 
 **Which office:** only a loopback one, `http(s)://127.0.0.1` or `http(s)://localhost`, with an optional port and nothing else. Any other value is refused, and the app shows its labelled fixture.
 
-**What passes through (reads):** exactly `GET /api/observer` and `GET /api/whoami`, from `icathos://app` only. (The one write, the command route, is below.) It's decided on the **literal URL the callback sees, before any decoding or normalising**, so nothing refused is ever fetched:
-- **The path** is exactly one of the two: no dot segments, no encoded characters, no trailing slash, no fragment.
-- **`/api/whoami`** takes no query at all, not even an empty one.
+**What passes through (reads):** exactly `GET /api/observer`, `GET /api/whoami`, `GET /api/icathos/sites`, `GET /api/icathos/hiring` and `GET /api/icathos/terminal?worker=<id>`, from `icathos://app` only. (The two writes are below.) It's decided on the **literal URL the callback sees, before any decoding or normalising**, so nothing refused is ever fetched:
+- **The path** is exactly one of these: no dot segments, no encoded characters, no trailing slash, no fragment.
+- **`/api/whoami`, `/api/icathos/sites` and `/api/icathos/hiring`** take no query at all, not even an empty one.
 - **`/api/observer`** takes no query, or exactly one literal `resume=<value>`. No other key, no encoded key, no duplicate, no empty or malformed value. The value may be percent-encoded, and it decodes to the office's `<epoch>:<seq>` form.
+- **`/api/icathos/terminal`** takes exactly one literal `worker=<id>`, and never no query: an id of 1 to 64 letters, digits and `._:-`, starting with a letter or digit, with nothing percent-encoded. No other key, no second key.
 - **Everything refused** is answered locally (404).
-- The app's request passes on only its `Accept` header.
+- The app's request passes on only its `Accept` header. The terminal stream alone is also sent with `x-icathos: 1`, the office's own Origin and this run's desktop proof (see "The terminal" below); no other read reads the proof.
 - The office's answer reaches the app as it streams (the scheme is registered with `stream: true`), with only `content-type`, `cache-control: no-store` and `nosniff`. Never `Set-Cookie`.
 
 **The sign-in window:** when the shell isn't signed in to that office, it opens a window on the office's own `/login` page.
@@ -76,7 +77,7 @@ The app's Talk, Pause and Resume, and the Approvals tray's buttons, go to the of
   - `content-type` is `application/json` (with at most `; charset=utf-8`; else 415);
   - `x-icathos` is `1` (else 403);
   - the body is at most 8 KiB (the office's own limit; else 413, read no further) and UTF-8;
-  - it is a JSON object whose `type` is one the app sends today (else 400): `talk.send`, `worker.talk`, `worker.pause` and `worker.resume` (the panels), and `approval.merge`, `approval.ask-changes`, `approval.hold` and `approval.release` (the Approvals tray), `app.update` (S4-U2), and `site.deploy` and `site.rollback` (the Sites panel, S4-D2 and S4-D3): each desktop only, with its typed confirmation, and the office decides. A `site.deploy` may carry the database password for that one deploy (Decision 17 (a)). It travels only in the body's exact text: the shell forwards it as it came, and never logs, keeps or echoes it. Until the rollback wiring lands, the office answers `site.rollback` "not built yet", and the shell passes that answer on as it is.
+  - it is a JSON object whose `type` is one the app sends today (else 400): `talk.send`, `worker.talk`, `worker.pause` and `worker.resume` (the panels), and `approval.merge`, `approval.ask-changes`, `approval.hold` and `approval.release` (the Approvals tray), `app.update` (S4-U2), `site.deploy` and `site.rollback` (the Sites panel, S4-D2 and S4-D3), and `worker.hire` and `worker.send-home` (terminals and hiring PR-B: an agent only, and the worktree always kept): each desktop only, with its typed confirmation, and the office decides. A `site.deploy` may carry the database password for that one deploy (Decision 17 (a)). It travels only in the body's exact text: the shell forwards it as it came, and never logs, keeps or echoes it. Until the rollback wiring lands, the office answers `site.rollback` "not built yet", and the shell passes that answer on as it is.
 - **No office set** (`ICATHOS_OFFICE_URL`): the shell answers in the route's own refusal shape, "This desktop app isn't connected to an office (ICATHOS_OFFICE_URL isn't set), so nothing was sent.", and sends nothing.
 
 **What the office gets:** the body's exact text, with only the shell's own headers (`commandRequestHeaders`):
@@ -95,6 +96,16 @@ Nothing of the app's request is passed on: not its Cookie, Authorization, Origin
 - **Where it never goes:** not to the app, the preload, the IPC, a log, a test or any evidence. `tests/shell/command-forward.test.ts` uses a fixed placeholder, and checks that no renderer file names the proof.
 
 `tests/shell/command-forward.test.ts` holds each rule. It drives the actual protocol callback with injected office calls, and checks **zero office requests** for every refused variant (path, method, content type, `x-icathos`, size, encoding, JSON shape, type, no office), and exactly one, with exactly those headers and that body, for each allowed command.
+
+## The terminal and the hiring read (terminals and hiring PR-D; Sky's D1–D6, fuzyb/ai-operations-hq#26 7525944197)
+
+The office's routes are PR-C (fuzyb/agent-office#98) and PR-B: each answers only the named owner, and the terminal's two and the hire only from the desktop app.
+
+- **The hiring read**, `GET /api/icathos/hiring`: like the Sites read. The exact URL, no query, the app's `Accept` only, no proof.
+- **The terminal stream**, `GET /api/icathos/terminal?worker=<id>` (the literal rules are above): an event stream of the office's own screen frames, never the raw terminal bytes. Besides the app's `Accept`, the shell sends `x-icathos: 1`, the office's own Origin and this run's desktop proof, read in the main process for that request (`readRequestHeaders`). Nothing of the app's own request is passed on. When the app stops reading (it closes a terminal), the answer stream it was reading is the office's own, so cancelling it ends the office request too (`terminal-forward.test.ts` shows a real loopback server see it close).
+- **The terminal input**, `POST /api/icathos/terminal/input`: the second write. Everything about the command route above holds for it (the literal URL, `POST`, JSON, `x-icathos: 1`, at most 8 KiB of UTF-8, the shell's own headers with the proof, no office: answered locally), and its body has its own exact shape (`terminalInputProblem`): a JSON object with exactly `workerId` (the same id rule) and `data`, 1 to 4096 characters of well-formed text. Control characters are allowed: it's a terminal. A command's body at this URL, or this body at the command URL, is refused (400).
+
+`tests/shell/terminal-forward.test.ts` and `hiring-forward.test.ts` hold each rule, with zero office requests (and no proof read) for every refused variant.
 
 ## The renderer's `app.ready`, for the launcher's health gate (S4-U2)
 

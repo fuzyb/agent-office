@@ -4,27 +4,45 @@
 //   - The office is ICATHOS_OFFICE_URL, and only a LOOPBACK one: http(s)://127.0.0.1 or http(s)://localhost,
 //     with an optional port and nothing else (no credentials, path, query or fragment). Anything else is refused,
 //     and the app shows its labelled fixture.
-//   - The app reads GET /api/observer (resume only), /api/whoami and /api/icathos/sites (no query).
-//     Sky approved exactly the Sites GET forward in fuzyb/ai-operations-hq#26 7360053785.
+//   - The app reads GET /api/observer (resume only), /api/whoami, /api/icathos/sites and /api/icathos/hiring (no
+//     query), and /api/icathos/terminal?worker=<id> (that one key, a literal id). Sky approved exactly the Sites GET
+//     forward in fuzyb/ai-operations-hq#26 7360053785, and the hiring and terminal reads with terminals and hiring
+//     (PR-D, 7525944197). The terminal stream alone is also sent with `x-icathos: 1`, the office's Origin and this
+//     run's desktop proof (the office answers it only for the owner from the desktop app).
 //   - The office session cookie stays in the main process's session store: the shell fetches with that session,
 //     and the answer handed to the app carries only an allowlisted set of headers (never Set-Cookie). The app's
 //     request passes on only its Accept header (never a Cookie or Authorization of its own). Nothing here logs.
 //   - The sign-in window shows the office's own /login page, sandboxed, with no preload, and may navigate only to
 //     that page; it closes as soon as /api/whoami answers 200.
-//   - One write passes through (Sky, fuzyb/ai-operations-hq#26 7340653569 and 7340781547): POST
-//     /api/icathos/command, the office's command route, at that exact literal URL, with a JSON body of at most
-//     8 KiB whose `type` is one the app may send (Talk, Pause, Resume, the Approvals tray's four, app.update, and the
-//     Sites panel's site.deploy and site.rollback), and
-//     the app's `content-type: application/json` and `x-icathos: 1`. The shell sends it with this session's
-//     sign-in, the office's own Origin, and this office run's desktop proof (read from the office's data folder
-//     in the main process, fuzyb/agent-office#63). The app never sees the cookie or the proof.
+//   - Two writes pass through (Sky, fuzyb/ai-operations-hq#26 7340653569 and 7340781547; the second with terminals
+//     and hiring PR-D), each at its exact literal URL, with a JSON body of at most 8 KiB and the app's
+//     `content-type: application/json` and `x-icathos: 1`:
+//       - POST /api/icathos/command, whose `type` is one the app may send (Talk, Pause, Resume, the Approvals tray's
+//         four, app.update, the Sites panel's site.deploy and site.rollback, and worker.hire and worker.send-home);
+//       - POST /api/icathos/terminal/input, exactly `{workerId, data}` with 1 to 4096 characters of text.
+//     The shell sends each with this session's sign-in, the office's own Origin, and this office run's desktop proof
+//     (read from the office's data folder in the main process, fuzyb/agent-office#63). The app never sees the cookie
+//     or the proof.
 
-/** The only office routes the app may read through the shell, each with the query parameters it may carry. */
+/** The office's terminal stream (terminals and hiring, PR-C): the one read sent with the desktop proof. */
+export const TERMINAL_PATH = '/api/icathos/terminal';
+/** The office's terminal input (PR-C): the second write, beside the command route. */
+export const TERMINAL_INPUT_PATH = '/api/icathos/terminal/input';
+
+/**
+ * The only office routes the app may read through the shell, each with the query parameters it may carry. The hiring
+ * read and the terminal stream are terminals and hiring PR-D (Sky's D1–D6, fuzyb/ai-operations-hq#26 7525944197).
+ */
 export const OFFICE_ROUTES: Readonly<Record<string, readonly string[]>> = Object.freeze({
   '/api/observer': Object.freeze(['resume']),
   '/api/whoami': Object.freeze([]),
   '/api/icathos/sites': Object.freeze([]),
+  '/api/icathos/hiring': Object.freeze([]),
+  [TERMINAL_PATH]: Object.freeze(['worker']),
 });
+
+/** A worker id as the terminal URL carries it: literally, with nothing to percent-encode (the office's own rule). */
+const TERMINAL_WORKER = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 
 /** The office's sign-in page (the office's own; the shell only shows it). */
 export const SIGN_IN_PATH = '/login';
@@ -79,8 +97,13 @@ export function officeTarget(office: string | null, appOrigin: string, requestUr
   const path = q < 0 ? rest : rest.slice(0, q);
   const query = q < 0 ? null : rest.slice(q + 1);
   if (!Object.prototype.hasOwnProperty.call(OFFICE_ROUTES, path)) return null;
+  // The terminal stream: exactly one literal `worker=<id>`, an id needing no percent-encoding; never without it.
+  if (path === TERMINAL_PATH) {
+    if (query === null || !query.startsWith('worker=')) return null;
+    return TERMINAL_WORKER.test(query.slice('worker='.length)) ? `${office}${path}?${query}` : null;
+  }
   if (query === null) return `${office}${path}`;
-  if (path !== '/api/observer') return null; // whoami and Sites take no query, not even an empty one
+  if (path !== '/api/observer') return null; // whoami, Sites and hiring take no query, not even an empty one
   if (!query.startsWith('resume=')) return null; // the one key, literally (no %72esume, no other key first)
   const value = query.slice('resume='.length);
   if (!RESUME_LITERAL.test(value)) return null; // non-empty, bounded, no '&' (so no duplicate or second key), well-formed
@@ -97,6 +120,22 @@ export function officeTarget(office: string | null, appOrigin: string, requestUr
 /** The headers the app's request may pass on to the office: its Accept, nothing else. */
 export function forwardedRequestHeaders(accept: string | null): Record<string, string> {
   return { accept: accept && accept.length <= 200 ? accept : '*/*' };
+}
+
+/** Whether an office read (as `officeTarget` answered it) is the terminal stream, the only read sent with the desktop proof. */
+export function isTerminalStream(office: string, target: string): boolean {
+  return target.startsWith(`${office}${TERMINAL_PATH}?`);
+}
+
+/**
+ * The headers an office read is sent with: the app's Accept, nothing else, except for the terminal stream, which the
+ * office answers only for the owner from the desktop app (PR-C): `x-icathos: 1`, the office's own Origin and this
+ * run's desktop proof as well, like a command. `proof` is read in the main process only for the terminal stream.
+ */
+export function readRequestHeaders(office: string, target: string, accept: string | null, proof: string | null): Record<string, string> {
+  const headers = forwardedRequestHeaders(accept);
+  if (!isTerminalStream(office, target)) return headers;
+  return { ...headers, 'x-icathos': '1', origin: office, ...(proof ? { [DESKTOP_PROOF_HEADER]: proof } : {}) };
 }
 
 /** The headers of the office's answer the app gets: its content type, and the shell's own. Never Set-Cookie. */
@@ -124,7 +163,11 @@ export const COMMAND_TYPES: readonly string[] = Object.freeze([
   'approval.merge', 'approval.ask-changes', 'approval.hold', 'approval.release',
   'app.update',
   'site.deploy', 'site.rollback',
+  // Hire (an agent only) and send home (keeping the worktree): terminals and hiring PR-B; owner only, desktop only.
+  'worker.hire', 'worker.send-home',
 ]);
+/** The most a terminal-input request types (the office's own MAX_INPUT, PR-C). */
+export const MAX_TERMINAL_INPUT = 4096;
 /** The office reads at most 8 KiB of a command body (its MAX_BODY); the shell refuses more before sending anything. */
 export const MAX_COMMAND_BODY = 8 * 1024;
 /** The header the office reads this run's desktop proof from, and the file it writes it to (src/server/desktop-proof.ts). */
@@ -151,12 +194,48 @@ export type CommandRoute =
  * `content-type: application/json` (optionally with `charset=utf-8`) and `x-icathos: 1`, else refused locally.
  */
 export function commandRoute(office: string | null, appOrigin: string, requestUrl: string, method: string, contentType: string | null, xIcathos: string | null): CommandRoute | null {
-  if (typeof requestUrl !== 'string' || requestUrl !== `${appOrigin}${COMMAND_PATH}`) return null;
+  if (typeof requestUrl !== 'string') return null;
+  // The two writes, each at its one literal URL: the command route, and the terminal input (PR-C, PR-D).
+  const path = POST_PATHS.find((p) => requestUrl === `${appOrigin}${p}`);
+  if (!path) return null;
   if (method !== 'POST') return { kind: 'refused', status: 405, error: 'POST only' };
   if (!contentType || !JSON_TYPE.test(contentType.trim())) return { kind: 'refused', status: 415, error: 'Send JSON' };
   if (xIcathos !== '1') return { kind: 'refused', status: 403, error: 'Forbidden' };
   if (!office) return { kind: 'no-office' };
-  return { kind: 'forward', url: `${office}${COMMAND_PATH}` };
+  return { kind: 'forward', url: `${office}${path}` };
+}
+
+/** The literal paths the app may POST to: the command route and the terminal input. */
+export const POST_PATHS: readonly string[] = Object.freeze([COMMAND_PATH, TERMINAL_INPUT_PATH]);
+
+/**
+ * Why a terminal-input body isn't one the shell sends, or null when it is: JSON, a plain object with exactly
+ * `workerId` (the office's id rule) and `data` (1 to 4096 characters of well-formed text). The office checks it all
+ * again, with who may type and when (PR-C); the shell forwards the exact text.
+ */
+export function terminalInputProblem(text: string): string | null {
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return 'Send JSON';
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return 'Send a JSON object';
+  const o = v as Record<string, unknown>;
+  const keys = Object.keys(o);
+  if (keys.length !== 2 || !Object.hasOwn(o, 'workerId') || !Object.hasOwn(o, 'data')) return 'Send exactly workerId and data';
+  if (typeof o.workerId !== 'string' || !TERMINAL_WORKER.test(o.workerId)) return 'Not a worker id';
+  if (typeof o.data !== 'string' || o.data.length < 1 || o.data.length > MAX_TERMINAL_INPUT) return `Type 1 to ${MAX_TERMINAL_INPUT} characters at a time`;
+  if (/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(o.data)) return 'Send well-formed text';
+  return null;
+}
+
+/**
+ * Why a body for this app write (its literal URL, one `commandRoute` accepted) isn't one the shell sends, or null when
+ * it is: the terminal input's by its exact shape, the command route's by its type list.
+ */
+export function postBodyProblem(appOrigin: string, requestUrl: string, text: string): string | null {
+  return requestUrl === `${appOrigin}${TERMINAL_INPUT_PATH}` ? terminalInputProblem(text) : commandBodyProblem(text);
 }
 
 /**

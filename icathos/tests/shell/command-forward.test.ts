@@ -52,11 +52,11 @@ test('8. the route on the literal URL: the exact path, POST, the app\'s JSON and
 });
 
 test('8b. the body: JSON, an object, and a type the app may send (the panels\', the tray\'s, app.update and the Sites panel\'s two)', () => {
-  assert.deepEqual([...COMMAND_TYPES], ['talk.send', 'worker.talk', 'worker.pause', 'worker.resume', 'approval.merge', 'approval.ask-changes', 'approval.hold', 'approval.release', 'app.update', 'site.deploy', 'site.rollback']);
-  for (const ok of [PAUSE, '{"type":"worker.resume","workerId":"w"}', '{"type":"talk.send","target":{"kind":"worker","workerId":"w"},"text":"hi"}', '{"type":"worker.talk","workerId":"w","text":"hi"}', '{"type":"approval.merge","repo":"o/r","pr":1,"headSha":"abc","method":"squash","confirm":"1"}', '{"type":"approval.hold","approvalId":"a"}', '{"type":"approval.ask-changes","approvalId":"a","text":"t"}', '{"type":"approval.release","approvalId":"a"}', '{"type":"app.update","sha":"0123456789abcdef0123456789abcdef01234567","confirm":"0123456"}', '{"type":"site.deploy","siteId":"galexii","scope":"all","commit":"0123456789abcdef0123456789abcdef01234567","confirm":"galexii 0123456","migrations":{"confirm":"apply 1 migration","password":"placeholder-not-a-password"}}', '{"type":"site.rollback","siteId":"galexii","confirm":"galexii"}']) {
+  assert.deepEqual([...COMMAND_TYPES], ['talk.send', 'worker.talk', 'worker.pause', 'worker.resume', 'approval.merge', 'approval.ask-changes', 'approval.hold', 'approval.release', 'app.update', 'site.deploy', 'site.rollback', 'worker.hire', 'worker.send-home']);
+  for (const ok of [PAUSE, '{"type":"worker.resume","workerId":"w"}', '{"type":"talk.send","target":{"kind":"worker","workerId":"w"},"text":"hi"}', '{"type":"worker.talk","workerId":"w","text":"hi"}', '{"type":"approval.merge","repo":"o/r","pr":1,"headSha":"abc","method":"squash","confirm":"1"}', '{"type":"approval.hold","approvalId":"a"}', '{"type":"approval.ask-changes","approvalId":"a","text":"t"}', '{"type":"approval.release","approvalId":"a"}', '{"type":"app.update","sha":"0123456789abcdef0123456789abcdef01234567","confirm":"0123456"}', '{"type":"site.deploy","siteId":"galexii","scope":"all","commit":"0123456789abcdef0123456789abcdef01234567","confirm":"galexii 0123456","migrations":{"confirm":"apply 1 migration","password":"placeholder-not-a-password"}}', '{"type":"site.rollback","siteId":"galexii","confirm":"galexii"}', '{"type":"worker.hire","floorId":"icathos","brief":"b"}', '{"type":"worker.send-home","workerId":"w"}']) {
     assert.equal(commandBodyProblem(ok), null, ok);
   }
-  for (const bad of ['', 'x', 'null', '[]', '"worker.pause"', '1', '{}', '{"type":1}', '{"type":"approval.approve"}', '{"type":"approval.mergex"}', '{"type":"site.deployx"}', '{"type":"Site.Rollback"}', '{"type":"site.rollback "}', '{"type":"site.delete"}', '{"type":"site.*"}', '{"type":"APP.UPDATE"}', '{"type":"app.update "}', '{"type":"app.updatex"}', '{"type":"app.restart"}', '{"type":"worker.send-home","workerId":"w"}', '{"type":"worker.assign"}', '{"type":"WORKER.PAUSE"}', '{"type":"worker.pause "}', '[{"type":"worker.pause"}]']) {
+  for (const bad of ['', 'x', 'null', '[]', '"worker.pause"', '1', '{}', '{"type":1}', '{"type":"approval.approve"}', '{"type":"approval.mergex"}', '{"type":"site.deployx"}', '{"type":"Site.Rollback"}', '{"type":"site.rollback "}', '{"type":"site.delete"}', '{"type":"site.*"}', '{"type":"APP.UPDATE"}', '{"type":"app.update "}', '{"type":"app.updatex"}', '{"type":"app.restart"}', '{"type":"worker.spawn","deskId":"d"}', '{"type":"worker.hire "}', '{"type":"Worker.Send-Home"}', '{"type":"worker.assign"}', '{"type":"WORKER.PAUSE"}', '{"type":"worker.pause "}', '[{"type":"worker.pause"}]']) {
     assert.notEqual(commandBodyProblem(bad), null, bad);
   }
 });
@@ -144,7 +144,7 @@ test('9. the actual protocol callback: ZERO office requests for every other vari
     [post(URL_, '{"type":"app.update","sha":"abcdef1","confirm":"abcdef1"}', { 'content-type': 'application/json' }), 403],
     [post(`${URL_}?x=1`, '{"type":"app.update","sha":"abcdef1","confirm":"abcdef1"}'), 404],
     [post(URL_, `{"type":"app.update","sha":"abcdef1","confirm":"abcdef1","pad":"${'x'.repeat(MAX_COMMAND_BODY)}"}`), 413],
-    [post(URL_, '{"type":"worker.send-home","workerId":"w"}'), 400],
+    [post(URL_, '{"type":"worker.assign","workerId":"w","taskId":"t"}'), 400],
   ];
   for (const [req, status] of refused) {
     const label = `${req.method} ${req.url} (${req.headers.get('content-type')}, x-icathos ${req.headers.get('x-icathos')})`;
@@ -163,7 +163,7 @@ test('9. the actual protocol callback: ZERO office requests for every other vari
 
   // allowed: exactly one POST to exactly the office's route, with exactly the shell's headers and the body's text. The
   // app's own Cookie, Authorization and Origin are never passed on.
-  for (const body of [PAUSE, '{"type":"talk.send","target":{"kind":"district","districtId":"icathos"},"text":"Stand-up at 2."}', '{"type":"approval.merge","repo":"fuzyb/agent-office","pr":101,"headSha":"abc1234","method":"squash","confirm":"101"}', '{"type":"app.update","sha":"0123456789abcdef0123456789abcdef01234567","confirm":"0123456"}', '{"type":"site.deploy","siteId":"galexii","scope":"all","commit":"0123456789abcdef0123456789abcdef01234567","confirm":"galexii 0123456","migrations":{"confirm":"apply 1 migration","password":"placeholder-not-a-password"}}', '{"type":"site.rollback","siteId":"galexii","confirm":"galexii"}']) {
+  for (const body of [PAUSE, '{"type":"talk.send","target":{"kind":"district","districtId":"icathos"},"text":"Stand-up at 2."}', '{"type":"approval.merge","repo":"fuzyb/agent-office","pr":101,"headSha":"abc1234","method":"squash","confirm":"101"}', '{"type":"app.update","sha":"0123456789abcdef0123456789abcdef01234567","confirm":"0123456"}', '{"type":"site.deploy","siteId":"galexii","scope":"all","commit":"0123456789abcdef0123456789abcdef01234567","confirm":"galexii 0123456","migrations":{"confirm":"apply 1 migration","password":"placeholder-not-a-password"}}', '{"type":"site.rollback","siteId":"galexii","confirm":"galexii"}', '{"type":"worker.hire","floorId":"icathos","brief":"b"}', '{"type":"worker.send-home","workerId":"w"}']) {
     const before = h.posted.length;
     const ok = await h.handler(post(URL_, body, { 'content-type': 'application/json; charset=utf-8', 'x-icathos': '1', cookie: 'placeholder=from-the-app', authorization: 'Bearer placeholder', origin: 'icathos://app', 'x-icathos-desktop-proof': 'from-the-app' }));
     assert.equal(ok.status, 200);
@@ -175,7 +175,7 @@ test('9. the actual protocol callback: ZERO office requests for every other vari
     });
   }
   assert.equal(h.fetched.length, 0, 'a command never goes through the read path');
-  assert.equal(h.proofReads(), 6, 'the proof is read fresh for each command (the office writes a new one at every start)');
+  assert.equal(h.proofReads(), 8, 'the proof is read fresh for each command (the office writes a new one at every start)');
 
   // the proof can't be read: the command still goes, without the header (the office then refuses desktop-only commands)
   const noProof = harness(OFFICE, null);
