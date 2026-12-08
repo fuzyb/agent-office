@@ -247,10 +247,20 @@ const INBOX_IMPORTS: Readonly<Record<string, string>> = {
   'src/server/office/core.ts': "import { registerOwnerInbox } from '../owner-inbox.js';",
   'src/server/server.ts': "import { startOwnerInbox, stopOwnerInbox } from './owner-inbox.js';",
 };
+// Sky approved only these literal entries inside merge.ts's GOVERNANCE array.
+const INBOX_GOVERNANCE = new Set([
+  String.raw`/^src\/server\/owner-inbox[^/]*$/i,`,
+  String.raw`/^tests\/owner-inbox[^/]*$/i,`,
+  String.raw`/^docs\/owner-inbox\.md$/i,`,
+]);
 function assertInboxBoundary(file: string, text: string) {
   const normalized = file.split(path.sep).join('/');
   if (INBOX_MODULES.has(normalized)) return;
-  const checked = text.split(/\r?\n/).filter(line => line.trim() !== INBOX_IMPORTS[normalized]).join('\n');
+  let checked = text.split(/\r?\n/).filter(line => line.trim() !== INBOX_IMPORTS[normalized]).join('\n');
+  if (normalized === 'src/shared/merge.ts') {
+    checked = checked.replace(/(^const GOVERNANCE: RegExp\[\] = \[\n)([\s\S]*?)(^\];)/m, (_match, start, body, end) =>
+      start + body.split('\n').filter((line: string) => !INBOX_GOVERNANCE.has(line.trim())).join('\n') + end);
+  }
   assert.doesNotMatch(checked, /@chief/i, `${file} mentions @chief`);
   assert.doesNotMatch(checked, /owner[- ]inbox/i, `${file} mentions an owner inbox`);
   assert.doesNotMatch(checked, /ai-operations-hq/i, `${file} names the governance repository`);
@@ -290,4 +300,16 @@ test('owner inbox guard still catches non-inbox files and extra wiring-file cont
   assert.doesNotThrow(() => assertInboxBoundary(file, INBOX_IMPORTS[file]));
   assert.throws(() => assertInboxBoundary(file, INBOX_IMPORTS[file] + "\nconst address = '@chief';"), /mentions @chief/);
   assert.throws(() => assertInboxBoundary('src/server/other.ts', INBOX_IMPORTS[file]), /mentions an owner inbox/);
+});
+
+test('owner inbox governance exception permits only the three exact array entries in merge.ts', () => {
+  const entries = [...INBOX_GOVERNANCE].map(line => '  ' + line).join('\n');
+  const approved = 'const GOVERNANCE: RegExp[] = [\n' + entries + '\n];';
+  assert.doesNotThrow(() => assertInboxBoundary('src/shared/merge.ts', approved));
+  assert.throws(() => assertInboxBoundary('src/shared/other.ts', approved), /mentions an owner inbox/);
+  for (const extra of ["const name = 'owner-inbox';", "const address = '@chief';", "const repo = 'fuzyb/ai-operations-hq';", ...INBOX_GOVERNANCE]) {
+    assert.throws(() => assertInboxBoundary('src/shared/merge.ts', approved + '\n' + extra), /mentions|names/);
+  }
+  assert.throws(() => assertInboxBoundary('src/shared/merge.ts', approved.replace('owner-inbox[^/]', 'owner-inbox-extra[^/]')), /mentions an owner inbox/);
+  assert.throws(() => assertInboxBoundary('src/shared/merge.ts', approved.replace('$/i,', "$/i, const name = 'owner-inbox';")), /mentions an owner inbox/);
 });
