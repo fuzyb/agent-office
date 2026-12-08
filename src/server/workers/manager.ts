@@ -25,7 +25,7 @@ import { WorkerPrs } from './pr.js';
 import { WIN, binScript, defaultShell, resolveCommand, shellRun, shq, writeOfficeCommands } from './process.js';
 import { CARRY_ON_PROMPT, WorkerTasks } from './tasks.js';
 import { clearPause, held, keepWhileHeld, setPause } from './pause.js';
-import { flushScreens, fullScreens, newTerm, offlineBanner, screenText, type HeadlessTerminal } from './terminal.js';
+import { flushScreens, fullScreens, newTerm, offlineBanner, screenText, snapshotScreen, type HeadlessTerminal } from './terminal.js';
 import type { HookEnv, OpenedPr, RepoSource, RunAs, Worker, WorkerContext, WorkerEvents, WorkerHandle } from './types.js';
 import { clamp, safeEq, truncate } from './util.js';
 import { SHELL_MARK, workerSlug } from '../../shared/worker-identity.js';
@@ -194,6 +194,9 @@ export class WorkerManager {
   get(id: string): WorkerInfo | undefined {
     return this.workers.get(id)?.info;
   }
+
+  /** For Icathos's terminal view (icathos-terminal.ts), read only: the screen's rows changed since `last` and its input modes; null with no screen. */
+  screenFrame(id: string, last: string[]) { const t = this.workers.get(id)?.term; return t ? { frame: snapshotScreen(t, last), modes: { applicationCursor: t.modes.applicationCursorKeysMode, bracketedPaste: t.modes.bracketedPasteMode } } : null; }
 
   /** The account a worker runs as (see RunAs), if not the office. */
   ownerOf(id: string): string | undefined {
