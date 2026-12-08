@@ -103,6 +103,7 @@ export class FakeBackend implements BackendAdapter {
   }
 
   command(c: Command): CommandResult {
+    if (c.type === 'worker.hire') return { ok: false, code: 'not-available', message: 'Hiring is not supported in fixture mode.' };
     const w = this.worker(c.workerId);
     if (!w) return { ok: false, code: 'unknown-worker', message: `No worker ${c.workerId}.` };
     switch (c.type) {

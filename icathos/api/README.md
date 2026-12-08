@@ -289,3 +289,47 @@ versioned message pair (like the approvals stream),
   "limit" rows until it does.
 - **The office's record shape** is mirrored, types only, in `../server/ledger-records.ts` (TEMPORARY, until
   fuzyb/agent-office#61 merges).
+
+## Terminals and hiring (PR-A contract)
+
+Owner approval: fuzyb/ai-operations-hq#26 7525944197; fixture refusal path:
+fuzyb/ai-operations-hq#26 7527227505. Contracts only; office routes and UI follow separately.
+
+- worker.hire has exact keys {type, floorId, brief, provider?, model?, effort?, role?, name?, worktree?}.
+  floorId is 1–64 ASCII id characters (letters, digits, dot, underscore, colon, hyphen; starts alphanumeric;
+  no double dots). brief is 1–4000 UTF-16 units before cleaning, normalised with the office's cleanText
+  rules (CRLF to LF, controls except tab/LF stripped, trimmed, nonempty afterward).
+  Provider/effort use the office enumerations; model ≤200, role ≤200, name ≤512 UTF-16 units,
+  nonblank and without controls. The office further validates names, roles and floor/provider availability.
+  Optional fields may be omitted; supplied nulls are refused. worktree is boolean; omitted means office default.
+  No kind is accepted: hiring always creates an agent. No caller-selected desk or cleanup.
+- worker.send-home stays exactly {type, workerId}; cleanup is keep in the office.
+  An extra cleanup field is refused.
+- The fixture adapter answers hire with not-available, without emitting an event or changing its snapshot.
+
+terminal.ts exports TerminalFrame, TerminalState, TerminalClosed, Run, and their parseTerminalFrame,
+parseTerminalState, parseTerminalClosed validators (detached value or null).
+parseTerminalEvent(eventName, jsonData) returns {type:'frame',frame}, {type:'state',state},
+{type:'closed',closed}, or null for unknown/malformed events. SSE comments are handled by the transport.
+
+- frame data is the office snapshotScreen shape: {cols, rows, lines: {[row]: Run[]}, full, cursor:[x,y]}.
+  Rows 1–200, columns 1–400; canonical row keys in range; a full frame includes every row.
+  Diffs contain just changed rows. Cursor y is within the viewport; x may equal cols for a pending wrap.
+  A Run is [text, foreground, background, flags]: colors are -1 (default), 0–255 (palette),
+  or 0x1000000 | rgb; flags are bold=1, inverse=2, dim=4.
+  At most cols runs per row, with at most cols×32 UTF-16 units of row text to allow combining/astral
+  characters without treating string length as cell width. Control/escape bytes are refused.
+  Empty row arrays are valid. Cells must be drawn with textContent, never HTML or PTY replay.
+- state data is exactly {status, kind, paused, name, modes:{applicationCursor, bracketedPaste}}.
+  Status is the office's starting|idle|working|needs_input|done|exited|offline, kind is agent|shell,
+  paused and both modes are booleans. Name is nonblank, ≤512 UTF-16 units, without controls.
+- closed data is exactly {code}: gone|not-owner|desktop-only|expired|replaced|offline.
+  The UI reconnects on expired. No terminal scrollback or resizing is part of this contract.
+- Known event JSON is capped at 16 Mi UTF-16 units before parsing; dimensions and nested arrays have
+  independent caps. All terminal objects require exact keys. The transport must enforce its streaming
+  buffer cap before calling the parser.
+
+Live terminal access requires the named owner and desktop proof for agents and shells, rechecked by
+the office. Input is separate from Command: exact {workerId,data}, 1–4096 UTF-16 units without
+lone surrogates, body ≤8 KiB. Control characters are allowed in input. The office requires an open stream
+and refuses paused idle/done agents; paused working/needs_input agents may receive input.

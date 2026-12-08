@@ -8,7 +8,17 @@
 import { API_VERSION, type TaskId, type WorkerId } from './model.js';
 import type { ReadonlyEnvelope, ReadonlySnapshot } from './events.js';
 
+/** Provider and effort values mirror the office; floor availability is checked there. */
+export type HireProvider = 'claude' | 'opencode' | 'codex' | 'grok' | 'muse' | 'dsh' | 'pi' | 'cursor' | 'custom';
+export type HireEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type HireCommand = {
+  type: 'worker.hire'; floorId: string; brief: string;
+  provider?: HireProvider; model?: string; effort?: HireEffort;
+  role?: string; name?: string; worktree?: boolean;
+};
+
 export type Command =
+  | HireCommand
   | { type: 'worker.pause'; workerId: WorkerId }
   | { type: 'worker.resume'; workerId: WorkerId }
   | { type: 'worker.send-home'; workerId: WorkerId }
@@ -69,9 +79,41 @@ function isId(v: unknown): v is string {
   return typeof v === 'string' && v.length > 0 && v.length <= MAX_ID;
 }
 
+const HIRE_KEYS = new Set(['type', 'floorId', 'brief', 'provider', 'model', 'effort', 'role', 'name', 'worktree']);
+const HIRE_PROVIDERS: readonly unknown[] = ['claude', 'opencode', 'codex', 'grok', 'muse', 'dsh', 'pi', 'cursor', 'custom'];
+const HIRE_EFFORTS: readonly unknown[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+
+/** Agent-only: neither kind, deskId nor cleanup is accepted from the caller. */
+function parseHire(v: Record<string, unknown>): HireCommand | null {
+  if (Object.keys(v).some((k) => !HIRE_KEYS.has(k))) return null;
+  if (typeof v.floorId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(v.floorId) || v.floorId.includes('..')) return null;
+  if (typeof v.brief !== 'string' || v.brief.length > MAX_TEXT) return null;
+  const brief = v.brief.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').trim();
+  if (!brief) return null;
+  if (v.provider !== undefined && !HIRE_PROVIDERS.includes(v.provider)) return null;
+  if (v.effort !== undefined && !HIRE_EFFORTS.includes(v.effort)) return null;
+  if (v.worktree !== undefined && typeof v.worktree !== 'boolean') return null;
+  for (const [key, cap] of [['model', 200], ['role', 200], ['name', 512]] as const) {
+    if (v[key] !== undefined && (typeof v[key] !== 'string' || v[key].length > cap || !v[key].trim() || /[\x00-\x1f\x7f]/.test(v[key]))) return null;
+  }
+  return {
+    type: 'worker.hire', floorId: v.floorId, brief,
+    ...(v.provider !== undefined ? { provider: v.provider as HireProvider } : {}),
+    ...(v.model !== undefined ? { model: (v.model as string).trim() } : {}),
+    ...(v.effort !== undefined ? { effort: v.effort as HireEffort } : {}),
+    ...(v.role !== undefined ? { role: (v.role as string).trim() } : {}),
+    ...(v.name !== undefined ? { name: (v.name as string).trim() } : {}),
+    ...(v.worktree !== undefined ? { worktree: v.worktree as boolean } : {}),
+  };
+}
+
 /** Validate an untrusted command. Returns `null` when it is not a well-formed command. */
 export function parseCommand(v: unknown): Command | null {
-  if (!isObj(v) || !isId(v.workerId)) return null;
+  if (!isObj(v)) return null;
+  if (v.type === 'worker.hire') return parseHire(v);
+  if (!isId(v.workerId)) return null;
+  if (v.type === 'worker.send-home' && Object.keys(v).some((k) => k !== 'type' && k !== 'workerId')) return null;
   const workerId = v.workerId;
   switch (v.type) {
     case 'worker.pause':
