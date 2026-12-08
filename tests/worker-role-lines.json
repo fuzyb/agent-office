@@ -64,5 +64,16 @@
   "role: string | null;",
   "role: text(w.role, 40),",
   "part: text(s?.role, 40) ?? '',"
+ ],
+ "http/routes/icathos-owner.ts": [
+  "| { type: 'worker.hire'; floorId: string; brief: string; provider?: string; model?: string; effort?: string; role?: string; name?: string; worktree?: boolean }",
+  "if (!keysAre(v, ['type', 'floorId', 'brief'], ['provider', 'model', 'effort', 'role', 'name', 'worktree']) || !isWorkerId(v.floorId) || !isText(v.brief, MAX_BRIEF)) return null;",
+  "for (const k of ['provider', 'model', 'effort', 'role', 'name'] as const) if (v[k] !== undefined && !isText(v[k], 200)) return null;",
+  "for (const k of ['provider', 'model', 'effort', 'role', 'name'] as const) if (typeof v[k] === 'string') out[k] = v[k] as string;"
+ ],
+ "icathos-workers.ts": [
+  "spawn(deskId: string, by: string, prompt?: string, worktree?: boolean, kind?: 'agent' | 'shell', provider?: AgentProvider, model?: string, effort?: AgentEffort, meeting?: undefined, owner?: string, repos?: [], via?: undefined, asked?: { name?: unknown; role?: unknown }): WorkerInfo | string;",
+  "const ask = readHireRequest({ prompt: c.brief, provider: c.provider, model: c.model, effort: c.effort, worktree: c.worktree, name: c.name, role: c.role }, floor.project.agentProviders);",
+  "const r = floor.workers.spawn(desk, who.name, ask.prompt, worktree, 'agent', provider, ask.model, ask.effort, undefined, who.id, [], undefined, { name: ask.name, role: ask.role });"
  ]
 }
