@@ -32,6 +32,7 @@ import type { OwnerMergeResult } from '../../../shared/protocol/merge.js';
 import { readBody, sameOrigin, send } from '../util.js';
 import { confirmRefusal, desktopNetwork, fromDesktop, isOwnerCommandType, mergeAnswerCode, NOT_WIRED, OWNER_COMMANDS, ownerGate, parseOwnerCommand, type OwnerCommand, type OwnerRefusalCode } from './icathos-owner.js';
 import type { DeployAnswer, SiteDeploys } from '../../icathos-deploy.js';
+import type { AppUpdates, UpdateAnswer } from '../../icathos-update.js';
 import { workerControl, type WorkerAnswer, type WorkerControl } from '../../icathos-workers.js';
 import { DESKTOP_PROOF_HEADER } from '../../desktop-proof.js';
 
@@ -60,7 +61,9 @@ export type CommandAnswer =
   /** A deploy that ran (decision K): the runner's result. */
   | DeployAnswer
   /** A hire or a send home from Icathos (PR-B, icathos-workers.ts). */
-  | WorkerAnswer;
+  | WorkerAnswer
+  /** An update the update service accepted or refused (L6, icathos-update.ts). */
+  | UpdateAnswer;
 
 /** What the route uses of a floor's workers. `pause` and `unpause` arrive with the pause change. */
 export interface CommandWorkers {
@@ -91,6 +94,8 @@ export interface IcathosCtx {
   floors: { get(id: string): CommandFloor | undefined; values(): Iterable<CommandFloor> };
   /** The deploy runner (decision K, icathos-deploy.ts); absent in an office without Icathos's runner. */
   siteDeploys?: SiteDeploys | null;
+  /** Update & Restart (L6, icathos-update.ts); absent in an office the Icathos launcher didn't start. */
+  appUpdates?: AppUpdates | null;
 }
 
 // ── The owner's merge (S4-M3; icathos/docs/stage4-m3-design.md §2.1 step 5) ──────
@@ -276,6 +281,17 @@ export async function handleIcathosCommand(ctx: IcathosCtx, { req, res, session 
         network: desktopNetwork(req, ctx.cfg.trustProxy), proof: String(req.headers[DESKTOP_PROOF_HEADER] ?? ''),
       }).catch((): DeployAnswer => ({ ok: false, code: 'failed', message: 'The rollback could not be run. Check the run record and the site before trying again.', deploy: null }));
       console.log(`  icathos: ${by} asked site.rollback: ${answer.code}`);
+      return send(res, 200, answer satisfies CommandAnswer);
+    }
+    // app.update (L6): only after every gate above (owner, desktop only with this run's proof, the typed short SHA).
+    // The update service checks the offer and runs in the background, asking this same owner rule again after every
+    // wait and right before the restart request; nothing is awaited here.
+    if (owned.type === 'app.update' && !no && ctx.appUpdates && session.account) {
+      const answer = ctx.appUpdates.run({
+        sha: owned.sha, when: owned.when, by: { id: session.account.id, name: session.account.name },
+        network: desktopNetwork(req, ctx.cfg.trustProxy), proof: String(req.headers[DESKTOP_PROOF_HEADER] ?? ''),
+      });
+      console.log(`  icathos: ${by} asked app.update: ${answer.code}`);
       return send(res, 200, answer satisfies CommandAnswer);
     }
     if (owned.type === 'site.deploy') owned.migrations?.password.drop();

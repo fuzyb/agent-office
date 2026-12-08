@@ -31,6 +31,7 @@
 // Office types only: no import from icathos/ (tsconfig.server.json's rootDir is src).
 
 import { randomBytes } from 'node:crypto';
+import { projectUpdate, type ObservedUpdate } from './icathos-update.js';
 import { financialReasons } from '../shared/financial.js';
 import { isGovernance } from '../shared/merge.js';
 import { FILES_SEEN_MAX } from '../shared/qa.js';
@@ -169,6 +170,8 @@ export interface ObserverSnapshot {
   meetings: ObservedMeeting[];
   /** Each floor's QA list: its open pull requests, where each stands. */
   qa: ObservedQaPr[];
+  /** Update & Restart; null in an office without the update service. */
+  update: ObservedUpdate | null;
 }
 
 export type ObserverEvent =
@@ -182,7 +185,9 @@ export type ObserverEvent =
   /** A floor's meeting room changed; `meeting: null` when it was cleared. */
   | { t: 'meeting'; floor: string; meeting: ObservedMeeting | null }
   /** A floor's QA list changed (the whole list; empty when it has none). */
-  | { t: 'qa'; floor: string; prs: ObservedQaPr[] };
+  | { t: 'qa'; floor: string; prs: ObservedQaPr[] }
+  /** Update & Restart changed (the whole state). */
+  | { t: 'update'; update: ObservedUpdate | null };
 
 export interface ObserverEnvelope {
   epoch: string;
@@ -374,6 +379,7 @@ export class Observer {
   /** The floors' pull-request facts, as last handed to `sync` (for the owner-only reasons on a live update). */
   private extras = new Map<string, NonNullable<ObservableFloor['github']>>();
   private limits: Record<ObserverProvider, ObservedLimits | null> = { claude: null, codex: null };
+  private update: ObservedUpdate | null = null;
   private log: ObserverEnvelope[] = [];
   private listeners = new Set<(env: ObserverEnvelope) => void>();
   /** The floors' worker reads, as last handed to `sync` (for the reads on a live update). */
@@ -398,6 +404,14 @@ export class Observer {
     if (same(next, this.limits[provider])) return;
     this.limits[provider] = next;
     this.emit({ t: 'limits', provider, limits: next });
+  }
+
+  /** Update & Restart's state (icathos-update.ts), projected to exactly the fields the feed carries. */
+  setUpdate(update: ObservedUpdate | null): void {
+    const next = projectUpdate(update);
+    if (same(next, this.update)) return;
+    this.update = next;
+    this.emit({ t: 'update', update: next });
   }
 
   /**
@@ -446,6 +460,7 @@ export class Observer {
       pulls: [...this.pulls.values()].flat(),
       meetings: [...this.meetings.values()].sort((a, b) => (a.floor < b.floor ? -1 : 1)),
       qa: [...this.qa.values()].flat(),
+      update: this.update,
     });
   }
 
