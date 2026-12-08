@@ -147,6 +147,16 @@ test('parseOfficeRun: pid, port and instance are checked; anything else in the f
   }
 });
 
+test("L1's format as merged (src/server/office-run.ts, fuzyb/agent-office#97): one JSON line with a newline, and health's { ok, instance }", () => {
+  // office-run.ts writes `${JSON.stringify({ pid, port, instance, startedAt: new Date().toISOString() })}\n`, exactly
+  // those keys; pages.ts answers /api/health with { ok: true, instance }, where instance is undefined (so left out of
+  // the JSON) for an office context without a run file.
+  const line = `${JSON.stringify({ pid: 31337, port: 4610, instance: INSTANCE, startedAt: '2026-12-08T21:04:05.678Z' })}\n`;
+  assert.deepEqual(parseOfficeRun(line), { pid: 31337, port: 4610, instance: INSTANCE });
+  assert.deepEqual(healthKind(ok({ ok: true, instance: INSTANCE })), { kind: 'office', instance: INSTANCE });
+  assert.deepEqual(healthKind(ok({ ok: true, instance: undefined })), { kind: 'office-unproven' });
+});
+
 test('healthInstance / healthKind: only a 200 { ok: true, instance } names an instance', () => {
   assert.equal(healthInstance(ok({ ok: true, instance: INSTANCE })), INSTANCE);
   assert.equal(healthInstance({ status: 500, body: JSON.stringify({ ok: true, instance: INSTANCE }) }), null);

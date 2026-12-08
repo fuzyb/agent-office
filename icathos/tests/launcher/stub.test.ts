@@ -14,6 +14,7 @@ import { EXIT_WATCH_MS, GATE_MS } from '../../launcher/decide.js';
 import { APP_READY_LINE, type GateDeps, type OfficeAnswer } from '../../launcher/gate.js';
 import { LOCK_MAX_MS, LOCK_NAME, parseLock, staleWhy, takeLock, type LockEnv } from '../../launcher/lock.js';
 import { launcherHome, readCurrent, readRecords, rolledBackShas, writeCurrent } from '../../launcher/release.js';
+import { backendPidLine, createLifecycleInput } from '../../shell/lifecycle.js';
 import {
   backendPidOf, bannerFile, GATE_STEP, HANDED_OFF_STEP, launch, nodeShell, OFFICE_PORT, PORT_FREE_MS, PREVIOUS_CHECK_MS, ROLLBACK_START_STEP,
   SHELL_FOCUS_LINE, SHELL_LINES, SHELL_QUIT_FOR_UPDATE_LINE, shellEnv, shellLine, type ShellLine, type Started, type StubDeps,
@@ -507,6 +508,17 @@ test("U-5: none of the parent's Icathos or office variables passes: the launcher
   for (const k of ['ICATHOS_BACKEND_ENTRY', 'ICATHOS_NODE', 'ICATHOS_LAUNCHER_HOME', 'AGENT_OFFICE_AUTOMERGE', 'AGENT_OFFICE_PROJECTS', 'AGENT_OFFICE_PASSWORD', 'AGENT_OFFICE_TRUST_PROXY']) {
     assert.equal(env[k], undefined, k);
   }
+});
+
+test("the shell's side as merged (L2, icathos/shell/lifecycle.ts, fuzyb/agent-office#96) reads exactly what the stub writes", () => {
+  // The pid line the shell writes is the one the stub reads, across the whole range either accepts.
+  for (const pid of [1, 4242, 9_999_999_999]) assert.equal(backendPidOf(backendPidLine(pid) ?? ''), pid, String(pid));
+  for (const pid of [undefined, 0, -1, 10_000_000_000]) assert.equal(backendPidLine(pid), null, String(pid));
+  // Every line the stub may send is a command the shell accepts, as the stub writes it (one line, then "\n").
+  const accepted: string[] = [];
+  const input = createLifecycleInput((c) => accepted.push(c));
+  for (const line of SHELL_LINES) input(Buffer.from(`${line}\n`));
+  assert.deepEqual(accepted, [...SHELL_LINES]);
 });
 
 test('the stdin channel carries exactly two lines', () => {
