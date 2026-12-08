@@ -1,5 +1,7 @@
 # Standalone owner actions: source audit
 
+> **Note (2026-12-08):** the rows "Update & Restart" and "Install dependencies/Electron, replace launcher, switch shortcuts" are covered by the one-click launcher plan; see [one-click-launcher.md](one-click-launcher.md). The owner-run install of a release and its launcher is `install-icathos.ps1`. **Update & Restart stays Gap** until the in-app update (L6–L8) merges **and** a release is installed with that script. The audit below is unchanged.
+
 Task: `t1-standalone-owner-audit`. Audited 2026-12-02 against freshly fetched `origin/main`, **`bd3f95dfc04c56744a6bf2cd6162bd314596125b`**, in `fuzyb/agent-office`, on `office/pixel-8645`.
 
 This is a public-source audit, not a runtime or security review. Only repository source and documentation were read. No office, tests, installs, accounts, sessions, runtime data, configuration files or credentials were opened or run. No other checkout or organization was inspected. Working installation, actual sign-ins, live permissions, deployed versions and successful production operations are **unknown**. “Usable” below means the shipped app has a connected UI and implementation, subject to its documented refusals; it does not assert a live acceptance test passed.
