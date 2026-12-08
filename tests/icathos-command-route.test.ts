@@ -225,7 +225,7 @@ test('registered once, POST, behind the session check; the route reaches no more
   assert.deepEqual([icathosRoutes.command.method, icathosRoutes.command.auth, icathosRoutes.command.path], ['POST', 'session', '/api/icathos/command']);
   const { routes } = await import('../src/server/http/routes/index.js');
   const ours = routes.filter((r: { path?: unknown; prefix?: unknown }) => String(r.path ?? r.prefix ?? '').startsWith('/api/icathos'));
-  assert.deepEqual(ours, [icathosRoutes.command, routes.find((r) => r.path === '/api/icathos/sites' && r.auth === 'session')]);
+  assert.deepEqual(ours.map((r) => [r === icathosRoutes.command, r.path, r.auth]), [[true, '/api/icathos/command', 'session'], [false, '/api/icathos/sites', 'session'], [false, '/api/icathos/terminal', 'session'], [false, '/api/icathos/terminal/input', 'session']]);
   assert.ok(routes.indexOf(icathosRoutes.command) > routes.findIndex((r: { auth: string }) => r.auth === 'session'), 'among the signed-in routes');
   const src = readFileSync(path.join(import.meta.dirname, '..', 'src', 'server', 'http', 'routes', 'icathos.ts'), 'utf8').replace(/^\s*(\/\/|\*).*$/gm, '');
   // The owner's merge (S4-M3) goes through floor.ownerMerge; the automatic merge and GitHub's own merge never do.
