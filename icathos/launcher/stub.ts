@@ -20,11 +20,19 @@
 //
 // Every effect is injected (`StubDeps`), so the tests run all of this with no Electron, office or network.
 // `nodeShell` is the real starter.
+//
+// The one-click launcher (L3) adds, around this unchanged gate and rollback:
+//   - the full environment contract (`shellEnv`): ICATHOS_OFFICE_DATA_DIR said explicitly, the host Node, the
+//     launcher home, and the office's projects folder when it has one;
+//   - attaching (attach.ts decides): an ungated start may open the app on this launcher's own running office and start
+//     no backend; a gated start never does;
+//   - the shell's stdin as the launcher's private channel (`send`: focus, or quit for an update).
 import { spawn } from 'node:child_process';
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { GATE_MS, rollbackBanner, type RollbackReason } from './decide.js';
 import { officeGet, runGate, versionOf, type GateDeps, type Running } from './gate.js';
+import { OFFICE_DATA_DIR } from './config.js';
 import { takeLock, type Lock } from './lock.js';
 import { cleanEnv, run } from './process.js';
 import { appendRecord, readCurrent, readRecords, rollbackCurrent, type Current, type LauncherHome, type UpdateRecord } from './release.js';
@@ -52,12 +60,26 @@ export interface Started extends Running {
   backendPid(): number | null;
   /** Stop what this stub started: the shell while it runs, and the reported backend even after the shell exited. */
   stop(): Promise<void>;
+  /**
+   * Tell the running shell one thing over its stdin, the private channel only the launcher holds: SHELL_FOCUS_LINE or
+   * SHELL_QUIT_FOR_UPDATE_LINE, nothing else. False when it couldn't be written (the shell has exited).
+   */
+  send(line: ShellLine): boolean;
 }
+
+/** The launcher's lines to the shell (the shell's side reads exactly these: L2, icathos/shell/lifecycle.ts). */
+export const SHELL_FOCUS_LINE = 'ICATHOS_FOCUS';
+export const SHELL_QUIT_FOR_UPDATE_LINE = 'ICATHOS_QUIT_FOR_UPDATE';
+export const SHELL_LINES = [SHELL_FOCUS_LINE, SHELL_QUIT_FOR_UPDATE_LINE] as const;
+export type ShellLine = (typeof SHELL_LINES)[number];
 
 export interface StubDeps {
   home: Pick<LauncherHome, 'home' | 'currentFile' | 'recordFile' | 'releasesDir'>;
-  /** Start the shell of release `sha` (its folder is releasesDir/<sha>). */
-  start(sha: string): Started;
+  /**
+   * Start the shell of release `sha` (its folder is releasesDir/<sha>). `ownBackend`: start its own office backend
+   * whatever the starter's attach setting says (gated starts and the previous release after a rollback).
+   */
+  start(sha: string, ownBackend?: boolean): Started;
   gate: GateDeps;
   now(): number;
   /** Take the launcher lock, or null when another stub holds it; default lock.ts in the launcher home. */
@@ -109,7 +131,13 @@ async function until(g: GateDeps, ms: number, ok: () => Promise<boolean>): Promi
   }
 }
 
-/** Start the current release, gating it if it was just switched to; roll back by itself if it fails. */
+/**
+ * Start the current release, gating it if it was just switched to; roll back by itself if it fails.
+ *
+ * Attaching (attach.ts) applies to an ungated start only: `d.start(sha)` then follows the starter's own setting. A
+ * gated start, and the previous release after a rollback, always start their own backend (`d.start(sha, true)`): the
+ * port was proven free first, and judging a release by an office it didn't start would judge the wrong code.
+ */
 export async function launch(d: StubDeps): Promise<LaunchOutcome> {
   let cur: Current | null;
   try {
@@ -140,7 +168,7 @@ export async function launch(d: StubDeps): Promise<LaunchOutcome> {
     const free = await until(d.gate, PORT_FREE_MS, async () => (await d.gate.get('/api/health')) === null);
     if (!free) return { kind: 'port-busy', sha };
 
-    const child = d.start(sha);
+    const child = d.start(sha, true);
     const verdict = await runGate(sha, child, d.gate);
     if (verdict.kind === 'keep') {
       appendRecord(d.home.recordFile, { who: STUB_WHO, from: previous, to: sha, step: GATE_STEP, result: 'ok' }, d.now);
@@ -170,7 +198,7 @@ export async function launch(d: StubDeps): Promise<LaunchOutcome> {
       return { kind: 'rolled-back', from, to, reason: verdict.reason, banner, child: null, previousOk: false };
     }
     writeBanner(d.home.home, banner, d.now());
-    const prev = d.start(to);
+    const prev = d.start(to, true);
     const previousOk = await until(d.gate, PREVIOUS_CHECK_MS, async () => versionOf(await d.gate.get('/api/version')) === to);
     appendRecord(d.home.recordFile, { who: STUB_WHO, from, to, step: ROLLBACK_START_STEP, result: previousOk ? 'ok' : 'failed', ...(previousOk ? {} : { reason: `it did not answer as ${to.slice(0, 7)}` }) }, d.now);
     if (!previousOk) {
@@ -193,19 +221,47 @@ export interface ShellOptions {
   port?: number;
   /** The environment to start from; only the launcher's allowlist of it is passed on (process.ts cleanEnv). */
   env: Record<string, string | undefined>;
+  /** The host's Node for the office backend (launcher.json `node`); the shell's own default ('node' on PATH) if unset. */
+  node?: string;
+  /** The launcher's home (%LOCALAPPDATA%\Icathos), for the shell's log and banner and the office's update service. */
+  launcherHome?: string;
+  /** The office's projects folder (launcher.json `projectsDir`), only when the office is started with one. */
+  projectsDir?: string | null;
+  /**
+   * The office on the port was identified as this launcher's own and is running (attach.ts): an ungated start opens
+   * the app on it and starts no backend. A start with `ownBackend` (gated, or after a rollback) ignores this.
+   */
+  attach?: boolean;
 }
 
-/** The variables a release's shell is started with: the allowlist, plus where its office runs. Pure. */
-export function shellEnv(o: ShellOptions, dir: string): Record<string, string> {
+/**
+ * The variables a release's shell is started with: the allowlist, plus where its office runs. Pure.
+ * Every Icathos and office variable here is the launcher's own value: nothing of the parent's ICATHOS_* or
+ * AGENT_OFFICE_* passes (cleanEnv drops them), so no password, claim or automerge switch reaches the office.
+ * `ownBackend`: start the release's own office backend even when attaching.
+ */
+export function shellEnv(o: ShellOptions, dir: string, ownBackend = false): Record<string, string> {
   const port = o.port ?? OFFICE_PORT;
-  return {
+  const env: Record<string, string> = {
     ...cleanEnv(o.env),
-    ICATHOS_BACKEND_ENTRY: path.join(dir, 'bin', 'agent-office.js'),
     ICATHOS_OFFICE_URL: `http://127.0.0.1:${port}`,
+    // The office's data folder, said explicitly: where the shell reads this office run's desktop proof
+    // (shell/office.ts desktopProofFile), the same folder the office writes it to (src/server/config.ts).
+    ICATHOS_OFFICE_DATA_DIR: path.join(o.officeHome, OFFICE_DATA_DIR),
     PORT: String(port),
     AGENT_OFFICE_HOME: o.officeHome,
     AGENT_OFFICE_NO_OPEN: '1',
   };
+  if (ownBackend || !o.attach) env.ICATHOS_BACKEND_ENTRY = path.join(dir, 'bin', 'agent-office.js');
+  if (o.node) env.ICATHOS_NODE = o.node;
+  if (o.launcherHome) env.ICATHOS_LAUNCHER_HOME = o.launcherHome;
+  if (o.projectsDir) env.AGENT_OFFICE_PROJECTS = o.projectsDir;
+  return env;
+}
+
+/** A shell line, as written to its stdin: one of SHELL_LINES, or null for anything else. */
+export function shellLine(line: string): ShellLine | null {
+  return (SHELL_LINES as readonly string[]).includes(line) ? (line as ShellLine) : null;
 }
 
 /** The backend pid a shell's stdout line reports, or null when the line isn't one. */
@@ -216,12 +272,13 @@ export function backendPidOf(line: string): number | null {
 }
 
 /** Start release `sha`'s Electron shell (from its own icathos folder), with a fixed argument list and no shell. */
-export function nodeShell(o: ShellOptions): (sha: string) => Started {
-  return (sha) => {
+export function nodeShell(o: ShellOptions): (sha: string, ownBackend?: boolean) => Started {
+  return (sha, ownBackend = false) => {
     const dir = path.join(o.releasesDir, sha);
     const exe = path.join(dir, 'icathos', 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+    // stdin: the launcher's private channel to the shell (SHELL_LINES); stdout: the shell's lifecycle lines.
     const child = spawn(exe, [path.join(dir, 'icathos')], {
-      cwd: dir, env: shellEnv(o, dir), shell: false, windowsHide: false, stdio: ['ignore', 'pipe', 'ignore'],
+      cwd: dir, env: shellEnv(o, dir, ownBackend), shell: false, windowsHide: false, stdio: ['pipe', 'pipe', 'ignore'],
       // POSIX: the shell leads its own process group, so the group (its backend too) can be stopped after it exits.
       detached: process.platform !== 'win32',
     });
@@ -246,10 +303,19 @@ export function nodeShell(o: ShellOptions): (sha: string) => Started {
     };
     child.on('exit', (code) => onExit(code));
     child.on('error', () => onExit(null));
+    // A write to a shell that has just exited fails (EPIPE) on the stream, not the caller: never an uncaught error.
+    child.stdin?.on('error', () => {});
     return {
       onLine: (cb) => void lines.push(cb),
       onExit: (cb) => (exited !== undefined ? cb(exited) : void exits.push(cb)),
       backendPid: () => backend,
+      send(line) {
+        const ok = shellLine(line);
+        const stdin = child.stdin;
+        if (ok === null || exited !== undefined || !stdin || stdin.destroyed || !stdin.writable) return false;
+        stdin.write(`${ok}\n`);
+        return true;
+      },
       async stop() {
         // Only what this stub started, by the pids it tracked: the shell while it runs, and the backend the shell
         // reported, even when the shell has already exited (a crash skips the shell's own clean quit).

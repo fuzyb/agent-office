@@ -440,6 +440,8 @@ export function defaultSteps(nodeExe: string): Step[] {
     { name: 'build:server', cwd: '.', command: nodeExe, args: [tsc, '-p', 'tsconfig.server.json'] },
     { name: 'icathos:build:renderer', cwd: 'icathos', command: nodeExe, args: [`../${vite}`, 'build', '--config', 'scene/vite.config.ts'] },
     { name: 'icathos:build:shell', cwd: 'icathos', command: nodeExe, args: [`../${tsc}`, '-p', 'shell/tsconfig.json'] },
+    // The one-click launcher's own code (icathos/dist/launcher), built with the release like every other part of it.
+    { name: 'icathos:build:launcher', cwd: 'icathos', command: nodeExe, args: [`../${tsc}`, '-p', 'launcher/tsconfig.json'] },
     { name: 'icathos:typecheck:scene', cwd: 'icathos', command: nodeExe, args: [`../${tsc}`, '-p', 'scene/tsconfig.json'] },
     { name: 'icathos:typecheck:tests-shell', cwd: 'icathos', command: nodeExe, args: [`../${tsc}`, '-p', 'tests/shell/tsconfig.json'] },
     { name: 'icathos:typecheck:shell', cwd: 'icathos', command: nodeExe, args: [`../${tsc}`, '-p', 'shell/tsconfig.json', '--noEmit'] },

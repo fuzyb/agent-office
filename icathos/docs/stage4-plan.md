@@ -241,6 +241,8 @@ Each has an ID, an acceptance condition and its failure cases. **Every one is [P
 
 ## 3. Update & Restart
 
+> **Status (2026-12-08):** Decision 1 is (1a) (fuzyb/ai-operations-hq#26, comment 7525366886). Icathos runs from staged releases under `%LOCALAPPDATA%\Icathos\releases`, and **never updates a checkout in place.** What is built, and which side of the first install it needs, is in [one-click-launcher.md](one-click-launcher.md). The plan text below is kept as history.
+
 ### 3.1 What exists
 
 - **Agent Office's `Upgrader`** (`src/server/upgrade.ts`) needs `AGENT_OFFICE_SELF_UPDATE=1`, a git checkout, `sh`/`tar` and systemd to restart it (`office/services.ts:170-177`). **It doesn't work on Windows.**

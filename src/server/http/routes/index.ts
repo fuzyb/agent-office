@@ -7,7 +7,9 @@ import { authRoutes } from './auth.js';
 import { codeStackRoutes } from './codestack.js';
 import { fileRoutes } from './files.js';
 import { githubRoutes } from './github.js';
+import { hiringRoutes } from './icathos-hiring.js';
 import { sitesRoutes } from './icathos-sites.js';
+import { terminalRoutes } from './icathos-terminal.js';
 import { icathosRoutes } from './icathos.js';
 import { pageRoutes } from './pages.js';
 import { observerRoutes } from './observer.js';
@@ -42,6 +44,9 @@ export const routes: readonly Route[] = [
   observerRoutes.feed,
   icathosRoutes.command,
   sitesRoutes.status,
+  hiringRoutes.read,
+  terminalRoutes.stream,
+  terminalRoutes.input,
   serviceRoutes.forwards,
   codeStackRoutes.state,
   githubRoutes.github,

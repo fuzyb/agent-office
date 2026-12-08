@@ -8,6 +8,8 @@ source: icathos/docs/stage4-plan.md section 5 and the S4-S2 row of section 6
 
 # Switching from Mission Control to Icathos: the runbook
 
+> **Status (2026-12-08): where Icathos runs from.** Before the first staged release, Phase A runs Icathos from a checkout Sky started by hand (`<HQ>\icathos-trial\app`), updated by hand. After it, Icathos runs from the launcher: `%LOCALAPPDATA%\Icathos\launcher\Icathos.exe`, which Sky installs once with `install-icathos.ps1`. What works on each side, and the install steps, are in [one-click-launcher.md](one-click-launcher.md).
+
 **What this is:** the order in which Sky moves daily work from Mission Control to Icathos, with Mission Control kept, unchanged, as **"Mission Control (backup)"**.
 
 **Who does what:**
@@ -76,7 +78,7 @@ Each must be true before Icathos takes real work. Each is something Sky can see.
 
 ## 3. Phase A: side by side, no switch
 
-1. **Start Icathos's office** on its own home and port 4610, from its own launcher. Mission Control keeps running.
+1. **Start Icathos's office** on its own home and port 4610: by hand from the checkout before the first staged release, or with one click on `Icathos.exe` after it ([one-click-launcher.md](one-click-launcher.md)). Mission Control keeps running.
 2. **Hire a trial worker or two in Icathos** for real Icathos tasks: **at most 2** (Decision 22). Every current worker stays in Mission Control.
 3. **Run the co-existence checks** (section 4) once with both apps busy.
 4. **Use both for a while.** Hiring, talking, pausing and reviewing happen in Icathos for the trial workers, and everything else in Mission Control.
@@ -125,7 +127,7 @@ Run them when Phase A starts, again after any update to either app, and once mor
 | What | Whose turns it ends | Rule |
 | --- | --- | --- |
 | Closing or restarting Mission Control's window | Every running Mission Control turn | Never while anything is mid-turn. The switch drains instead (section 5). |
-| An Icathos office restart (Update & Restart, or closing its window) | Every running Icathos turn, on Windows | Update defaults to *Restart when idle* (Decision 16). *Restart now* names the mid-turn workers first. |
+| An Icathos office restart (Update & Restart, or closing its window) | Every running Icathos turn, on Windows | Update & Restart works after the first staged release only, and is **planned (L6–L8)**: it will default to *Restart when idle* (Decision 16), and *Restart now* will name the mid-turn workers first. Until then, an update is `install-icathos.ps1 -Update`, with Icathos closed and idle. |
 | Update Galexii (the script) | It stops leftover Expo preview servers in the Galexii folder | Icathos's deploy runner refuses instead (D-7). Worktrees outside that folder are untouched either way. |
 | Changing a shortcut while its app is open | Nobody's: a shortcut only starts things | Still, change shortcuts only with both apps idle, so a wrong click can't open a second copy mid-turn. |
 | Running the shortcut script | Nobody's: it backs up, then edits shortcut files | Sky runs it (S4-S2 part 2), only after Phase B's drain. |
@@ -136,7 +138,7 @@ Run them when Phase A starts, again after any update to either app, and once mor
 ## 7. Phase C: the shortcuts (backup first)
 
 **This waits for two things:**
-- the Icathos launcher stub (S4-U2), which the "Icathos" shortcut will point at;
+- **the first staged release:** Sky has run `install-icathos.ps1`, and the smoke test in [one-click-launcher.md](one-click-launcher.md) (sections 3 and 6) passed. The "Icathos" shortcut then points at **`%LOCALAPPDATA%\Icathos\launcher\Icathos.exe`**, with that folder as its working folder;
 - the reviewed owner script (S4-S2 part 2).
 
 **The order is fixed:**
@@ -148,7 +150,7 @@ Run them when Phase A starts, again after any update to either app, and once mor
    Existing backups are never overwritten.
 3. **Check the backups.** Open each copy's properties, and see that its target and folder are Mission Control's (section 0).
 4. **Make "Mission Control (backup)"** on the desktop, with exactly the old target, arguments and folder. Then open it once while Mission Control isn't running, and see Mission Control start. Close it again only when it's idle.
-5. **Repoint the two "AI Operations HQ" shortcuts at the Icathos launcher stub, and rename them "Icathos"** (Decision 25). The taskbar pin may need to be re-pinned by hand: Windows sometimes keeps the old icon.
+5. **Repoint the two "AI Operations HQ" shortcuts at `Icathos.exe`, and rename them "Icathos"** (Decision 25). The taskbar pin may need to be re-pinned by hand: Windows sometimes keeps the old icon.
 6. **Open "Icathos"** and see Icathos's office on port 4610.
 7. **Leave "AI Office" as it is.**
 
@@ -160,7 +162,7 @@ Run them when Phase A starts, again after any update to either app, and once mor
 - **Every path is a required parameter,** so the script never defaults to the real shortcuts:
   - the desktop and taskbar folders;
   - the backup folder;
-  - the Icathos launcher and its folder.
+  - the Icathos launcher and its folder: `-IcathosTarget` is `%LOCALAPPDATA%\Icathos\launcher\Icathos.exe`, and `-IcathosWorkingDirectory` is its folder. The exact command is in [one-click-launcher.md](one-click-launcher.md) section 5.
 - **What it does:**
   - **Checks first:** both shortcuts start Mission Control; "Mission Control (backup)" and "Icathos" don't exist yet.
   - **Asks you to type IDLE** (step 1).

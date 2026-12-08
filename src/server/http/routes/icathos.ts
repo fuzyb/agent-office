@@ -2,8 +2,9 @@
 // The first writes Icathos makes: talk to a worker or a district, pause a worker, resume it. Stage 4
 // (S4-M4) adds the owner's commands, approval.*, site.* and app.* (icathos-owner.ts): owner only, some
 // desktop only, typed confirmation. site.deploy and site.rollback run through the Sites child process (
-// icathos-deploy.ts), which re-checks the owner rule before every change. No other site operation is accepted: no
-// assign, send home, hire, review or setting. Pause and resume are the named owner's alone (Sky's G(b)):
+// icathos-deploy.ts), which re-checks the owner rule before every change. No other site operation is accepted. Hire
+// (an agent only) and send home (keeping the worktree) are the owner's, desktop only, through ../../icathos-workers.ts
+// (terminals and hiring, PR-B). Still no assign, review or setting. Pause and resume are the named owner's alone (Sky's G(b)):
 // with no owner named, or the named owner's account gone, nobody may (fail closed).
 //
 // Who may: a signed-in session (the router's existing check; no new credential). Against other sites:
@@ -20,6 +21,7 @@
 // own delivery (WorkerManager.prompt), exactly the text given. Delivered messages go to the talk log.
 
 import type { Ctx } from '../../office/context.js';
+import type { Floor } from '../../floor.js';
 import type { WorkerInfo } from '../../../shared/protocol.js';
 import { talkLog, type TalkLog } from '../../icathos-talk.js';
 import type { Route, RouteRequest } from '../router.js';
@@ -30,6 +32,8 @@ import type { OwnerMergeResult } from '../../../shared/protocol/merge.js';
 import { readBody, sameOrigin, send } from '../util.js';
 import { confirmRefusal, desktopNetwork, fromDesktop, isOwnerCommandType, mergeAnswerCode, NOT_WIRED, OWNER_COMMANDS, ownerGate, parseOwnerCommand, type OwnerCommand, type OwnerRefusalCode } from './icathos-owner.js';
 import type { DeployAnswer, SiteDeploys } from '../../icathos-deploy.js';
+import type { AppUpdates, UpdateAnswer } from '../../icathos-update.js';
+import { workerControl, type WorkerAnswer, type WorkerControl } from '../../icathos-workers.js';
 import { DESKTOP_PROOF_HEADER } from '../../desktop-proof.js';
 
 export const ICATHOS_COMMAND_PATH = '/api/icathos/command';
@@ -55,7 +59,11 @@ export type CommandAnswer =
   | { ok: true; seq: number; mergeCommit: string; tree: 'verified' | 'mismatch' | 'unverified'; message: string }
   | { ok: false; code: RefusalCode | OwnerRefusalCode; message: string }
   /** A deploy that ran (decision K): the runner's result. */
-  | DeployAnswer;
+  | DeployAnswer
+  /** A hire or a send home from Icathos (PR-B, icathos-workers.ts). */
+  | WorkerAnswer
+  /** An update the update service accepted or refused (L6, icathos-update.ts). */
+  | UpdateAnswer;
 
 /** What the route uses of a floor's workers. `pause` and `unpause` arrive with the pause change. */
 export interface CommandWorkers {
@@ -86,6 +94,8 @@ export interface IcathosCtx {
   floors: { get(id: string): CommandFloor | undefined; values(): Iterable<CommandFloor> };
   /** The deploy runner (decision K, icathos-deploy.ts); absent in an office without Icathos's runner. */
   siteDeploys?: SiteDeploys | null;
+  /** Update & Restart (L6, icathos-update.ts); absent in an office the Icathos launcher didn't start. */
+  appUpdates?: AppUpdates | null;
 }
 
 // ── The owner's merge (S4-M3; icathos/docs/stage4-m3-design.md §2.1 step 5) ──────
@@ -232,7 +242,8 @@ export function rateLimited(key: string, now: number, limit = RATE_PER_MINUTE): 
   return false;
 }
 
-export async function handleIcathosCommand(ctx: IcathosCtx, { req, res, session }: RouteRequest & { session: Session }, now: () => number = Date.now): Promise<void> {
+/** `control`: hiring and sending home (icathos-workers.ts); without it, both answer NOT_WIRED. */
+export async function handleIcathosCommand(ctx: IcathosCtx, { req, res, session }: RouteRequest & { session: Session }, now: () => number = Date.now, control?: WorkerControl): Promise<void> {
   if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
   if (!sameOrigin(req, ctx.cfg)) return send(res, 403, { error: 'Forbidden' });
   if (!/^application\/json(\s*;|$)/i.test(String(req.headers['content-type'] ?? ''))) return send(res, 415, { error: 'Send JSON' });
@@ -272,10 +283,32 @@ export async function handleIcathosCommand(ctx: IcathosCtx, { req, res, session 
       console.log(`  icathos: ${by} asked site.rollback: ${answer.code}`);
       return send(res, 200, answer satisfies CommandAnswer);
     }
+    // app.update (L6): only after every gate above (owner, desktop only with this run's proof, the typed short SHA).
+    // The update service checks the offer and runs in the background, asking this same owner rule again after every
+    // wait and right before the restart request; nothing is awaited here.
+    if (owned.type === 'app.update' && !no && ctx.appUpdates && session.account) {
+      const answer = ctx.appUpdates.run({
+        sha: owned.sha, when: owned.when, by: { id: session.account.id, name: session.account.name },
+        network: desktopNetwork(req, ctx.cfg.trustProxy), proof: String(req.headers[DESKTOP_PROOF_HEADER] ?? ''),
+      });
+      console.log(`  icathos: ${by} asked app.update: ${answer.code}`);
+      return send(res, 200, answer satisfies CommandAnswer);
+    }
     if (owned.type === 'site.deploy') owned.migrations?.password.drop();
     if (no) {
       console.log(`  icathos: ${by} asked ${owned.type}: ${no.code}`);
       return send(res, no.status, { ok: false, code: no.code, message: no.message } satisfies CommandAnswer);
+    }
+    // worker.hire and worker.send-home (terminals and hiring, PR-B): the office's own hire and send home, through
+    // icathos-workers.ts, which asks this same owner and desktop rule again after every wait and right before the hire.
+    // Nothing is awaited between the rule above and a send home.
+    if ((owned.type === 'worker.hire' || owned.type === 'worker.send-home') && control && session.account) {
+      const who = { id: session.account.id, name: session.account.name };
+      const answer = owned.type === 'worker.hire'
+        ? await control.hire(owned, who, () => ownerGate('worker.hire', ctx.accounts.owner, who.id, fromDesktop(req, ctx.cfg.trustProxy, ctx.desktopProof)))
+        : control.home(owned, who);
+      console.log(`  icathos: ${by} asked ${owned.type}: ${answer.ok ? 'done' : answer.code}`);
+      return send(res, 200, answer satisfies CommandAnswer);
     }
     // approval.merge (S4-M3): the floor's owner merge, which asks the owner rule again after every wait.
     if (owned.type === 'approval.merge') {
@@ -296,5 +329,5 @@ export async function handleIcathosCommand(ctx: IcathosCtx, { req, res, session 
 }
 
 export const icathosRoutes = {
-  command: { method: 'POST', path: ICATHOS_COMMAND_PATH, auth: 'session', handle: (ctx: Ctx, r) => handleIcathosCommand(ctx, r) },
+  command: { method: 'POST', path: ICATHOS_COMMAND_PATH, auth: 'session', handle: (ctx: Ctx, r) => handleIcathosCommand(ctx, r, Date.now, workerControl<Floor>(ctx)) },
 } satisfies Record<string, Route>;

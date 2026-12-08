@@ -142,3 +142,22 @@ test('Sites GET is literal, query-free and method-specific', () => {
   for (const value of [url+'?',url+'?site=x',url+'/',url+'#x',APP_ORIGIN+'/api/icathos/%73ites',APP_ORIGIN+'/api/icathos/./sites',APP_ORIGIN+'/api/icathos/x/../sites']) assert.equal(officeTarget(OFFICE, APP_ORIGIN, value, 'GET'), null, value);
   for (const method of ['POST','HEAD','OPTIONS','PUT','get']) assert.equal(officeTarget(OFFICE, APP_ORIGIN, url, method), null);
 });
+
+// Terminals and hiring PR-D: the hiring read takes no query, like Sites; the terminal stream exactly one literal worker key
+// (its full matrix and the callback: terminal-forward.test.ts and hiring-forward.test.ts).
+test('the hiring GET is literal and query-free; the terminal stream takes exactly one literal worker key', () => {
+  const hiring = APP_ORIGIN + '/api/icathos/hiring';
+  assert.equal(officeTarget(OFFICE, APP_ORIGIN, hiring, 'GET'), OFFICE + '/api/icathos/hiring');
+  for (const value of [hiring + '?', hiring + '?floor=x', hiring + '/', hiring + '#x', APP_ORIGIN + '/api/icathos/%68iring', APP_ORIGIN + '/api/icathos/./hiring']) {
+    assert.equal(officeTarget(OFFICE, APP_ORIGIN, value, 'GET'), null, value);
+  }
+  const terminal = APP_ORIGIN + '/api/icathos/terminal';
+  assert.equal(officeTarget(OFFICE, APP_ORIGIN, terminal + '?worker=w1', 'GET'), OFFICE + '/api/icathos/terminal?worker=w1');
+  for (const value of [terminal, terminal + '?', terminal + '?worker=', terminal + '?worker=%77', terminal + '?worker=w1&x=1', terminal + '?x=1&worker=w1', terminal + '?worker=w1#x', APP_ORIGIN + '/api/icathos/%74erminal?worker=w1']) {
+    assert.equal(officeTarget(OFFICE, APP_ORIGIN, value, 'GET'), null, value);
+  }
+  for (const method of ['POST', 'HEAD', 'get']) {
+    assert.equal(officeTarget(OFFICE, APP_ORIGIN, hiring, method), null, method);
+    assert.equal(officeTarget(OFFICE, APP_ORIGIN, terminal + '?worker=w1', method), null, method);
+  }
+});

@@ -8,7 +8,8 @@
   "scripts": {
     "build:renderer": "vite build --config scene/vite.config.ts",
     "build:shell": "tsc -p shell/tsconfig.json",
-    "build": "npm run build:renderer && npm run build:shell",
+    "build:launcher": "tsc -p launcher/tsconfig.json",
+    "build": "npm run build:renderer && npm run build:shell && npm run build:launcher",
     "typecheck": "tsc -p scene/tsconfig.json && tsc -p tests/shell/tsconfig.json && tsc -p shell/tsconfig.json --noEmit",
     "typecheck:backend": "tsc -p server/tsconfig.json",
     "test": "node --import tsx --test tests/scene/*.test.ts tests/shell/*.test.ts tests/backend/*.test.ts",

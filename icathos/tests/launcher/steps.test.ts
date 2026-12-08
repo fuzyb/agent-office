@@ -42,6 +42,14 @@ test('the steps are the root build and the icathos build, typecheck and test, in
   );
 });
 
+test("a release builds the one-click launcher's own code too (icathos/dist/launcher), right after the shell", () => {
+  const names = defaultSteps('node').map((s) => s.name);
+  const at = names.indexOf('icathos:build:launcher');
+  assert.ok(at > 0, 'the launcher is built');
+  assert.equal(names[at - 1], 'icathos:build:shell');
+  assert.deepEqual(defaultSteps('node')[at]!.args.slice(1), ['-p', 'launcher/tsconfig.json']);
+});
+
 test('every step runs the given Node with a fixed argument array: no shell, no npm, no install', () => {
   const nodeExe = 'C:\\Program Files\\nodejs\\node.exe';
   for (const s of defaultSteps(nodeExe)) {

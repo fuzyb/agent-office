@@ -6,11 +6,12 @@
 //   4. nothing about the office access is logged, and nothing is written outside Electron's session store;
 //   5. the scheme streams (`stream: true`), and the sign-in window is sandboxed, preload-free and held to /login.
 import assert from 'node:assert/strict';
+import { backendPidLine, redact } from '../../shell/lifecycle.js';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
-  OFFICE_ROUTES, appResponseHeaders, forwardedRequestHeaders, officeConfig, officeTarget, signInNavigationAllowed, signInUrl, signInWebPreferences,
+  OFFICE_ROUTES, appResponseHeaders, forwardedRequestHeaders, readRequestHeaders, officeConfig, officeTarget, signInNavigationAllowed, signInUrl, signInWebPreferences,
 } from '../../shell/office.js';
 import { APP_ORIGIN, SCHEME_PRIVILEGES } from '../../shell/security.js';
 
@@ -52,7 +53,7 @@ test('1. the office must be on this machine: 127.0.0.1 or localhost, http(s), ju
 });
 
 test('2. only GET /api/observer (resume only) and GET /api/whoami pass through, from the app only', () => {
-  assert.deepEqual(Object.keys(OFFICE_ROUTES).sort(), ['/api/icathos/sites', '/api/observer', '/api/whoami']);
+  assert.deepEqual(Object.keys(OFFICE_ROUTES).sort(), ['/api/icathos/hiring', '/api/icathos/sites', '/api/icathos/terminal', '/api/observer', '/api/whoami']);
   const t = (url: string, method = 'GET', office: string | null = OFFICE) => officeTarget(office, APP_ORIGIN, url, method);
   assert.equal(t('icathos://app/api/whoami'), `${OFFICE}/api/whoami`);
   assert.equal(t('icathos://app/api/observer'), `${OFFICE}/api/observer`);
@@ -94,16 +95,21 @@ test('3. the office session never reaches the app: no Set-Cookie back, only Acce
   const handler = shell('app-protocol.ts');
   const main = shell('main.ts');
   // what the app gets from an office answer is built from appResponseHeaders only, never the answer's own headers
-  const handed = [...handler.matchAll(/new Response\(answer\.body, \{([^}]*)\}/g)].map((m) => m[1]);
+  // (the body is the office's own stream, wrapped only so the app's stopping ends the office read: terminal-forward.test.ts)
+  assert.match(handler, /const answerBody = stop && answer\.body \? stopWhenCancelled\(answer\.body, stop\) : answer\.body;/);
+  const handed = [...handler.matchAll(/new Response\(answerBody, \{([^}]*)\}/g)].map((m) => m[1]);
   assert.equal(handed.length, 1, 'one place hands an office answer to the app');
   assert.match(handed[0], /headers: appResponseHeaders\(answer\.headers\.get\('content-type'\)\)/);
   assert.doesNotMatch(handler, /answer\.headers(?!\.get\('content-type'\))/, 'no other header of the answer is read');
-  assert.match(handler, /deps\.fetchOffice\(target, forwardedRequestHeaders\(request\.headers\.get\('accept'\)\)\)/, 'only the Accept header is forwarded');
+  assert.match(handler, /deps\.fetchOffice\(target, readRequestHeaders\(deps\.office!, target, request\.headers\.get\('accept'\), proof\), reading\.signal\)/, 'only the Accept header is forwarded (and for the terminal stream alone, the proof: terminal-forward.test.ts)');
+  for (const target of [`${OFFICE}/api/observer`, `${OFFICE}/api/whoami`, `${OFFICE}/api/icathos/sites`, `${OFFICE}/api/icathos/hiring`]) {
+    assert.deepEqual(readRequestHeaders(OFFICE, target, 'text/event-stream', 'placeholder-proof'), { accept: 'text/event-stream' }, target);
+  }
   for (const src of [handler, main]) assert.doesNotMatch(src, /set-cookie|\.cookies\b|getCookie|document\.cookie/i, 'the shell never reads or moves a cookie itself');
   // main.ts's two office requests (the reads, and the one command route: command-forward.test.ts) pass on exactly
   // the handler's headers, with the session's own sign-in
   const fetches = [...main.matchAll(/ses\.fetch\(([^)]*)\)/g)].map((m) => m[1]);
-  assert.deepEqual(fetches, ["url, { credentials: 'include', redirect: 'manual', headers }", "url, { method: 'POST', credentials: 'include', redirect: 'manual', headers, body }"]);
+  assert.deepEqual(fetches, ["url, { credentials: 'include', redirect: 'manual', headers, signal }", "url, { method: 'POST', credentials: 'include', redirect: 'manual', headers, body }"]);
   // the app's only door to the main process carries commands, nothing about the office or its session
   for (const f of ['preload.cts', 'ipc.ts']) assert.doesNotMatch(shell(f), /cookie|session|office|whoami|observer/i, f);
   assert.match(shell('preload.cts'), /exposeInMainWorld\('icathos', \{\s*command\(/);
@@ -112,15 +118,15 @@ test('3. the office session never reaches the app: no Set-Cookie back, only Acce
 test('4. nothing about the office access is logged, and nothing is written outside the session store', () => {
   assert.doesNotMatch(shell('office.ts'), /console\.|process\.std(out|err)/);
   const main = shell('main.ts');
-  const logs = [...main.matchAll(/console\.\w+\(([^;]*)\);/g)].map((m) => m[1]);
-  // the shell's only log lines: the backend's plan and exit, and a refused office setting (a fixed reason)
-  assert.deepEqual(
-    logs.map((l) => l.replace(/\s+/g, ' ')),
-    ['`[icathos] office refused (${officeSetting.refused}), showing the fixture`', '`[icathos] backend: ${plan.reason}`', '`[icathos] backend exited (${code})`'],
-  );
+  assertLifecycleOutput(main);
+  assert.equal(backendPidLine(321), 'ICATHOS_BACKEND_PID 321');
+  assert.equal(redact('password=synthetic-dummy'), 'password=[redacted]');
   assert.doesNotMatch(main, /\b(writeFile|appendFile|createWriteStream|writeFileSync|appendFileSync)\b/, 'main writes no files');
-  // its one stdout write is the app-ready line for the launcher's health gate (app-ready.test.ts), nothing about the office
-  assert.deepEqual([...main.matchAll(/process\.std(?:out|err)\.write\(([^)]*)\)/g)].map((m) => m[1]), ['`${line}\\n`']);
+  assert.match(main, /stdio: launcherHome \? \['ignore', 'pipe', 'pipe'\] : \['ignore', 'inherit', 'inherit'\]/, 'launcher backend output never inherits lifecycle stdout');
+  assert.match(main, /const officeLog = launcherHome \? createOfficeLog\(launcherHome\) : null/);
+  assert.match(main, /for \(const stream of \[backend.stdout, backend.stderr\]\)/);
+  assert.match(main, /stream\?\.on\('data', sink.write\)/, 'both backend streams pass through the redacting file sink');
+
 });
 
 test('5. the scheme streams; the sign-in window is sandboxed, has no preload, and stays on the office sign-in page', () => {
@@ -140,4 +146,47 @@ test('5. the scheme streams; the sign-in window is sandboxed, has no preload, an
   assert.equal(signInNavigationAllowed(null, `${OFFICE}/login`), false);
   // main.ts holds every window to these rules: the sign-in window to signInNavigationAllowed, the rest to the app
   assert.match(shell('main.ts'), /contents\.id === signInContentsId \? signInNavigationAllowed\(office, url\) : isAppUrl\(url\)/);
+});
+
+/** Remove exactly the permitted expressions, then reject every remaining stream/console access.
+ * Replacing each expression only once makes even a duplicate lifecycle write fail. */
+function assertLifecycleOutput(main: string): void {
+  let remainder = main;
+  const onlyOnce = (expression: string) => {
+    assert.ok(remainder.includes(expression), `missing approved output expression: ${expression}`);
+    remainder = remainder.replace(expression, '/* approved output */');
+  };
+  onlyOnce('process.stdout.write(`${pidLine}\\n`)');
+  onlyOnce('process.stdout.write(`${line}\\n`)');
+  // These diagnostics contain only a validated refusal/plan reason, fixed text, or an exit code.
+  onlyOnce('console.error(`[icathos] office refused (${officeSetting.refused}), showing the fixture`)');
+  onlyOnce('console.error(`[icathos] backend: ${plan.reason}`)');
+  onlyOnce("console.error('[icathos] backend could not start')");
+  onlyOnce('console.error(`[icathos] backend exited (${code})`)');
+  // The backend's two streams are allowed only in the array feeding the redacting file sink.
+  onlyOnce('for (const stream of [backend.stdout, backend.stderr])');
+  assert.doesNotMatch(remainder, /\.\s*std(?:out|err)\b|\[\s*['"]std(?:out|err)['"]\s*\]|\bprocess\s*\[/, 'no other stdout/stderr access, including aliases or bracket access');
+  assert.doesNotMatch(remainder, /\bconsole\b/, 'no other console access, including aliases and optional calls; diagnostics stay on stderr');
+  assert.match(main, /const pidLine = backendPidLine\(backend\.pid\);\s*if \(pidLine\) process\.stdout\.write\(`\$\{pidLine\}\\n`\);/, 'ICATHOS_BACKEND_PID <pid> comes only from the validated formatter');
+  assert.match(main, /const appReady = createAppReady\(\(line\) => void process\.stdout\.write\(`\$\{line\}\\n`\)\);/, 'ICATHOS_APP_READY comes only from the validated once-only handler');
+}
+
+
+test('the output guard rejects additional lifecycle writes, unsafe diagnostics and stream aliases', () => {
+  const main = shell('main.ts');
+  for (const extra of [
+    "process.stdout.write('unexpected');",
+    "process.stdout.write('ICATHOS_BACKEND_PID 321\\n');",
+    "process.stderr.write('cookie=synthetic-dummy');",
+    "process['stdout'].write('unexpected');",
+    "const out = process.stdout; out.write('unexpected');",
+    "console.log('unexpected');",
+    "console?.log('unexpected');",
+    "const logger = console; logger.log('unexpected');",
+    "console.error('cookie=synthetic-dummy');",
+  ]) assert.throws(() => assertLifecycleOutput(main + '\n' + extra), assert.AssertionError, extra);
+  const pidWrite = main.match(/if \(pidLine\) (process\.stdout\.write[^\n]+)/)![1];
+  assert.throws(() => assertLifecycleOutput(main + '\n' + pidWrite), assert.AssertionError, 'even an exact duplicate PID write is refused');
+  assert.throws(() => assertLifecycleOutput(main.replace('console.error', 'console.log')), assert.AssertionError);
+  assert.throws(() => assertLifecycleOutput(main.replace('backendPidLine(backend.pid)', "'cookie=synthetic-dummy'")), assert.AssertionError);
 });
