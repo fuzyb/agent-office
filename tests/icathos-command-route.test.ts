@@ -181,7 +181,8 @@ test('only the four allowed commands, exactly: other types, extra or missing fie
   assert.deepEqual([...ALLOWED], ['worker.talk', 'talk.send', 'worker.pause', 'worker.resume']);
   const bad: unknown[] = [
     { type: 'worker.assign', workerId: 'idle', taskId: 't' },
-    { type: 'worker.send-home', workerId: 'idle' },
+    // worker.send-home and worker.hire are the owner's commands now (PR-B: icathos-owner-route, icathos-hire-route
+    // and icathos-send-home-route tests); a spawn or any other worker command is still refused here.
     { type: 'worker.spawn', deskId: 'd' }, { type: 'gh.merge', number: 1 }, { type: 'queue.add', prompt: 'x' }, { type: 'settings', x: 1 },
     { ...talk('idle'), extra: true },
     { type: 'worker.talk', workerId: 'idle' },
@@ -225,7 +226,7 @@ test('registered once, POST, behind the session check; the route reaches no more
   assert.deepEqual([icathosRoutes.command.method, icathosRoutes.command.auth, icathosRoutes.command.path], ['POST', 'session', '/api/icathos/command']);
   const { routes } = await import('../src/server/http/routes/index.js');
   const ours = routes.filter((r: { path?: unknown; prefix?: unknown }) => String(r.path ?? r.prefix ?? '').startsWith('/api/icathos'));
-  assert.deepEqual(ours.map((r) => [r === icathosRoutes.command, r.path, r.auth]), [[true, '/api/icathos/command', 'session'], [false, '/api/icathos/sites', 'session'], [false, '/api/icathos/terminal', 'session'], [false, '/api/icathos/terminal/input', 'session']]);
+  assert.deepEqual(ours.map((r) => [r === icathosRoutes.command, r.path, r.auth]), [[true, '/api/icathos/command', 'session'], [false, '/api/icathos/sites', 'session'], [false, '/api/icathos/hiring', 'session'], [false, '/api/icathos/terminal', 'session'], [false, '/api/icathos/terminal/input', 'session']]);
   assert.ok(routes.indexOf(icathosRoutes.command) > routes.findIndex((r: { auth: string }) => r.auth === 'session'), 'among the signed-in routes');
   const src = readFileSync(path.join(import.meta.dirname, '..', 'src', 'server', 'http', 'routes', 'icathos.ts'), 'utf8').replace(/^\s*(\/\/|\*).*$/gm, '');
   // The owner's merge (S4-M3) goes through floor.ownerMerge; the automatic merge and GitHub's own merge never do.
