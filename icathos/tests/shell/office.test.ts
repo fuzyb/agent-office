@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
-  OFFICE_ROUTES, appResponseHeaders, forwardedRequestHeaders, officeConfig, officeTarget, signInNavigationAllowed, signInUrl, signInWebPreferences,
+  OFFICE_ROUTES, appResponseHeaders, forwardedRequestHeaders, readRequestHeaders, officeConfig, officeTarget, signInNavigationAllowed, signInUrl, signInWebPreferences,
 } from '../../shell/office.js';
 import { APP_ORIGIN, SCHEME_PRIVILEGES } from '../../shell/security.js';
 
@@ -53,7 +53,7 @@ test('1. the office must be on this machine: 127.0.0.1 or localhost, http(s), ju
 });
 
 test('2. only GET /api/observer (resume only) and GET /api/whoami pass through, from the app only', () => {
-  assert.deepEqual(Object.keys(OFFICE_ROUTES).sort(), ['/api/icathos/sites', '/api/observer', '/api/whoami']);
+  assert.deepEqual(Object.keys(OFFICE_ROUTES).sort(), ['/api/icathos/hiring', '/api/icathos/sites', '/api/icathos/terminal', '/api/observer', '/api/whoami']);
   const t = (url: string, method = 'GET', office: string | null = OFFICE) => officeTarget(office, APP_ORIGIN, url, method);
   assert.equal(t('icathos://app/api/whoami'), `${OFFICE}/api/whoami`);
   assert.equal(t('icathos://app/api/observer'), `${OFFICE}/api/observer`);
@@ -95,16 +95,21 @@ test('3. the office session never reaches the app: no Set-Cookie back, only Acce
   const handler = shell('app-protocol.ts');
   const main = shell('main.ts');
   // what the app gets from an office answer is built from appResponseHeaders only, never the answer's own headers
-  const handed = [...handler.matchAll(/new Response\(answer\.body, \{([^}]*)\}/g)].map((m) => m[1]);
+  // (the body is the office's own stream, wrapped only so the app's stopping ends the office read: terminal-forward.test.ts)
+  assert.match(handler, /const answerBody = stop && answer\.body \? stopWhenCancelled\(answer\.body, stop\) : answer\.body;/);
+  const handed = [...handler.matchAll(/new Response\(answerBody, \{([^}]*)\}/g)].map((m) => m[1]);
   assert.equal(handed.length, 1, 'one place hands an office answer to the app');
   assert.match(handed[0], /headers: appResponseHeaders\(answer\.headers\.get\('content-type'\)\)/);
   assert.doesNotMatch(handler, /answer\.headers(?!\.get\('content-type'\))/, 'no other header of the answer is read');
-  assert.match(handler, /deps\.fetchOffice\(target, forwardedRequestHeaders\(request\.headers\.get\('accept'\)\)\)/, 'only the Accept header is forwarded');
+  assert.match(handler, /deps\.fetchOffice\(target, readRequestHeaders\(deps\.office!, target, request\.headers\.get\('accept'\), proof\), reading\.signal\)/, 'only the Accept header is forwarded (and for the terminal stream alone, the proof: terminal-forward.test.ts)');
+  for (const target of [`${OFFICE}/api/observer`, `${OFFICE}/api/whoami`, `${OFFICE}/api/icathos/sites`, `${OFFICE}/api/icathos/hiring`]) {
+    assert.deepEqual(readRequestHeaders(OFFICE, target, 'text/event-stream', 'placeholder-proof'), { accept: 'text/event-stream' }, target);
+  }
   for (const src of [handler, main]) assert.doesNotMatch(src, /set-cookie|\.cookies\b|getCookie|document\.cookie/i, 'the shell never reads or moves a cookie itself');
   // main.ts's two office requests (the reads, and the one command route: command-forward.test.ts) pass on exactly
   // the handler's headers, with the session's own sign-in
   const fetches = [...main.matchAll(/ses\.fetch\(([^)]*)\)/g)].map((m) => m[1]);
-  assert.deepEqual(fetches, ["url, { credentials: 'include', redirect: 'manual', headers }", "url, { method: 'POST', credentials: 'include', redirect: 'manual', headers, body }"]);
+  assert.deepEqual(fetches, ["url, { credentials: 'include', redirect: 'manual', headers, signal }", "url, { method: 'POST', credentials: 'include', redirect: 'manual', headers, body }"]);
   // the app's only door to the main process carries commands, nothing about the office or its session
   for (const f of ['preload.cts', 'ipc.ts']) assert.doesNotMatch(shell(f), /cookie|session|office|whoami|observer/i, f);
   assert.match(shell('preload.cts'), /exposeInMainWorld\('icathos', \{\s*command\(/);

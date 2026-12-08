@@ -187,7 +187,7 @@ function startShell(): void {
         rendererRoot,
         csp: CSP,
         readFile: (file) => readFile(file),
-        fetchOffice: (url, headers) => ses.fetch(url, { credentials: 'include', redirect: 'manual', headers }),
+        fetchOffice: (url, headers, signal) => ses.fetch(url, { credentials: 'include', redirect: 'manual', headers, signal }),
         postOffice: (url, headers, body) => ses.fetch(url, { method: 'POST', credentials: 'include', redirect: 'manual', headers, body }),
         desktopProof: readDesktopProof,
       }),
