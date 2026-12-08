@@ -1,0 +1,172 @@
+---
+task-id: icathos-L5 (the owner install script and runbook of the one-click launcher)
+project: icathos
+status: runbook; Sky runs every step that changes the PC
+written: 2026-12-08
+source: the one-click launcher design (Sky's path OK on fuzyb/ai-operations-hq#26, comment 7525944197), sections 1A, 2.1, 3, 9 and 11
+---
+
+# The Icathos one-click launcher: what works, and how to install it
+
+**What this is:** how Icathos goes from a checkout started by hand to one click on `Icathos.exe`, with no console window and no browser. It covers the first install, updates that change packages, and going back.
+
+**Who does what:**
+- **Sky runs every step here, by hand,** in a PowerShell window of Sky's own.
+- **Agents never run `install-icathos.ps1`,** not even with `-WhatIf`. Its tests run it only against a throwaway temp folder.
+
+**Placeholders.** This repository is public, so machine paths are placeholders:
+- `<HQ>`: Sky's HQ folder;
+- `<office home>`: Icathos's office home, `<HQ>\icathos-trial\data-s4` (the folder that holds `.agent-office`);
+- `%LOCALAPPDATA%`: Sky's local app data folder (pass `$env:LOCALAPPDATA`).
+
+---
+
+## 1. Before and after the first staged release
+
+"Installed" means one thing: Sky has run `install-icathos.ps1` once, and `%LOCALAPPDATA%\Icathos\current.json` names a release. **Until then, nothing here changes how Icathos runs.** Merging launcher PRs doesn't change it either: merging changes main, not Sky's PC.
+
+| | **Before the first staged release** (today, and after any launcher PR merges, until Sky installs) | **After it** (the launcher plus the release store) |
+| --- | --- | --- |
+| Where the code runs from | `<HQ>\icathos-trial\app`, a checkout Sky updates **by hand** | `%LOCALAPPDATA%\Icathos\releases\<sha>`, picked by `current.json` |
+| How the office starts | By hand, in a terminal, on 4610 with home `data-s4` | Hidden, by the launcher, same port and home |
+| How the app starts | By hand (`npm start` in `icathos\`, with `ICATHOS_OFFICE_URL` set) | One click on `Icathos.exe`; after Phase C, the taskbar shortcut (section 5) |
+| Console or browser windows | Sky's own terminal windows | None |
+| A second click, or an office already running | Not applicable (no launcher) | Focus if open; attach to the same office; refuse anything else on 4610 |
+| PID handshake | The shell writes the line, but nothing reads it (harmless) | The launcher reads it and uses it for rollback clean-up |
+| **Update & restart in the app** | **Unavailable.** The button stays disabled. **Nothing ever updates `icathos-trial\app` automatically.** Updating it stays a manual `git pull` plus build | **Unavailable too, for now: planned (L6–L8).** Until then, updates go through `install-icathos.ps1 -Update` (section 4) |
+| Rollback | Manual (`git checkout` plus rebuild in the checkout) | Automatic when an updated release fails to start; `install-icathos.ps1 -Rollback` by hand |
+| Office home `data-s4` | Used as is | Used as is: named in `launcher.json`, never moved or copied |
+| Package or Electron changes | Sky's `npm ci` in the checkout | `install-icathos.ps1 -Update` (owner-run) |
+
+---
+
+## 2. What the install script does
+
+`icathos/launcher/owner/install-icathos.ps1` has three modes. Every path is a **required parameter**, there are no defaults to real folders, and `-WhatIf` runs only the read-only checks and prints the plan. **It deletes no folder**: the only files it replaces are its own (in `launcher\`, and `current.json`), and `npm ci`, as always, clears `node_modules` inside the new release folder before installing. It never starts, stops or looks at a running program.
+
+**Everything it makes is under `%LOCALAPPDATA%\Icathos`:**
+
+| Path | What it is |
+| --- | --- |
+| `cache\agent-office.git` | The bare cache clone of fuzyb/agent-office (the office's later updates use the same one) |
+| `releases\<sha>\` | One checked-out commit of main, built and tested in place |
+| `modules\<key>\` | The shared package store: `node_modules` and `icathos\node_modules`, named by the lockfiles and Electron pins, linked into each release |
+| `launcher\` | `main.js` and the rest of the built launcher, `Icathos.exe`, `launcher.json` |
+| `current.json` | `{sha, previous, at}`: which release runs, and the one before it |
+| `updates.jsonl` | One line per step: who, from, to, step, result. SHAs and step names only |
+
+**`launcher.json` holds paths and a port, nothing else:** `officeHome`, `port`, `node`, and `projectsDir` only if Sky passes `-ProjectsDir`. No password, token or account. The launcher refuses any other key.
+
+**First install** (no `-Update`, no `-Rollback`), in this order:
+1. **Read-only checks.** Every path is a full path that exists. The office home holds `.agent-office`. The port is 1024 to 65535 and not 4600. `-Sha` is a full 40-character commit SHA. Nothing is installed yet.
+2. **Fetch main** into the cache clone. **It stops unless main's tip is exactly `-Sha`,** so the first release is the exact commit Sky looked at.
+3. **Check the release out:** `git worktree add --detach releases\<sha>`. A folder already there is reused only if it's a clean checkout of `-Sha`; otherwise it's kept, and the script stops.
+4. **Packages.** If the store has no folder for this release's lockfiles yet, the **owner-run `npm ci`** runs in the release (root, then `icathos`), and the packages move into `modules\<key>\`. The release is then linked to the store with the release's own `linkModules`. The store's name is checked against the release's own `packageKey` first.
+5. **Build and test** with the release's own `defaultSteps` (`icathos/launcher/release.ts`). A failure is recorded and stops the install.
+6. **The launcher.** The release's built `icathos\dist\launcher\*.js` is copied to `launcher\`. `Icathos.exe` is compiled there from the release's `icathos\launcher\owner\IcathosLauncher.cs` with Windows' own C# compiler (`csc.exe /target:winexe`: a windowless program). Then `launcher.json` is written.
+7. **Last, `current.json`** `{sha, previous: null}`. Until it is written, nothing counts as installed, so a failed run can simply be run again once the cause is fixed.
+
+**`-Update`** (Icathos closed): steps 2 to 5 for the new `-Sha`, then `current.json` switches to it, with the old release as `previous`. **The next click is gated:** the launcher starts the new release, checks it, and goes back to the previous one by itself if it doesn't start. The launcher folder isn't changed.
+
+**`-Rollback`** (Icathos closed): `current.json` goes back to `previous`. The release left behind is recorded as rolled back, so it isn't offered again until main moves. Nothing is deleted.
+
+**"Icathos closed"** is checked twice: the script tries to connect to the office's port on 127.0.0.1 (from `launcher.json`) and stops if anything answers, then asks Sky to type `CLOSED`.
+
+---
+
+## 3. First install (Sky, once)
+
+1. **Stop the office now running on 4610 from `icathos-trial\app`,** when its workers are idle. (Or leave it: the first click will attach to it. Either way the move to the release folder happens at its next restart.)
+2. **Check the office home:** if Sky's current office start sets `AGENT_OFFICE_PROJECTS`, pass the same folder as `-ProjectsDir`.
+3. **Pick `-Sha`:** main's latest commit on GitHub, **with its checks passed.** The script stops if main has moved past it.
+4. **In Sky's own PowerShell, from a clone of main** (any clean clone; the script uses nothing from the folder it runs from):
+
+   ```powershell
+   .\icathos\launcher\owner\install-icathos.ps1 -WhatIf -Sha <main tip> `
+     -OfficeHome '<office home>' -Port 4610 `
+     -Node 'C:\Program Files\nodejs\node.exe' `
+     -Npm 'C:\Program Files\nodejs\node_modules\npm\bin\npm-cli.js' `
+     -Csc 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe' `
+     -LocalAppData $env:LOCALAPPDATA
+   ```
+
+   It prints the plan and `main's tip is <sha>, as given.` Then run the same line **without `-WhatIf`**. `npm ci` and the build take several minutes.
+5. **Smoke test, before touching any shortcut:** double-click `%LOCALAPPDATA%\Icathos\launcher\Icathos.exe` and check section 6.
+6. **Only then, Phase C** (section 5).
+
+**If it stops:** the last lines say why, and whether anything was made. `current.json` is written only at the very end, so fix the cause and run the same line again. A release folder or store folder it doesn't recognise is kept for Sky to look at, never replaced.
+
+---
+
+## 4. Later: updates that change packages, and going back
+
+**Planned (L6–L8): Update & restart in the app** for updates that don't change packages. Until it is built and merged, every update is the owner-run `-Update` below.
+
+**`-Update`**, with Icathos closed:
+
+```powershell
+.\icathos\launcher\owner\install-icathos.ps1 -Update -Sha <main tip> `
+  -Node 'C:\Program Files\nodejs\node.exe' `
+  -Npm 'C:\Program Files\nodejs\node_modules\npm\bin\npm-cli.js' `
+  -LocalAppData $env:LOCALAPPDATA
+```
+
+- `npm ci` runs only if the new release's lockfiles or Electron pin differ from every package set already in the store.
+- A failed build or test stops before the switch: `current.json` is unchanged and Icathos runs the old release.
+- A release that was rolled back before is refused until main moves.
+- **Known limit:** `-Update` doesn't refresh the launcher folder (`main.js`, `Icathos.exe`). The launcher is installed once; a later change to it needs its own reviewed step.
+
+**`-Rollback`**, with Icathos closed:
+
+```powershell
+.\icathos\launcher\owner\install-icathos.ps1 -Rollback -LocalAppData $env:LOCALAPPDATA
+```
+
+Both accept `-WhatIf` first, and `-IcathosClosed` to skip typing `CLOSED`.
+
+---
+
+## 5. Phase C: pointing the shortcuts at Icathos
+
+After the smoke test passes, Sky runs the unchanged `switch-shortcut.ps1` ([switch-over.md](switch-over.md) section 7) with the real target:
+
+```powershell
+$L = Join-Path $env:LOCALAPPDATA 'Icathos\launcher'
+.\icathos\launcher\owner\switch-shortcut.ps1 -WhatIf `
+  -Desktop ([Environment]::GetFolderPath('Desktop')) `
+  -TaskbarDir "$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar" `
+  -BackupDir '<HQ>\shortcut-backups' `
+  -IcathosTarget (Join-Path $L 'Icathos.exe') -IcathosWorkingDirectory $L
+# then the same without -WhatIf; type IDLE when asked
+```
+
+**Cosmetic limit:** the pinned shortcut and the running window may show as two taskbar buttons.
+
+**Fallback,** only if a policy ever blocks local programs: `icathos\launcher\owner\Icathos.vbs`, with target `C:\Windows\System32\wscript.exe` and `-IcathosArguments '"<path to Icathos.vbs>"'`. VBScript is being phased out of Windows, so the compiled `Icathos.exe` is the default.
+
+---
+
+## 6. Smoke test (Sky, live)
+
+1. **Office stopped:** one click opens Icathos on 4610 with home `data-s4`, with no PowerShell or console flash and no browser. The app's live data is the `data-s4` office.
+2. **Click again while open:** the same window comes to the front. Task Manager shows one office Node and one Electron app.
+3. **Close Icathos, start the office by hand, click:** Icathos attaches, and closing it leaves that office running.
+4. **Another program on 4610:** a message box, and nothing started.
+5. **Desktop-only commands still work after a repeat click** (the desktop proof file is unchanged).
+
+If something fails before any window opens, `Icathos.exe` shows a message box with the reason and the log path, `%LOCALAPPDATA%\Icathos\logs\launcher.log`.
+
+---
+
+## 7. What this doesn't do
+
+- It never reads, copies, moves or deletes the office home or `icathos-trial\app`. Retiring that checkout is Sky's, after the switch.
+- It never changes a shortcut (that's `switch-shortcut.ps1`, run by Sky), Mission Control, or anything in `private/`.
+- It installs nothing but the owner-run `npm ci` of a release's own lockfiles, and it calls no paid service.
+- It doesn't make Update & restart work in the app: that's planned (L6–L8).
+
+## Sources
+
+- The one-click launcher design, sections 1A, 2.1, 3, 6, 8.3, 9 and 11 (Sky's path OK: fuzyb/ai-operations-hq#26, comment 7525944197; Decision 1 (1a): comment 7525366886).
+- `icathos/launcher/release.ts` (`launcherHome`, `stageRelease`, `linkModules`, `packageKey`, `defaultSteps`, `writeCurrent`, `appendRecord`) and `icathos/launcher/config.ts` (`launcher.json`).
+- `icathos/tests/launcher/install-icathos.test.ts`: the script run against a throwaway folder only.
