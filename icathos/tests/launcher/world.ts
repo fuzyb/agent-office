@@ -1,7 +1,10 @@
 // A throwaway world for the release manager's tests: a local "upstream" repository standing in for
 // fuzyb/agent-office, and a launcher home under the system temp folder. No network, no npm, no real app.
+// For the attach tests, also a stand-in office on 127.0.0.1 (a free port) and an office home in a temp folder.
 // Git runs isolated from the person's own git configuration (an empty global config, no system config).
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { cleanEnv, run } from '../../launcher/process.js';
@@ -141,6 +144,68 @@ export async function fillStore(w: World, sha: string): Promise<string> {
   const store = await storeOf(w, sha);
   writeFiles(store, PACKAGES);
   return store;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// A stand-in office on loopback, for the attach tests (attach.ts): no real office, nothing outside 127.0.0.1.
+
+/** A listening loopback server, closed by `close`. */
+export interface Listening {
+  port: number;
+  close(): Promise<void>;
+}
+
+const closeServer = (s: net.Server) => new Promise<void>((r) => s.close(() => r()));
+
+/**
+ * An HTTP server on 127.0.0.1 (a free port) answering GET /api/health with `health` and GET /api/version with
+ * `version`, as JSON; 404 for anything else. Keep-alive is off so `close` never waits on an idle socket.
+ */
+export async function startFakeOffice(health: unknown, version: unknown = { sha: null }): Promise<Listening> {
+  const server = http.createServer((req, res) => {
+    const body = req.url === '/api/health' ? health : req.url === '/api/version' ? version : undefined;
+    res.writeHead(body === undefined ? 404 : 200, { 'content-type': 'application/json', connection: 'close' });
+    res.end(body === undefined ? '{}' : JSON.stringify(body));
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+  return { port: (server.address() as net.AddressInfo).port, close: () => closeServer(server) };
+}
+
+/** A TCP server on 127.0.0.1 that accepts connections and never says anything: a port held by "another program". */
+export async function startSilentPort(): Promise<Listening> {
+  const sockets = new Set<net.Socket>();
+  const server = net.createServer((s) => {
+    sockets.add(s);
+    s.on('close', () => sockets.delete(s));
+    s.on('error', () => {});
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+  return {
+    port: (server.address() as net.AddressInfo).port,
+    close: () => {
+      for (const s of sockets) s.destroy();
+      return closeServer(server);
+    },
+  };
+}
+
+/** A loopback port that was free a moment ago (listened on, then closed). */
+export async function freePort(): Promise<number> {
+  const s = net.createServer();
+  await new Promise<void>((r) => s.listen(0, '127.0.0.1', () => r()));
+  const { port } = s.address() as net.AddressInfo;
+  await closeServer(s);
+  return port;
+}
+
+/** An office home in a temp folder: `<root>\home\.agent-office`, with `office-run.json` written when `run` is given. */
+export function makeOfficeHome(run?: Record<string, unknown> | string): { root: string; home: string; dataDir: string; dispose(): void } {
+  const root = mkdtempSync(path.join(tmpdir(), 'icathos-office-home-'));
+  const home = path.join(root, 'home');
+  const dataDir = path.join(home, '.agent-office');
+  mkdirSync(dataDir, { recursive: true });
+  if (run !== undefined) writeFileSync(path.join(dataDir, 'office-run.json'), typeof run === 'string' ? run : JSON.stringify(run));
+  return { root, home, dataDir, dispose: () => rmSync(root, { recursive: true, force: true }) };
 }
 
 /**
