@@ -5,9 +5,9 @@
 // one whose renderer never sends app.ready. All three roll back by themselves. Reviewer D's two majors
 // (fuzyb/agent-office#76) are here too: two launches at once, and a failed office that outlives its shell.
 
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { EXIT_WATCH_MS, GATE_MS } from '../../launcher/decide.js';
@@ -15,7 +15,8 @@ import { APP_READY_LINE, type GateDeps, type OfficeAnswer } from '../../launcher
 import { LOCK_MAX_MS, LOCK_NAME, parseLock, staleWhy, takeLock, type LockEnv } from '../../launcher/lock.js';
 import { launcherHome, readCurrent, readRecords, rolledBackShas, writeCurrent } from '../../launcher/release.js';
 import {
-  backendPidOf, bannerFile, GATE_STEP, HANDED_OFF_STEP, launch, OFFICE_PORT, PORT_FREE_MS, PREVIOUS_CHECK_MS, ROLLBACK_START_STEP, shellEnv, type Started, type StubDeps,
+  backendPidOf, bannerFile, GATE_STEP, HANDED_OFF_STEP, launch, nodeShell, OFFICE_PORT, PORT_FREE_MS, PREVIOUS_CHECK_MS, ROLLBACK_START_STEP,
+  SHELL_FOCUS_LINE, SHELL_LINES, SHELL_QUIT_FOR_UPDATE_LINE, shellEnv, shellLine, type ShellLine, type Started, type StubDeps,
 } from '../../launcher/stub.js';
 
 const OLD = 'a'.repeat(40);
@@ -52,6 +53,10 @@ interface Scenario {
 class FakeShell implements Started {
   stopped = false;
   backend: number | null = null;
+  /** Whether the stub asked this start for its own backend (gated, or the previous release after a rollback). */
+  ownBackend = false;
+  sent: string[] = [];
+  send(line: ShellLine) { this.sent.push(line); return true; }
   private lines: ((l: string) => void)[] = [];
   private exits: ((c: number | null) => void)[] = [];
   private exited: number | null | undefined;
@@ -94,8 +99,9 @@ function world(t: { after(fn: () => void): void }, current: { sha: string; previ
   };
   const deps: StubDeps = {
     home,
-    start: (sha) => {
+    start: (sha, ownBackend) => {
       const s = new FakeShell(sha, stopShell);
+      s.ownBackend = ownBackend === true;
       started.push(s);
       if (sha === NEW) {
         startedAt = clock.now;
@@ -441,4 +447,176 @@ test('the stub never stops a process it did not start: only tracked pids, and no
   const lock = readFileSync(path.join(import.meta.dirname, '..', '..', 'launcher', 'lock.ts'), 'utf8');
   assert.match(lock, /process\.kill\(pid, 0\)/, 'the lock only asks whether a pid runs (signal 0)');
   assert.doesNotMatch(lock.replace(/process\.kill\(pid, 0\)/, ''), /process\.kill|taskkill/);
+});
+
+// ── The one-click launcher, L3: attaching, the environment contract, the stdin channel ──
+
+test('attaching applies to an ungated start only: a gated start, and the previous release after a rollback, start their own backend', async (t) => {
+  const ungated = world(t, { sha: NEW, previous: null });
+  assert.equal((await launch(ungated.deps)).kind, 'started');
+  assert.deepEqual(ungated.started.map((s) => s.ownBackend), [false], "an ungated start follows the starter's attach setting");
+
+  const kept = world(t, { sha: NEW, previous: OLD }, { health: healthy, version: versionIs(NEW), appReadyAt: 5_000 });
+  assert.equal((await launch(kept.deps)).kind, 'kept');
+  assert.deepEqual(kept.started.map((s) => s.ownBackend), [true], 'the gated start runs its own backend');
+
+  const rolled = world(t, { sha: NEW, previous: OLD }, { exitsAtOnce: true });
+  assert.equal((await launch(rolled.deps)).kind, 'rolled-back');
+  assert.deepEqual(rolled.started.map((s) => [s.sha, s.ownBackend]), [[NEW, true], [OLD, true]], 'so does the previous release it goes back to');
+});
+
+const HOME = path.join('D', 'office-home');
+const NODE = path.join('C', 'nodejs', 'node.exe');
+const LAUNCHER_HOME = path.join('L', 'Icathos');
+
+test("the environment contract: the office's URL, port, home and data folder said explicitly, the host Node, the launcher home", () => {
+  const env = shellEnv({ releasesDir: 'R', officeHome: HOME, port: 4610, node: NODE, launcherHome: LAUNCHER_HOME, env: { PATH: 'p' } }, path.join('R', NEW));
+  assert.equal(env.ICATHOS_OFFICE_URL, 'http://127.0.0.1:4610');
+  assert.equal(env.PORT, '4610');
+  assert.equal(env.AGENT_OFFICE_HOME, HOME);
+  assert.equal(env.ICATHOS_OFFICE_DATA_DIR, path.join(HOME, '.agent-office'), 'where the office writes its desktop proof, not a guess by the shell');
+  assert.equal(env.AGENT_OFFICE_NO_OPEN, '1', 'no browser');
+  assert.equal(env.ICATHOS_NODE, NODE);
+  assert.equal(env.ICATHOS_LAUNCHER_HOME, LAUNCHER_HOME);
+  assert.equal(env.ICATHOS_BACKEND_ENTRY, path.join('R', NEW, 'bin', 'agent-office.js'));
+  assert.equal(env.AGENT_OFFICE_PROJECTS, undefined, 'no projects folder unless launcher.json names one');
+  assert.equal(shellEnv({ releasesDir: 'R', officeHome: HOME, projectsDir: path.join('F', 'Projects'), env: {} }, 'd').AGENT_OFFICE_PROJECTS, path.join('F', 'Projects'));
+  const bare = shellEnv({ releasesDir: 'R', officeHome: HOME, env: {} }, 'd');
+  for (const k of ['ICATHOS_NODE', 'ICATHOS_LAUNCHER_HOME', 'AGENT_OFFICE_PROJECTS']) assert.equal(bare[k], undefined, `${k} only when given`);
+});
+
+test('attaching: the app opens on the running office and starts no backend, unless the start is asked for its own', () => {
+  const o = { releasesDir: 'R', officeHome: HOME, attach: true, env: {} };
+  const attached = shellEnv(o, path.join('R', NEW));
+  assert.equal(attached.ICATHOS_BACKEND_ENTRY, undefined, 'no entry: the shell starts nothing (shell/backend.ts)');
+  assert.equal(attached.ICATHOS_OFFICE_URL, `http://127.0.0.1:${OFFICE_PORT}`);
+  assert.equal(attached.ICATHOS_OFFICE_DATA_DIR, path.join(HOME, '.agent-office'));
+  assert.equal(shellEnv(o, path.join('R', NEW), true).ICATHOS_BACKEND_ENTRY, path.join('R', NEW, 'bin', 'agent-office.js'));
+});
+
+test("U-5: none of the parent's Icathos or office variables passes: the launcher's own values only", () => {
+  const env = shellEnv({
+    releasesDir: 'R', officeHome: HOME, attach: true,
+    env: {
+      PATH: 'p', ICATHOS_OFFICE_URL: 'http://evil.example', ICATHOS_OFFICE_DATA_DIR: 'X', ICATHOS_BACKEND_ENTRY: 'evil.js', ICATHOS_NODE: 'electron.exe',
+      ICATHOS_LAUNCHER_HOME: 'X', AGENT_OFFICE_AUTOMERGE: 'enabled', AGENT_OFFICE_PROJECTS: 'X', AGENT_OFFICE_PASSWORD: 'hunter2', AGENT_OFFICE_TRUST_PROXY: '1',
+    },
+  }, path.join('R', NEW));
+  assert.equal(env.ICATHOS_OFFICE_URL, `http://127.0.0.1:${OFFICE_PORT}`);
+  assert.equal(env.ICATHOS_OFFICE_DATA_DIR, path.join(HOME, '.agent-office'));
+  for (const k of ['ICATHOS_BACKEND_ENTRY', 'ICATHOS_NODE', 'ICATHOS_LAUNCHER_HOME', 'AGENT_OFFICE_AUTOMERGE', 'AGENT_OFFICE_PROJECTS', 'AGENT_OFFICE_PASSWORD', 'AGENT_OFFICE_TRUST_PROXY']) {
+    assert.equal(env[k], undefined, k);
+  }
+});
+
+test('the stdin channel carries exactly two lines', () => {
+  assert.deepEqual([...SHELL_LINES], ['ICATHOS_FOCUS', 'ICATHOS_QUIT_FOR_UPDATE']);
+  assert.equal(shellLine(SHELL_FOCUS_LINE), SHELL_FOCUS_LINE);
+  assert.equal(shellLine(SHELL_QUIT_FOR_UPDATE_LINE), SHELL_QUIT_FOR_UPDATE_LINE);
+  for (const l of ['', 'ICATHOS_FOCUS ', ' ICATHOS_FOCUS', 'icathos_focus', 'ICATHOS_FOCUS\nICATHOS_QUIT_FOR_UPDATE', 'ICATHOS_APP_READY', 'ICATHOS_BACKEND_PID 1']) {
+    assert.equal(shellLine(l), null, JSON.stringify(l));
+  }
+});
+
+// The real starter, with this Node standing in for Electron (hard-linked to where a release's electron would be) and
+// a stand-in "app" that echoes what reaches it. No Electron, no office: one child process, which quits by itself.
+const FAKE_APP = `
+const out = (l) => process.stdout.write(l + '\\n');
+out('an office log line that mentions ICATHOS_BACKEND_PID 1 is not one');
+out('ICATHOS_BACKEND_PID 4321');
+out('ENV ' + JSON.stringify({ entry: process.env.ICATHOS_BACKEND_ENTRY ?? null, data: process.env.ICATHOS_OFFICE_DATA_DIR ?? null, url: process.env.ICATHOS_OFFICE_URL ?? null, pw: process.env.AGENT_OFFICE_PASSWORD ?? null }));
+let buf = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (d) => {
+  buf += d;
+  for (let i = buf.indexOf('\\n'); i >= 0; i = buf.indexOf('\\n')) {
+    const line = buf.slice(0, i);
+    buf = buf.slice(i + 1);
+    out('GOT ' + line);
+    if (line === 'ICATHOS_QUIT_FOR_UPDATE') process.exit(0);
+  }
+});
+`;
+
+/** One stand-in release for the real-starter tests, made once and removed when the file's tests end. */
+let sharedRelease: string | null | undefined;
+after(() => {
+  if (sharedRelease) rmSync(sharedRelease, { recursive: true, force: true, maxRetries: 3 });
+});
+
+function fakeRelease(t: { skip(m: string): void }): string | null {
+  if (sharedRelease !== undefined) return sharedRelease;
+  const releasesDir = mkdtempSync(path.join(tmpdir(), 'icathos-shell-'));
+  sharedRelease = releasesDir;
+  const dir = path.join(releasesDir, NEW);
+  const dist = path.join(dir, 'icathos', 'node_modules', 'electron', 'dist');
+  mkdirSync(dist, { recursive: true });
+  const exe = path.join(dist, process.platform === 'win32' ? 'electron.exe' : 'electron');
+  try {
+    // A hard link where the file system allows it; else a copy (Windows refuses a link to a file under Program Files).
+    try {
+      linkSync(process.execPath, exe);
+    } catch {
+      copyFileSync(process.execPath, exe);
+    }
+  } catch (e) {
+    rmSync(releasesDir, { recursive: true, force: true });
+    sharedRelease = null;
+    t.skip(`can't place this Node in a temp folder here (${(e as NodeJS.ErrnoException).code}), so the real starter isn't run`);
+    return null;
+  }
+  writeFileSync(path.join(dir, 'icathos', 'package.json'), JSON.stringify({ main: 'app.cjs' }));
+  writeFileSync(path.join(dir, 'icathos', 'app.cjs'), FAKE_APP);
+  return releasesDir;
+}
+
+function collect(s: Started): { lines: string[]; until(re: RegExp): Promise<string>; exited: Promise<number | null> } {
+  const lines: string[] = [];
+  const waiters: (() => void)[] = [];
+  s.onLine((l) => {
+    lines.push(l);
+    for (const w of waiters.splice(0)) w();
+  });
+  const exited = new Promise<number | null>((r) => s.onExit(r));
+  const until = async (re: RegExp) => {
+    const deadline = Date.now() + 15_000;
+    for (;;) {
+      const hit = lines.find((l) => re.test(l));
+      if (hit) return hit;
+      if (Date.now() > deadline) throw new Error(`no line matching ${re} in ${JSON.stringify(lines)}`);
+      await new Promise<void>((r) => {
+        waiters.push(r);
+        setTimeout(r, 200);
+      });
+    }
+  };
+  return { lines, until, exited };
+}
+
+test('the real starter: the first exact pid line is the backend; the two lines reach the shell on stdin; it quits for an update', async (t) => {
+  const releasesDir = fakeRelease(t);
+  if (!releasesDir) return;
+  const shell = nodeShell({ releasesDir, officeHome: HOME, attach: true, env: { ...process.env, AGENT_OFFICE_PASSWORD: 'dummy-pass-1' } })(NEW);
+  const c = collect(shell);
+  const env = JSON.parse((await c.until(/^ENV /)).slice(4)) as Record<string, string | null>;
+  assert.deepEqual(env, { entry: null, data: path.join(HOME, '.agent-office'), url: `http://127.0.0.1:${OFFICE_PORT}`, pw: null }, 'attached: no backend entry; no password');
+  assert.equal(shell.backendPid(), 4321, 'only the exact line counts, not a log line mentioning it');
+  assert.equal(shell.send(SHELL_FOCUS_LINE), true);
+  await c.until(/^GOT ICATHOS_FOCUS$/);
+  assert.equal(shell.send('ICATHOS_APP_READY' as ShellLine), false, 'nothing but the two lines is ever written');
+  assert.equal(shell.send(SHELL_QUIT_FOR_UPDATE_LINE), true);
+  assert.equal(await c.exited, 0);
+  assert.ok(!c.lines.includes('GOT ICATHOS_APP_READY'));
+  assert.equal(shell.send(SHELL_FOCUS_LINE), false, 'a shell that has exited is told nothing, and nothing throws');
+});
+
+test('the real starter, asked for its own backend while attaching: the release entry is set', async (t) => {
+  const releasesDir = fakeRelease(t);
+  if (!releasesDir) return;
+  const shell = nodeShell({ releasesDir, officeHome: HOME, attach: true, env: process.env })(NEW, true);
+  const c = collect(shell);
+  const env = JSON.parse((await c.until(/^ENV /)).slice(4)) as Record<string, string | null>;
+  assert.equal(env.entry, path.join(releasesDir, NEW, 'bin', 'agent-office.js'));
+  shell.send(SHELL_QUIT_FOR_UPDATE_LINE);
+  assert.equal(await c.exited, 0);
 });
