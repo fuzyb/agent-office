@@ -12,9 +12,17 @@
 //     never reach the office (the stub logs every request it gets).
 // Opened through the capture guard (headless, the app page only; nothing is captured). Chrome: ICATHOS_CHROME,
 // else the usual install; without one the tests are skipped, saying so.
+//
+// The live app also reads Sites (scene/sites-source.ts: GET /api/icathos/sites once when it mounts, then every 60 s),
+// and the proxy passes that read too (scene/office-proxy.ts). The stub answers it as an office does for its owner with
+// no sites. It used to answer 418, which Chrome logs as a console error; whether the test saw that error depended on
+// whether it landed before or after the console listener was attached, a race that the release gate's parallel load
+// on Windows lost every time. Now nothing on the page logs an error at any moment, and the test checks that the Sites
+// read did reach the stub.
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer, request, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -27,9 +35,13 @@ const CHROME = [process.env.ICATHOS_CHROME, 'C:/Program Files/Google/Chrome/Appl
   (p): p is string => Boolean(p && existsSync(p)),
 );
 const skip = CHROME ? false : 'no Chrome found (set ICATHOS_CHROME)';
-const STUB_PORT = Number(process.env.ICATHOS_STUB_PORT ?? 4835);
-const PORT = Number(process.env.ICATHOS_LIVE_TEST_PORT ?? 4836);
-const APP = `http://127.0.0.1:${PORT}`;
+// Free ports the system picks (0) unless set: a fixed port another run already holds (several copies of this suite run
+// at once on one machine) made the stub's listen fail with nothing to catch it, and the whole file hung.
+const STUB_PORT = Number(process.env.ICATHOS_STUB_PORT ?? 0);
+const WANT_PORT = Number(process.env.ICATHOS_LIVE_TEST_PORT ?? 0);
+/** The page server's port and origin, once it listens (before()). */
+let PORT = 0;
+let APP = '';
 const CONFIG = resolve(import.meta.dirname, '../../scene/vite.config.ts');
 const LIVE_LABEL = '● Agent Office (live, read-only)';
 
@@ -77,6 +89,8 @@ before(async () => {
     stub.requests.push(`${req.method} ${req.url}`);
     const url = new URL(req.url ?? '/', 'http://stub');
     if (req.method === 'GET' && req.url === '/api/whoami') return void res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
+    // The live app's Sites read: an office's answer to its owner when no site is set up (no error, nothing to show).
+    if (req.method === 'GET' && req.url === '/api/icathos/sites') return void res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end('{"sites":[]}');
     if (req.method !== 'GET' || url.pathname !== '/api/observer') return void res.writeHead(418).end('the stub office got this');
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' });
     stub.streams.push(res);
@@ -88,11 +102,17 @@ before(async () => {
     if (stub.hold) stub.held.push(answer);
     else answer();
   });
-  await new Promise<void>((done) => stub.server!.listen(STUB_PORT, '127.0.0.1', done));
-  process.env.ICATHOS_OFFICE = `http://127.0.0.1:${STUB_PORT}`;
+  // A port that can't be had fails the run at once, never hangs it.
+  await new Promise<void>((done, fail) => {
+    stub.server!.once('error', fail);
+    stub.server!.listen(STUB_PORT, '127.0.0.1', done);
+  });
+  process.env.ICATHOS_OFFICE = `http://127.0.0.1:${(stub.server.address() as AddressInfo).port}`;
   out = mkdtempSync(join(tmpdir(), 'icathos-live-page-'));
   await build({ configFile: CONFIG, logLevel: 'silent', build: { outDir: out, emptyOutDir: true } });
-  server = await preview({ configFile: CONFIG, logLevel: 'silent', build: { outDir: out }, preview: { port: PORT, strictPort: true, host: '127.0.0.1' } });
+  server = await preview({ configFile: CONFIG, logLevel: 'silent', build: { outDir: out }, preview: { port: WANT_PORT, strictPort: true, host: '127.0.0.1' } });
+  PORT = (server.httpServer.address() as AddressInfo).port;
+  APP = `http://127.0.0.1:${PORT}`;
   browser = await launchForCapture(chromium, CHROME!);
 });
 
@@ -138,6 +158,13 @@ test('live page: the label is green "live" only while live; connecting, dropped 
     const t0 = Date.now();
     return new Promise<void>((done, fail) => {
       const check = () => (stub.streams.length >= n ? done() : Date.now() - t0 > 30_000 ? fail(new Error(`no connection ${n}`)) : setTimeout(check, 50));
+      check();
+    });
+  };
+  const untilRequest = (line: string) => {
+    const t0 = Date.now();
+    return new Promise<void>((done, fail) => {
+      const check = () => (stub.requests.includes(line) ? done() : Date.now() - t0 > 30_000 ? fail(new Error(`no ${line}`)) : setTimeout(check, 50));
       check();
     });
   };
@@ -208,6 +235,10 @@ test('live page: the label is green "live" only while live; connecting, dropped 
   await untilLive(true);
   s = await read(page);
   assert.deepEqual([s.label, s.green], [LIVE_LABEL, true]);
+  // The live app's Sites read reached the stub and was answered, and nothing but the three reads the proxy passes
+  // ever reached it while this page was open.
+  await untilRequest('GET /api/icathos/sites');
+  assert.deepEqual(stub.requests.filter((r) => !/^GET \/api\/(whoami|icathos\/sites|observer(\?resume=[^&]+)?)$/.test(r)), []);
   assert.deepEqual(errors, []);
   await page.close();
 });
