@@ -30,6 +30,7 @@ import type { ChatLog } from '../history.js';
 import type { Arcade, HighScores } from '../cabinet.js';
 import type { DesktopProof } from '../desktop-proof.js';
 import type { SiteDeploys } from '../icathos-deploy.js';
+import type { AppUpdates } from '../icathos-update.js';
 import type { AgentProvider, FloorInfo, Me, ServerMsg, ServiceInfo, ServicesState, SignInKind } from '../../shared/protocol.js';
 import type { Client } from './client.js';
 import type { Spot } from './input.js';
@@ -46,6 +47,8 @@ export interface Core {
   desktopProof: DesktopProof;
   /** Icathos's deploy runner, for the owner's Deploy (decision K, icathos-deploy.ts); null without Icathos in this install. */
   siteDeploys: SiteDeploys | null;
+  /** Update & Restart (icathos-update.ts); null unless the Icathos launcher started this office. */
+  appUpdates: AppUpdates | null;
   auth: Auth;
   /** Everyone in the office, by connection. */
   clients: Map<string, Client>;

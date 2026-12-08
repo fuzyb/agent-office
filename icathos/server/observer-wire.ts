@@ -46,6 +46,18 @@ export interface ObsMeeting {
   seats: { workerId: string | null; name: string | null; part: string }[];
   round: number; rounds: number; startedAt: number; finishedAt: number | null;
 }
+/** Update & Restart (the one-click launcher's L6, src/server/icathos-update.ts), in the observer's whitelisted fields. */
+export type ObsUpdateState = 'idle' | 'checking' | 'preparing' | 'waiting-idle' | 'restarting' | 'failed';
+export interface ObsUpdate {
+  current: string | null;
+  state: ObsUpdateState;
+  offer: { sha: string; commits: { sha: string; title: string }[]; more: boolean } | null;
+  notOffered: { reason: 'checks-not-passed' | 'checks-unknown' | 'rolled-back' | 'error'; message: string } | null;
+  sha: string | null;
+  message: string | null;
+  waitingOn: string[];
+  checkedAt: number | null;
+}
 export type ObsEvent =
   | { t: 'worker'; worker: ObsWorker }
   | { t: 'worker.gone'; id: string }
@@ -55,13 +67,16 @@ export type ObsEvent =
   | { t: 'floor.gone'; id: string }
   | { t: 'pulls'; floor: string; pulls: ObsPull[] }
   | { t: 'meeting'; floor: string; meeting: ObsMeeting | null }
-  | { t: 'qa'; floor: string; prs: ObsQaPr[] };
+  | { t: 'qa'; floor: string; prs: ObsQaPr[] }
+  | { t: 'update'; update: ObsUpdate | null };
 export interface ObsEnvelope { epoch: string; seq: number; event: ObsEvent }
 export interface ObsSnapshot {
   epoch: string; seq: number; workers: ObsWorker[]; tasks: ObsTask[]; limits: Record<Provider, ObsLimits | null>;
   floors: ObsFloor[]; pulls: ObsPull[]; meetings: ObsMeeting[];
   /** `null`: an older observer without the QA list (approvals not in the feed). */
   qa: ObsQaPr[] | null;
+  /** `null`: no update service in this office (not started by the launcher), or an older observer. */
+  update: ObsUpdate | null;
 }
 
 const STATUSES: readonly string[] = ['starting', 'idle', 'working', 'needs_input', 'done', 'exited', 'offline'];
@@ -179,7 +194,53 @@ function asEvent(v: unknown): ObsEvent | null {
     const prs = listOf(v.prs, asQaPr);
     return prs && prs.every((p) => p.floor === v.floor) ? { t: 'qa', floor: v.floor, prs } : null;
   }
+  if (v.t === 'update' && Object.keys(v).length === 2 && Object.hasOwn(v, 'update')) {
+    const u = asUpdate(v.update);
+    return u === undefined ? null : { t: 'update', update: u };
+  }
+  // Any other event type, known or not, is not this feed's: the frame is refused whole.
   return null;
+}
+
+// Update & Restart: the observer's own caps (src/server/observer.ts projectUpdate). Anything over them is refused.
+const UPDATE_STATES: readonly string[] = ['idle', 'checking', 'preparing', 'waiting-idle', 'restarting', 'failed'];
+const NOT_OFFERED: readonly string[] = ['checks-not-passed', 'checks-unknown', 'rolled-back', 'error'];
+const MAX_COMMITS = 30;
+const MAX_WAITING = 20;
+const SHA = /^[0-9a-f]{40}$/;
+const isSha = (v: unknown): v is string => typeof v === 'string' && SHA.test(v);
+const optSha = (v: unknown): v is string | null => v === null || isSha(v);
+const UPDATE_KEYS = ['current', 'state', 'offer', 'notOffered', 'sha', 'message', 'waitingOn', 'checkedAt'];
+const exactKeys = (o: Record<string, unknown>, keys: readonly string[]) => Object.keys(o).length === keys.length && keys.every((k) => Object.hasOwn(o, k));
+
+/** Update & Restart's state: exactly its fields, each in its bounds; null as itself; undefined when it isn't one. */
+export function asUpdate(v: unknown): ObsUpdate | null | undefined {
+  if (v === null) return null;
+  if (!isObj(v) || !exactKeys(v, UPDATE_KEYS)) return undefined;
+  if (!optSha(v.current) || typeof v.state !== 'string' || !UPDATE_STATES.includes(v.state) || !optSha(v.sha)) return undefined;
+  if (!optStr(v.message, 500) || !(v.checkedAt === null || isMsTime(v.checkedAt))) return undefined;
+  if (!Array.isArray(v.waitingOn) || v.waitingOn.length > MAX_WAITING || !v.waitingOn.every((n) => isStr(n, 100))) return undefined;
+  let offer: ObsUpdate['offer'] = null;
+  if (v.offer !== null) {
+    const o = v.offer;
+    if (!isObj(o) || !exactKeys(o, ['sha', 'commits', 'more']) || !isSha(o.sha) || !isBool(o.more) || !Array.isArray(o.commits) || o.commits.length > MAX_COMMITS) return undefined;
+    const commits: { sha: string; title: string }[] = [];
+    for (const c of o.commits) {
+      if (!isObj(c) || !exactKeys(c, ['sha', 'title']) || !isSha(c.sha) || typeof c.title !== 'string' || c.title.length > 200) return undefined;
+      commits.push({ sha: c.sha, title: c.title });
+    }
+    offer = { sha: o.sha, commits, more: o.more };
+  }
+  let notOffered: ObsUpdate['notOffered'] = null;
+  if (v.notOffered !== null) {
+    const n = v.notOffered;
+    if (!isObj(n) || !exactKeys(n, ['reason', 'message']) || typeof n.reason !== 'string' || !NOT_OFFERED.includes(n.reason) || typeof n.message !== 'string' || n.message.length > 300) return undefined;
+    notOffered = { reason: n.reason as NonNullable<ObsUpdate['notOffered']>['reason'], message: n.message };
+  }
+  return {
+    current: v.current, state: v.state as ObsUpdateState, offer, notOffered, sha: v.sha, message: v.message,
+    waitingOn: [...(v.waitingOn as string[])], checkedAt: v.checkedAt as number | null,
+  };
 }
 function asEnvelope(v: unknown): ObsEnvelope | null {
   if (!isObj(v) || !isStr(v.epoch, 64) || !Number.isSafeInteger(v.seq)) return null;
@@ -198,8 +259,10 @@ function asSnapshot(v: unknown): ObsSnapshot | null {
   const meetings = v.meetings === undefined ? [] : listOf(v.meetings, asMeeting);
   // Stage 4 (S4-M5): absent from an older observer, which is not "no approvals" but "not in the feed".
   const qa = v.qa === undefined ? null : listOf(v.qa, asQaPr);
-  if (!workers || !tasks || claude === undefined || codex === undefined || !floors || !pulls || !meetings || (v.qa !== undefined && !qa)) return null;
-  return { epoch: v.epoch, seq: v.seq as number, workers, tasks, limits: { claude, codex }, floors, pulls, meetings, qa };
+  // L6: absent from an older observer, which is "no update service", like an office not started by the launcher.
+  const update = v.update === undefined ? null : asUpdate(v.update);
+  if (!workers || !tasks || claude === undefined || codex === undefined || !floors || !pulls || !meetings || (v.qa !== undefined && !qa) || update === undefined) return null;
+  return { epoch: v.epoch, seq: v.seq as number, workers, tasks, limits: { claude, codex }, floors, pulls, meetings, qa, update };
 }
 
 export type IngestResult = 'ok' | 'resync' | 'invalid';

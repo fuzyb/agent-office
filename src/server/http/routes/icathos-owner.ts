@@ -3,8 +3,9 @@
 // updates. `approval.merge`, once it passes every check here, goes to the floor's owner merge (S4-M3,
 // src/server/merge/owner.ts, called by icathos.ts), which asks this file's `ownerGate` and `fromDesktop`
 // again after every wait. site.deploy and site.rollback are wired: the route hands them to the Sites child process
-// (../../icathos-deploy.ts). Every other command that passes is answered `not-available` until its executor
-// lands (S4-M5 the approvals feed, S4-U2 the update gate).
+// (../../icathos-deploy.ts). app.update is wired to the update service (../../icathos-update.ts, the one-click
+// launcher's L6) in an office the Icathos launcher started; anywhere else it answers `not-available`, saying why.
+// Every other command that passes is answered `not-available` until its executor lands (S4-M5 the approvals feed).
 //
 // Who may (checked by `ownerGate`, after the route's own gates: same origin, JSON only, `x-icathos: 1`,
 // rate limit, size):
@@ -300,7 +301,9 @@ export const NOT_WIRED: Record<Exclude<OwnerCommandType, 'approval.merge'>, stri
   'approval.release': "Approvals aren't in the office's feed yet (S4-M5). Nothing was released.",
   'site.deploy': "Checked and confirmed, but this office can't start the deploy runner. Nothing was deployed.",
   'site.rollback': "Checked and confirmed, but this office can't start the rollback runner. Nothing was rolled back.",
-  'app.update': "Checked and confirmed, but Update & Restart isn't built yet (S4-U2). Nothing was updated.",
+  // Wired through icathos-update.ts in an office the Icathos launcher started (it passes ICATHOS_LAUNCHER_HOME). Any
+  // other office (a hand-run checkout, before the first staged release) answers this.
+  'app.update': "Checked and confirmed, but Update & Restart works only in Icathos opened from its launcher (after the first staged release). This office was started another way. Nothing was updated.",
   'worker.hire': "Checked, but this office can't hire from Icathos. Nothing was started.",
   'worker.send-home': "Checked, but this office can't send workers home from Icathos. Nothing was changed.",
 };
