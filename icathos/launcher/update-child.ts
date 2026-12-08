@@ -76,11 +76,17 @@ export function parseOwnerStep(m: unknown): OwnerStep | null {
   return { t: m.t, home, sha: m.sha, by: m.by };
 }
 
-/** What one step answers the office. `code` is one of a few words; `message` is for the owner. */
+/**
+ * What one step answers the office. `code` is one of a few words. `message` is the full answer, which may hold a raw
+ * output line (and so a local path): the office keeps it in its own local log and never publishes it; what the feed
+ * shows is the office's fixed text for `code` (and `step`). See src/server/icathos-update.ts `publicMessage`.
+ */
 export interface StepResult {
   ok: boolean;
   code: string;
   message: string;
+  /** A failed prepare: the release manager's step that failed (`stage`, `build:client`, `icathos:test`, …). */
+  step?: string;
   /** check only: what it found. */
   check?: CheckResult;
 }
@@ -136,7 +142,8 @@ export async function handlePrepare(m: OwnerStep, deps: ChildDeps): Promise<Step
   if (after) return { ok: false, code: after.code, message: `${after.message} The prepared version is kept, but nothing restarts.` };
   if (r.kind === 'ready') return { ok: true, code: 'ready', message: `${m.sha.slice(0, 7)} is built and tested.` };
   if (r.kind === 'refused') return { ok: false, code: r.reason, message: r.message };
-  return { ok: false, code: 'failed', message: `The update didn't pass ${r.step}${r.line ? `: ${r.line}` : ''}. Nothing was switched.` };
+  // The full line is for the office's local log only (it can hold a path); the step name is what may be shown.
+  return { ok: false, code: 'failed', step: r.step, message: `The update didn't pass ${r.step}${r.line ? `: ${r.line}` : ''}. Nothing was switched.` };
 }
 
 /** request: write the restart request, once it passes the launcher's own judgement and, last, the owner rule. */

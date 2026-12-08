@@ -12,7 +12,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import type { ChildProcess } from 'node:child_process';
 import {
-  appUpdater, checksPassedOf, ghChecksPassed, launcherHomeOf, midTurnNames, OFFICE_REPO, UPDATE_CHILD, type AppUpdates, type ObservedUpdate, type UpdateClick, type UpdaterDeps,
+  appUpdater, checksPassedOf, ghChecksPassed, launcherHomeOf, midTurnNames, OFFICE_REPO, projectUpdate, publicMessage, scrubPublic, UPDATE_CHILD, type AppUpdates, type ObservedUpdate, type UpdateClick, type UpdaterDeps,
 } from '../src/server/icathos-update.js';
 import { handleIcathosCommand, ICATHOS_COMMAND_PATH, type CommandFloor, type IcathosCtx } from '../src/server/http/routes/icathos.js';
 import { NOT_WIRED, ownerGate, type Refusal } from '../src/server/http/routes/icathos-owner.js';
@@ -68,6 +68,8 @@ interface Rig {
   published: ObservedUpdate[];
   ownerAsked: number;
   forks: { file: string; env: Record<string, string> }[];
+  /** What the service wrote to its local (owner-only) log. */
+  logs: string[];
 }
 
 const OFFER = { kind: 'offer', current: OLD, tip: TIP, commits: [{ sha: TIP, title: 'feat: a change' }], more: false };
@@ -81,7 +83,7 @@ function rig(o: {
   midTurn?: (n: number) => string[];
   silent?: boolean;
 } = {}): Rig {
-  const r: Rig = { svc: undefined as unknown as AppUpdates, steps: [], published: [], ownerAsked: 0, forks: [] };
+  const r: Rig = { svc: undefined as unknown as AppUpdates, steps: [], published: [], ownerAsked: 0, forks: [], logs: [] };
   let mid = 0;
   const script: Script = async (step, ask) => {
     r.steps.push(step.t);
@@ -108,7 +110,7 @@ function rig(o: {
     sleep: async () => {},
     after: () => () => {},
     every: () => () => {},
-    log: () => {},
+    log: (line) => void r.logs.push(line),
   };
   r.svc = appUpdater(deps);
   return r;
@@ -179,7 +181,8 @@ test("check: main's tip is offered only once its checks have passed; otherwise i
   assert.deepEqual([upToDate.svc.status().offer, upToDate.svc.status().notOffered], [null, null]);
   const broken = rig({ check: { kind: 'error', message: 'Could not reach the office repository: offline' } });
   await broken.svc.check();
-  assert.deepEqual(broken.svc.status().notOffered, { reason: 'error', message: 'Could not reach the office repository: offline' });
+  // The office's fixed sentence, not the process's words (Reviewer C, fuzyb/agent-office#104).
+  assert.deepEqual(broken.svc.status().notOffered, { reason: 'error', message: "Main couldn't be checked (offline, or the update cache isn't usable). The details are in the office's log." });
 });
 
 test('every step runs in the update process from the release, with the allow-listed environment only', async () => {
@@ -260,7 +263,7 @@ test('Restart now: no waiting for idle; a refused prepare or a failed request st
   await pkg.svc.check();
   pkg.svc.run(click());
   await pkg.svc.settled();
-  assert.deepEqual([pkg.steps, pkg.svc.status().state, pkg.svc.status().message], [['check', 'prepare'], 'failed', 'This update changes packages; installing them is yours to run.']);
+  assert.deepEqual([pkg.steps, pkg.svc.status().state, pkg.svc.status().message], [['check', 'prepare'], 'failed', 'This update changes packages; installing them is yours to run (the Icathos install script). Nothing was switched.']);
   const req = rig({ request: { ok: false, code: 'refused', message: "The restart wasn't asked for: it isn't main's latest commit." } });
   await req.svc.check();
   req.svc.run(click());
@@ -298,6 +301,83 @@ test('the published state carries no path, token or proof', async () => {
   await r.svc.settled();
   const all = JSON.stringify(r.published);
   assert.doesNotMatch(all, /presented|ghp_|dummy|LocalAppData|Icathos[\\/]/);
+});
+
+// ── Reviewer C (fuzyb/agent-office#104): a failing step's raw line never reaches the feed ──
+
+// Planted the way real failures look: git's message naming the release folder, a link error naming the package store,
+// a test runner naming a file, each with a token-shaped value. None is real.
+const WIN_PATH = 'C:\\Users\\planted-user\\AppData\\Local\\Icathos\\releases\\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+const POSIX_PATH = '/home/planted-user/.cache/icathos/modules/0123456789abcdef/node_modules/vite';
+const UNC_PATH = '\\\\planted-host\\share\\Icathos\\cache';
+const TOKEN = `ghp_${'P1a2N3t4E5'.repeat(4)}`;
+const PLANTED = [WIN_PATH, POSIX_PATH, UNC_PATH, TOKEN];
+/** No planted path or secret, and nothing path- or token-shaped, anywhere in what the feed was given. */
+function assertClean(published: ObservedUpdate[]) {
+  const all = JSON.stringify(published);
+  for (const p of [...PLANTED, 'planted-user', 'planted-host', 'AppData', 'ghp_']) assert.ok(!all.includes(p.replace(/\\/g, '\\\\')) && !all.includes(p), `the feed got ${p.slice(0, 30)}`);
+  assert.doesNotMatch(all, /[A-Za-z]:\\\\|\/home\/|\/Users\//);
+}
+
+test('a failed build step: the feed names only the step; the full line (path and all) is in the local log only', async () => {
+  const line = `The update didn't pass stage: Could not check the release out: fatal: '${WIN_PATH}' already exists (${TOKEN}). Nothing was switched.`;
+  const r = rig({ prepare: { ok: false, code: 'failed', step: 'stage', message: line } });
+  await r.svc.check();
+  r.svc.run(click());
+  await r.svc.settled();
+  assert.equal(r.svc.status().message, "The update didn't pass stage. The details are in the update record. Nothing was switched.");
+  assertClean(r.published);
+  assert.ok(r.logs.some((l) => l.includes(WIN_PATH) && l.includes('prepare failed (stage)')), 'the owner-only local log keeps the full line');
+});
+
+test('a check error: the feed says a fixed sentence; the raw git error stays in the local log', async () => {
+  const r = rig({ check: { kind: 'error', message: `Could not reach the office repository: fatal: unable to access '${POSIX_PATH}': ${UNC_PATH} ${TOKEN}` } });
+  await r.svc.check();
+  assert.deepEqual(r.svc.status().notOffered, { reason: 'error', message: "Main couldn't be checked (offline, or the update cache isn't usable). The details are in the office's log." });
+  assertClean(r.published);
+  assert.ok(r.logs.some((l) => l.includes(POSIX_PATH)));
+  const rolled = rig({ check: { kind: 'not-offered', current: OLD, tip: TIP, reason: 'rolled-back', message: `rolled back in ${WIN_PATH}` } });
+  await rolled.svc.check();
+  assert.equal(rolled.svc.status().notOffered?.message, "ccccccc didn't start last time; it's offered again once main moves.", "the office's own text, from the commit alone");
+  assertClean(rolled.published);
+});
+
+test('every other failing answer (a link error, a refused request, an unknown code, a forged step name) is fixed text on the feed', async () => {
+  const answers = [
+    { phase: 'prepare', a: { ok: false, code: 'failed', step: 'stage', message: `Could not link the packages: Error: EPERM: symlink '${WIN_PATH}'` } },
+    { phase: 'prepare', a: { ok: false, code: 'failed', step: `stage ${WIN_PATH}`, message: `✖ ${POSIX_PATH}/tests/a.test.ts failed` } },
+    { phase: 'prepare', a: { ok: false, code: 'weird-code', message: `${UNC_PATH} ${TOKEN}` } },
+    { phase: 'request', a: { ok: false, code: 'refused', message: `The restart wasn't asked for: ${WIN_PATH}` } },
+  ] as const;
+  for (const { phase, a } of answers) {
+    const r = rig(phase === 'prepare' ? { prepare: a } : { request: a });
+    await r.svc.check();
+    r.svc.run(click({ when: 'now' }));
+    await r.svc.settled();
+    assert.equal(r.svc.status().state, 'failed');
+    assertClean(r.published);
+    assert.ok(r.logs.some((l) => PLANTED.some((p) => l.includes(p))), 'the local log keeps the full answer');
+  }
+});
+
+test('publicMessage: fixed text by code, the step name only when it is a step name', () => {
+  assert.equal(publicMessage({ ok: false, code: 'failed', step: 'icathos:test', message: WIN_PATH }, 'prepare'), "The update didn't pass icathos:test. The details are in the update record. Nothing was switched.");
+  assert.match(publicMessage({ ok: false, code: 'packages-changed', message: WIN_PATH }, 'prepare'), /^This update changes packages/);
+  assert.match(publicMessage({ ok: false, code: 'nope', message: WIN_PATH }, 'request'), /^The restart couldn't be asked for/);
+  for (const code of ['failed', 'packages-changed', 'not-owner', 'office-gone', 'nope']) {
+    const m = publicMessage({ ok: false, code, message: `${WIN_PATH} ${TOKEN}` }, 'prepare');
+    assert.ok(!m.includes('planted') && !m.includes('ghp_'), code);
+  }
+});
+
+test('scrubPublic, the second guard in the projection: paths and secret shapes out; SHAs, names and plain words kept', () => {
+  const text = `Moved ${WIN_PATH} and C:/x/y.ts, ${UNC_PATH}, ${POSIX_PATH} ~/secrets/k and /Users/a/b; https://user:pw@example.invalid/x; token=abc123; ${TOKEN}; ${'Z'.repeat(45)}; commit ${TIP}; Ada and Bo wait.`;
+  const out = scrubPublic(text);
+  assertClean([{ message: out } as unknown as ObservedUpdate]);
+  for (const gone of ['C:/x', '~/secrets', '/Users/a', 'user:pw@', 'abc123', 'ZZZZZZZZZZ']) assert.ok(!out.includes(gone), gone);
+  for (const kept of [TIP, 'Ada and Bo wait.', 'Moved', 'commit']) assert.ok(out.includes(kept), kept);
+  const p = projectUpdate({ current: null, state: 'failed', offer: null, notOffered: { reason: 'error', message: `at ${POSIX_PATH}` }, sha: null, message: `in ${WIN_PATH} ${TOKEN}`, waitingOn: [], checkedAt: null })!;
+  assertClean([p]);
 });
 
 // ── The route ────────────────────────────────────────────────────────────────────

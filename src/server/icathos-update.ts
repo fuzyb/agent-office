@@ -67,6 +67,25 @@ const SHA40 = /^[0-9a-f]{40}$/;
 const shaOrNull = (v: unknown) => (typeof v === 'string' && SHA40.test(v) ? v : null);
 const bounded = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, max) : '');
 
+/**
+ * A second guard on what the feed says (any signed-in viewer reads it): the service publishes only its own fixed texts
+ * (`publicMessage`), and anything shaped like a local path or a secret is replaced all the same. Paths: a drive
+ * (`C:\…`, `C:/…`), a share (`\\host\…`), a home or system folder (`/Users/…`, `/home/…`, `/root/…`, `/tmp/…`, `/var/…`,
+ * `/private/…`), or `~/…`. Secrets: GitHub, Anthropic and Slack token shapes, `name=value` secrets, credentials in URLs,
+ * and any run of 40 or more token characters that isn't a full commit SHA.
+ */
+export function scrubPublic(text: string): string {
+  return text
+    .replace(/\b[A-Za-z]:[\\/][^\s'"`<>|]*/g, '[path]')
+    .replace(/\\\\[^\s'"`<>|]+/g, '[path]')
+    .replace(/(^|[\s'"`(=:])(\/(?:Users|home|root|tmp|var|private|mnt|opt|etc)\/[^\s'"`<>|]*|~\/[^\s'"`<>|]*)/g, '$1[path]')
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, '$1[redacted]@')
+    .replace(/\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-(?:ant-)?[A-Za-z0-9_-]{16,}|xox[abprs]-[A-Za-z0-9-]{10,})/g, '[redacted]')
+    .replace(/\b([A-Za-z0-9_]*(?:password|passwd|secret|token|api[_-]?key|claim)[A-Za-z0-9_]*)(["']?\s*[=:]\s*["']?)[^\s"',;]+/gi, '$1$2[redacted]')
+    .replace(/[A-Za-z0-9_-]{40,}/g, (m) => (SHA40.test(m) ? m : '[redacted]'));
+}
+const publicText = (v: unknown, max: number) => scrubPublic(bounded(v, max * 2)).slice(0, max);
+
 /** Update & Restart's state as the feed carries it: only the known fields, each bounded (as the app reads them). */
 export function projectUpdate(u: ObservedUpdate | null): ObservedUpdate | null {
   if (!u) return null;
@@ -79,9 +98,9 @@ export function projectUpdate(u: ObservedUpdate | null): ObservedUpdate | null {
       commits: u.offer.commits.slice(0, 30).filter((c) => SHA40.test(c.sha)).map((c) => ({ sha: c.sha, title: bounded(c.title, 200) })),
       more: u.offer.more === true || u.offer.commits.length > 30,
     } : null,
-    notOffered: u.notOffered && NOT_OFFERED_REASONS.includes(u.notOffered.reason) ? { reason: u.notOffered.reason, message: bounded(u.notOffered.message, 300) } : null,
+    notOffered: u.notOffered && NOT_OFFERED_REASONS.includes(u.notOffered.reason) ? { reason: u.notOffered.reason, message: publicText(u.notOffered.message, 300) } : null,
     sha: shaOrNull(u.sha),
-    message: u.message === null ? null : bounded(u.message, 500),
+    message: u.message === null ? null : publicText(u.message, 500),
     waitingOn: u.waitingOn.slice(0, 20).map((n) => bounded(n, 100)).filter(Boolean),
     // A time a Date can hold (at most 8.64e15 ms), as the app's wire parser requires.
     checkedAt: typeof u.checkedAt === 'number' && Number.isSafeInteger(u.checkedAt) && u.checkedAt > 0 && u.checkedAt <= 8.64e15 ? u.checkedAt : null,
@@ -155,8 +174,36 @@ export interface AppUpdates {
 export interface StepAnswer {
   ok: boolean;
   code: string;
+  /** The process's full answer: for the office's local log only, never the feed (it can hold a raw output line). */
   message: string;
+  /** A failed prepare: the release manager's step name (`stage`, `build:client`, `icathos:test`, …), as the feed may say it. */
+  step?: string;
   check?: CheckAnswer;
+}
+
+/** The feed's text for a step that didn't succeed: fixed by its code (and step name); never the process's own words. */
+const STEP_TEXT: Readonly<Record<string, string>> = {
+  'packages-changed': 'This update changes packages; installing them is yours to run (the Icathos install script). Nothing was switched.',
+  'electron-changed': 'This update changes the Electron version; installing it is yours to run (the Icathos install script). Nothing was switched.',
+  'no-package-store': "This version's packages aren't installed; installing them is yours to run (the Icathos install script). Nothing was switched.",
+  'no-current': "There's no installed release to update from; the first install is yours to run. Nothing was switched.",
+  'not-main-tip': "That version is no longer main's latest commit. Nothing was switched.",
+  'bad-sha': 'That version is not a full commit SHA. Nothing was switched.',
+  'folder-taken': "A folder for this version exists and isn't a clean copy of it; it's kept for you to look at. Nothing was switched.",
+  'not-owner': 'The owner check refused it at that point (the owner changed, or the account is gone). Nothing restarts.',
+  'desktop-only': "The owner check refused it at that point (it wasn't this office's desktop app). Nothing restarts.",
+  'office-gone': 'The office stopped before the update finished. Nothing restarts.',
+};
+const STEP_NAME = /^[a-z][a-z0-9:-]{0,39}$/;
+
+/** What the feed says about a step that didn't succeed. The full answer goes to the office's local log instead. */
+export function publicMessage(a: StepAnswer, phase: 'prepare' | 'request'): string {
+  if (a.code === 'failed' && a.step) return `The update didn't pass ${a.step}. The details are in the update record. Nothing was switched.`;
+  const fixed = STEP_TEXT[a.code];
+  if (fixed) return fixed;
+  return phase === 'prepare'
+    ? "The update couldn't be prepared. The details are in the office's log. Nothing was switched."
+    : "The restart couldn't be asked for. The details are in the office's log. Nothing restarts.";
 }
 export type CheckAnswer =
   | { kind: 'offer'; current: string | null; tip: string; commits: { sha: string; title: string }[]; more: boolean }
@@ -188,6 +235,7 @@ export function checkOf(v: unknown): CheckAnswer | null {
 export function stepAnswerOf(v: unknown): StepAnswer | null {
   if (!isObj(v) || typeof v.ok !== 'boolean' || typeof v.code !== 'string' || typeof v.message !== 'string') return null;
   const a: StepAnswer = { ok: v.ok, code: str(v.code, 40), message: str(v.message, 500) };
+  if (typeof v.step === 'string' && STEP_NAME.test(v.step)) a.step = v.step;
   if (v.check !== undefined) {
     const c = checkOf(v.check);
     if (!c) return null;
@@ -330,11 +378,19 @@ export function appUpdater(d: UpdaterDeps): AppUpdates {
     const c = a.check;
     const patch: Partial<ObservedUpdate> = { state: 'idle', checkedAt: now() };
     if (!c || c.kind === 'error') {
-      Object.assign(patch, { offer: null, notOffered: { reason: 'error', message: c?.message || a.message || "Main couldn't be checked." } });
+      // The process's words (git's own error, which can name a local path) go to the local log, never the feed.
+      log(`check failed: ${c?.message || a.message || 'no answer'}`);
+      Object.assign(patch, { offer: null, notOffered: { reason: 'error', message: "Main couldn't be checked (offline, or the update cache isn't usable). The details are in the office's log." } });
     } else {
       patch.current = c.current;
       if (c.kind === 'up-to-date') Object.assign(patch, { offer: null, notOffered: null });
-      else if (c.kind === 'not-offered') Object.assign(patch, { offer: null, notOffered: { reason: c.reason, message: c.message } });
+      else if (c.kind === 'not-offered') {
+        // The office's own text for each reason, from the commit alone: nothing the process wrote.
+        const message = c.reason === 'rolled-back'
+          ? `${short(c.tip)} didn't start last time; it's offered again once main moves.`
+          : c.reason === 'checks-unknown' ? `Couldn't confirm that main's checks passed on ${short(c.tip)}.` : `Main's checks haven't all passed on ${short(c.tip)}.`;
+        Object.assign(patch, { offer: null, notOffered: { reason: c.reason, message } });
+      }
       else {
         let passed: boolean | null;
         try {
@@ -361,6 +417,11 @@ export function appUpdater(d: UpdaterDeps): AppUpdates {
       set({ state: 'failed', message, waitingOn: [] });
       log(`update to ${short(click.sha)}: failed`);
     };
+    /** A step that didn't succeed: the office's fixed text on the feed; the process's full answer in the local log. */
+    const stepFailed = (a: StepAnswer, phase: 'prepare' | 'request') => {
+      log(`update to ${short(click.sha)}: ${phase} ${a.code}${a.step ? ` (${a.step})` : ''}: ${a.message}`);
+      failWith(publicMessage(a, phase));
+    };
     const ownerNo = () => {
       const no = d.owner(click);
       return no ? `${no.message} Nothing restarts.` : null;
@@ -377,7 +438,7 @@ export function appUpdater(d: UpdaterDeps): AppUpdates {
     if (no) return failWith(no);
     const prepared = await step({ t: 'prepare', home: d.launcherHome, sha: click.sha, by: click.by.name }, PREPARE_TIMEOUT_MS, click);
     if (stopped) return;
-    if (!prepared.ok) return failWith(prepared.message);
+    if (!prepared.ok) return stepFailed(prepared, 'prepare');
     if (click.when === 'idle') {
       for (;;) {
         no = ownerNo();
@@ -393,7 +454,7 @@ export function appUpdater(d: UpdaterDeps): AppUpdates {
     if (no) return failWith(no);
     const asked = await step({ t: 'request', home: d.launcherHome, sha: click.sha, by: click.by.name }, STEP_TIMEOUT_MS, click);
     if (stopped) return;
-    if (!asked.ok) return failWith(asked.message);
+    if (!asked.ok) return stepFailed(asked, 'request');
     set({ state: 'restarting', waitingOn: [], message: `${short(click.sha)} is ready. The Icathos launcher closes the app and opens the new version.` });
     log(`update to ${short(click.sha)}: restart requested`);
   };

@@ -57,7 +57,8 @@ test("the office's projection keeps the feed within the parser's bounds (long li
   const big: ObservedUpdate = {
     ...UPDATE,
     offer: { sha: SHA, commits: Array.from({ length: 45 }, (_, i) => ({ sha: SHA, title: `t${i} ${'x'.repeat(300)}` })), more: false },
-    message: 'm'.repeat(900), waitingOn: Array.from({ length: 30 }, (_, i) => `W${i}`), checkedAt: 9e15,
+    // Ordinary words (a 900-letter run would be token-shaped, and scrubbed whole before the bound applies).
+    message: 'word '.repeat(180), waitingOn: Array.from({ length: 30 }, (_, i) => `W${i}`), checkedAt: 9e15,
     current: 'not-a-sha', notOffered: { reason: 'bogus' as 'error', message: 'x' },
   };
   const p = projectUpdate(big)!;
