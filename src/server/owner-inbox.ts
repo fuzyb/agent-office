@@ -17,8 +17,8 @@ const iso = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d\d-\
 export const commentLink = (id: number) => `https://github.com/${INBOX_REPO}/issues/${INBOX_ISSUE}#issuecomment-${id}`;
 export interface InboxComment { id: number; body: string; html_url: string; issue_url: string; created_at: string; updated_at: string; user: { login: string } }
 export interface InboxConfig { version: 1; enabled: boolean; generation: string; floor: string; after: number; since: string }
-interface Pending { id: number; part: number; revision?: string }
-interface Flight { id: number; part: number; worker: string }
+interface Pending { id: number; part: number; revision?: string; recovered?: true }
+interface Flight { id: number; part: number; worker: string; reported?: true }
 export interface InboxRecord { id: number; url: string; author: string; at: string; outcome: string; reason: string }
 export interface InboxState {
   generation: string; cursor: number; since: string; pending: Pending[]; delivered: number[];
@@ -51,7 +51,7 @@ export function readInboxConfig(dir: string): InboxConfig | null {
 export function readInboxState(dir: string, cfg: InboxConfig): InboxState {
   const s = jsonFile(filename(dir, '-state'));
   if (s?.generation !== cfg.generation || !validId(s.cursor) || s.cursor < cfg.after || !iso(s.since) ||
-      !Array.isArray(s.pending) || s.pending.length > 20 || !s.pending.every((p: Pending) => validId(p.id) && p.id > cfg.after && Number.isInteger(p.part) && p.part >= 0) ||
+      !Array.isArray(s.pending) || s.pending.length > 20 || !s.pending.every((p: Pending) => validId(p.id) && (p.id > cfg.after || p.recovered === true) && Number.isInteger(p.part) && p.part >= 0) ||
       !Array.isArray(s.delivered) || s.delivered.length > 200 || !s.delivered.every(validId) || !Array.isArray(s.alerts) || s.alerts.length > 20 ||
       (s.flight && (!validId(s.flight.id) || !s.pending.some((p: Pending) => p.id === s.flight.id && p.part === s.flight.part)))) throw new Error('invalid-state');
   return s;
@@ -118,6 +118,7 @@ export class OwnerInbox {
   private running: Promise<void> | null = null;
   private wait = POLL_MS;
   private due = 0;
+  private cancelledAcks = new Map<string, { part: Pending; worker: string }>();
   private now: () => number;
   constructor(private d: InboxDeps) { this.api = inboxApi(d.gh); this.now = d.now ?? Date.now; }
   start() { this.closed = false; this.schedule(15_000); }
@@ -159,6 +160,36 @@ export class OwnerInbox {
       try { this.d.alert(readInboxConfig(this.d.dataDir)!.floor, `Inbox ${reason}: ${r.url}`); } catch { /* status keeps the alert */ }
     }
   }
+  private reportUnconfirmed(s: InboxState, note: InboxComment | number) {
+    if (!s.flight || s.flight.reported === true) return;
+    this.record(s, note, 'unconfirmed', 'unconfirmed-delivery', true);
+    s.flight.reported = true;
+  }
+  /** Bookkeeping must survive off/stop and a new generation; it grants no permission to send. */
+  private restoreCancelledAcks() {
+    for (const [key, { part, worker }] of this.cancelledAcks) {
+      inboxLock(this.d.dataDir, () => {
+        const cfg = readInboxConfig(this.d.dataDir);
+        if (!cfg) throw new Error('missing-config');
+        const s = readInboxState(this.d.dataDir, cfg);
+        if (s.flight && (s.flight.id !== part.id || s.flight.part !== part.part || s.flight.worker !== worker)) throw new Error('another-flight');
+        const waiting = s.pending.find(p => p.id === part.id);
+        // A generation may have moved the baseline past this acknowledged part. Only explicit retry releases it.
+        if (waiting) Object.assign(waiting, part, { recovered: true });
+        else s.pending.unshift({ ...part, recovered: true });
+        s.delivered = s.delivered.filter(id => id !== part.id);
+        s.flight ??= { id: part.id, part: part.part, worker };
+        while (s.pending.length > 20) {
+          const index = s.pending.findIndex(p => p.id !== part.id);
+          const [dropped] = s.pending.splice(index, 1);
+          this.record(s, dropped.id, 'dropped', 'pending-cap', true);
+        }
+        this.reportUnconfirmed(s, part.id);
+        saveInboxState(this.d.dataDir, s);
+      });
+      this.cancelledAcks.delete(key);
+    }
+  }
   private recipient(c: InboxConfig): WorkerInfo | null {
     const floor = this.d.floor(c.floor);
     if (floor?.repo?.toLowerCase() !== 'fuzyb/agent-office') return null;
@@ -171,11 +202,12 @@ export class OwnerInbox {
     let c: InboxConfig | null = null;
     let attempted = false;
     try {
+      this.restoreCancelledAcks();
       c = readInboxConfig(this.d.dataDir);
       if (!this.enabled(c) || this.now() < this.due) return;
       attempted = true;
       const state = this.transaction(c, s => {
-        if (s.flight) this.record(s, s.flight.id, 'unconfirmed', 'unconfirmed-delivery', true);
+        if (s.flight) this.reportUnconfirmed(s, s.flight.id);
         s.chief = this.recipient(c!)?.id ?? null;
         return structuredClone(s);
       });
@@ -251,13 +283,25 @@ export class OwnerInbox {
         return w.id;
       });
       if (!worker) return;
+      let ackSaved = false, cancelled = false;
       try {
         const accepted = this.transaction(c, s => {
           const stillMay = () => {
+            let allowed = false;
             try {
               const cfg = readInboxConfig(this.d.dataDir);
-              return this.enabled(cfg) && cfg.generation === c.generation && this.recipient(c)?.id === worker;
-            } catch { return false; } // Also called later by the terminal's Enter timer.
+              allowed = this.enabled(cfg) && cfg.generation === c.generation && this.recipient(c)?.id === worker;
+            } catch { /* the delayed terminal check must fail closed */ }
+            if (!allowed && ackSaved && !cancelled) {
+              cancelled = true;
+              this.cancelledAcks.set(`${p.id}:${p.part}:${worker}`, { part: { ...p, revision: note.updated_at }, worker });
+              try { this.restoreCancelledAcks(); }
+              catch {
+                // Retry bookkeeping before any later dispatch. Never throw from the terminal's Enter timer.
+                try { this.d.alert(c.floor, `Inbox unconfirmed-delivery: ${commentLink(p.id)}`); } catch { /* best effort if disk/state is unavailable */ }
+              }
+            }
+            return allowed && !cancelled;
           };
           if (!stillMay()) { s.flight = null; return false; }
           const error = this.d.prompt(c.floor, worker, parts[p.part], stillMay);
@@ -273,9 +317,10 @@ export class OwnerInbox {
           return true;
         });
         if (!accepted) return;
+        ackSaved = true; // The transaction has durably saved before the delayed Enter gate can undo it.
       } catch {
         // A thrown prompt OR failed acknowledgement write leaves the durable marker intact.
-        this.transaction(c, s => { if (s.flight) this.record(s, note, 'unconfirmed', 'unconfirmed-delivery', true); });
+        this.transaction(c, s => { if (s.flight) this.reportUnconfirmed(s, note); });
         return;
       }
       this.transaction(c, s => this.record(s, note, p.part + 1 === parts.length ? 'delivered' : `part ${p.part + 1}/${parts.length}`, 'terminal-accepted'));
