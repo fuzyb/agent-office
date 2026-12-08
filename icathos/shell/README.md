@@ -135,3 +135,23 @@ npm start         # electron .
 Before the install, everything but `main.ts` and `preload.cts` is typechecked and tested:
 `npx tsc -p icathos/tests/shell/tsconfig.json` and `node --import tsx --test icathos/tests/shell/*.test.ts`
 from the repository root. After it, `npx tsc -p icathos/shell/tsconfig.json` checks those two as well.
+
+## Launcher lifecycle (L2)
+
+The main process reserves stdout for `ICATHOS_BACKEND_PID <pid>` (immediately after spawn)
+and the existing `ICATHOS_APP_READY` report. Diagnostics go to stderr. A lost single-instance
+lock returns before startup is registered. The desktop proof and forward allowlist stay in the main process.
+
+With `ICATHOS_LAUNCHER_HOME`, backend output is piped into `logs/office.log` under that home,
+redacted using a local copy of the launcher rules, capped at 1 MiB with one rotated file.
+Overlong lines are discarded; private-key blocks are suppressed across lines. Without a launcher
+home the developer backend keeps inherited output. The private parent stdin accepts only
+`ICATHOS_FOCUS` and `ICATHOS_QUIT_FOR_UPDATE` as exact LF or CRLF lines, at most 64 bytes;
+partial, oversized and decorated lines do nothing. Quit closes windows and stops only the shell's own backend.
+No IPC or network route reaches these commands.
+
+A regular, non-symlink `banner.json` of at most 2 KiB with `{text, at}` is read with a bounded
+descriptor read, shown in a native message box, then renamed to `banner.consumed.json`.
+Invalid banners are ignored. A consumed banner is not shown on the next start.
+
+Checks: `node --import tsx --test icathos/tests/shell/lifecycle.test.ts`.
