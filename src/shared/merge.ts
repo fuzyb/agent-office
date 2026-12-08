@@ -32,6 +32,9 @@ export { STRICT_REVIEWS, isSensitive };
  * edited by the thing they safeguard. Changing them is a deliberate, human act.
  */
 const GOVERNANCE: RegExp[] = [
+  /^src\/server\/owner-inbox[^/]*$/i,
+  /^tests\/owner-inbox[^/]*$/i,
+  /^docs\/owner-inbox\.md$/i,
   /^\.claude\//i,
   /^(AGENTS|CLAUDE|SECURITY|GOVERNANCE)(\.md)?$/i,
   /(^|\/)CODEOWNERS$/i,
