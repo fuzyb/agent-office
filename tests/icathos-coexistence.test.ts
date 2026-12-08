@@ -260,8 +260,8 @@ test('owner inbox: only the two approved reader modules may read @chief notes', 
   const all = sources();
   assert.ok(all.length > 100, 'scanned the office source');
   for (const { file, text } of all) assertInboxBoundary(file, text);
-  // The only issue-comments call is the office POSTING a comment someone wrote in its UI; nothing lists
-  // comments to route them to workers.
+  // Outside the two approved reader modules, the issue-comments call below is the office POSTING a
+  // comment someone wrote in its UI. The approved reader lists comments through its fixed inboxApi.
   const commentCalls = all.flatMap(({ file, text }) => [...text.matchAll(/issues\/\$\{[^}]+\}\/comments/g)].map(() => file));
   assert.deepEqual(commentCalls, [path.join('src', 'server', 'github.ts')]);
   const github = readFileSync(path.join(import.meta.dirname, '..', 'src', 'server', 'github.ts'), 'utf8');
