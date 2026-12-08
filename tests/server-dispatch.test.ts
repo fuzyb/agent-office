@@ -163,7 +163,8 @@ after(() => {
 test('answers the open routes before anyone signs in', async () => {
   const health = await get('/api/health');
   assert.equal(health.status, 200);
-  assert.deepEqual(await health.json(), { ok: true });
+  const body = (await health.json()) as { ok: unknown; instance: unknown };
+  assert.ok(body.ok === true && /^[0-9a-f]{32}$/.test(String(body.instance)), "ok, plus this run's random instance id (office-run.ts)");
   assert.deepEqual(await (await get('/api/login')).json(), { accounts: false, shared: true });
   assert.deepEqual(await (await get('/api/claim')).json(), { claimable: false });
 
@@ -189,7 +190,8 @@ test('answers the open routes before anyone signs in', async () => {
   assert.equal((await get('/%zz')).status, 400);
   assert.match(await (await get('/claim')).text(), /<title>claim<\/title>/);
   assert.match(await (await get('/join.html')).text(), /<title>join<\/title>/);
-  assert.deepEqual(await (await fetch(base + '/api/health', { method: 'POST' })).json(), { ok: true });
+  const posted = (await (await fetch(base + '/api/health', { method: 'POST' })).json()) as { ok: unknown; instance: unknown };
+  assert.ok(posted.ok === true && /^[0-9a-f]{32}$/.test(String(posted.instance)));
   // A route for another method is passed over, on to the sign-in check.
   const put = await fetch(base + '/api/login', { method: 'PUT' });
   assert.equal(put.status, 401);
