@@ -189,7 +189,7 @@ const classed = (files: string[] | undefined, over: Partial<{ lines: number; bas
 const verdict = (files: string[] | undefined, over: Parameters<typeof classed>[1] = {}, humanPaths: string[] = []) => classed(files, over, humanPaths).verdict;
 
 test('application code, infrastructure, security, dependencies and CI are eligible (the sensitive ones verified harder); money, the rules themselves and what is not fully known need a person', () => {
-  for (const f of ['src/server/queue.ts', 'src/client/ui/x.ts', 'docs/guide.md', 'README.md', 'tests/a.test.ts', 'docs/img/x.png', 'src/shared/protocol/usage.ts']) {
+  for (const f of ['src/server/queue.ts', 'src/client/ui/x.ts', 'docs/guide.md', 'README.md', 'tests/a.test.ts', 'docs/img/x.png', 'src/shared/protocol/usage.ts', 'src/server/owner-inboxes/x.ts', 'src/server/inbox.ts', 'docs/owner-inbox-notes.md']) {
     const c = classed([f]);
     assert.deepEqual([c.verdict, c.tier, c.hard], ['eligible', 'standard', false], f);
   }
@@ -200,7 +200,7 @@ test('application code, infrastructure, security, dependencies and CI are eligib
   }
   assert.match(classed(['.github/workflows/ci.yml']).reasons[0], /sensitive technical area.*stronger QA, 2 independent reviews/);
   // The rules the office merges under, and the code that decides what merges: a person, whatever any policy says.
-  for (const f of ['AGENTS.md', 'CLAUDE.md', 'roles/qa-engineer.md', '.claude/agents/x.md', 'projects/hq/brief.md', 'templates/x.md', 'playbooks/a.md', '.github/CODEOWNERS', 'src/server/merge/service.ts', 'src/server/merge/store.ts', 'src/shared/merge.ts', 'src/shared/financial.ts', 'src/shared/protocol/merge.ts', 'src/server/ws/handlers/merge.ts', 'src/client/ui/merge.ts', 'src/server/gh-merge.ts', 'src/server/gh-checks.ts', 'src/server/github.ts', 'src/server/floor.ts', 'src/server/office/floors.ts', 'src/server/ws/handlers/qa.ts', 'src/server/ws/handlers/index.ts', 'src/server/hooks/office-workers.ts', 'src/server/dispatch/dispatcher.ts', 'src/shared/dispatch.ts', 'src/server/qa/service.ts', 'src/shared/qa.ts', 'tests/auto-merge.test.ts', 'docs/auto-merge.md']) {
+  for (const f of ['AGENTS.md', 'CLAUDE.md', 'roles/qa-engineer.md', '.claude/agents/x.md', 'projects/hq/brief.md', 'templates/x.md', 'playbooks/a.md', '.github/CODEOWNERS', 'src/server/merge/service.ts', 'src/server/merge/store.ts', 'src/shared/merge.ts', 'src/shared/financial.ts', 'src/shared/protocol/merge.ts', 'src/server/ws/handlers/merge.ts', 'src/client/ui/merge.ts', 'src/server/gh-merge.ts', 'src/server/gh-checks.ts', 'src/server/github.ts', 'src/server/floor.ts', 'src/server/office/floors.ts', 'src/server/ws/handlers/qa.ts', 'src/server/ws/handlers/index.ts', 'src/server/hooks/office-workers.ts', 'src/server/dispatch/dispatcher.ts', 'src/shared/dispatch.ts', 'src/server/qa/service.ts', 'src/shared/qa.ts', 'tests/auto-merge.test.ts', 'docs/auto-merge.md', 'src/server/owner-inbox.ts', 'src/server/owner-inbox-cli.ts', 'tests/owner-inbox.test.ts', 'tests/owner-inbox-cli.test.ts', 'docs/owner-inbox.md', 'src/server/owner-inbox-x.ts']) {
     const c = classed(['src/server/queue.ts', f]);
     assert.deepEqual([c.verdict, c.hard], ['human', true], f);
     assert.match(c.reasons.join(), /rules or the safeguards/, f);
