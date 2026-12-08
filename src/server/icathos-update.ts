@@ -1,0 +1,371 @@
+// Update & Restart (the one-click launcher design, L6; icathos/docs/stage4-plan.md §3.2): the office's side.
+//
+// Only an office started by the Icathos launcher has it: the launcher passes its home (%LOCALAPPDATA%\Icathos) as
+// ICATHOS_LAUNCHER_HOME through the app to the office, and the release manager's files are there. An office started
+// any other way (a hand-run checkout, before the first staged release) has no update service, and `app.update`
+// answers not-available there, saying why.
+//
+// - **Check** (at start, then every six hours): the update process (icathos/launcher/update-child.ts) fetches main into
+//   the launcher's cache clone and says whether its tip is offered. Decision 14 is answered HERE, with GitHub's own
+//   checks of that exact commit on fuzyb/agent-office: a tip whose checks haven't all passed isn't offered.
+// - **Run** (the owner's `app.update`, after the route's gates: owner, desktop only with this run's proof, the typed
+//   short SHA): only the offered SHA, one at a time. The route is answered at once ("accepted"); the work goes on in
+//   the background, and the feed (observer.ts) shows where it stands:
+//     1. main's checks are asked again for that commit;
+//     2. prepare (stage, build, self-test) in the update process, which asks this office's owner rule before and after;
+//     3. Restart when idle (the default, Decision 16): wait until no worker is mid-turn, asking the owner rule each time;
+//        Restart now: no wait;
+//     4. the owner rule once more, then the update process writes the restart request for the launcher, after asking
+//        the owner rule again itself, right before.
+//   Every step's refusal stops the run; nothing is switched by this office (the launcher switches, gates and rolls
+//   back: L8 and the stub).
+// - **The owner rule** is always this office's own, asked at that moment: `ownerGate('app.update', …)` with the
+//   accounts file as it is now, the click's network facts, and the click's desktop proof compared with this run's key.
+//   The update process asks for it over its IPC channel, so the proof never leaves this process.
+// - **The update process's environment** is the deploy process's allow-list (icathos-deploy.ts `childEnv`): no token,
+//   secret or office variable. Its git uses the owner's existing credential helper without prompting (release.ts).
+// - Nothing about an update is logged here but the step and the result code. The record is the release manager's.
+
+import { fork as nodeFork, type ChildProcess, type ForkOptions } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { childEnv } from './icathos-deploy.js';
+import type { Refusal } from './http/routes/icathos-owner.js';
+import type { ObservedUpdate } from './observer.js';
+
+/** The update process's entry, from the app's root. */
+export const UPDATE_CHILD = path.join('icathos', 'launcher', 'update-child.ts');
+/** The repository releases come from (icathos/launcher/release.ts OFFICE_REPO_URL): its main's checks are Decision 14's. */
+export const OFFICE_REPO = 'fuzyb/agent-office';
+export const CHECK_FIRST_MS = 15_000;
+export const CHECK_EVERY_MS = 6 * 60 * 60_000;
+export const IDLE_POLL_MS = 15_000;
+/** The longest a prepare may take (the release's own build and self-test), and any other step. */
+export const PREPARE_TIMEOUT_MS = 60 * 60_000;
+export const STEP_TIMEOUT_MS = 10 * 60_000;
+/** The longest list of mid-turn workers the feed names. */
+export const MAX_WAITING = 20;
+
+const SHA = /^[0-9a-f]{40}$/;
+const short = (sha: string) => sha.slice(0, 7);
+
+/**
+ * The launcher home this office was started from: ICATHOS_LAUNCHER_HOME, when it is an absolute folder named Icathos
+ * holding the release manager's current.json; else null (no update service).
+ */
+export function launcherHomeOf(env: Readonly<Record<string, string | undefined>>, exists: (p: string) => boolean = existsSync): string | null {
+  const v = env.ICATHOS_LAUNCHER_HOME;
+  if (!v || v.length > 400 || !path.isAbsolute(v)) return null;
+  const home = path.resolve(v);
+  if (path.basename(home).toLowerCase() !== 'icathos') return null;
+  return exists(path.join(home, 'current.json')) ? home : null;
+}
+
+/** One owner click on Update, after the route's checks. */
+export interface UpdateClick {
+  sha: string;
+  when: 'idle' | 'now';
+  /** The owner's account, from the session. */
+  by: { id: string; name: string };
+  /** The request's network facts (`desktopNetwork`), fixed once it arrived. */
+  network: boolean;
+  /** The desktop proof the request presented, compared with this run's key at every re-check. */
+  proof: string;
+}
+
+/** What the route answers an `app.update` that reached the service. */
+export interface UpdateAnswer {
+  ok: boolean;
+  code: string;
+  message: string;
+}
+
+export interface AppUpdates {
+  /** Where Update & Restart stands now (as the feed shows it). */
+  status(): ObservedUpdate;
+  /** The owner's click: accepted (and run in the background) or refused at once. */
+  run(click: UpdateClick): UpdateAnswer;
+  /** Ask whether main's tip is offered. Skipped while an update is under way. */
+  check(): Promise<void>;
+  /** Check soon, then every six hours. */
+  start(): void;
+  stop(): void;
+  /** The background run, for the tests: settles when it stops. */
+  settled(): Promise<void>;
+}
+
+/** A step's answer from the update process, re-shaped field by field: nothing it sends passes through unchecked. */
+export interface StepAnswer {
+  ok: boolean;
+  code: string;
+  message: string;
+  check?: CheckAnswer;
+}
+export type CheckAnswer =
+  | { kind: 'offer'; current: string | null; tip: string; commits: { sha: string; title: string }[]; more: boolean }
+  | { kind: 'up-to-date'; current: string | null; tip: string }
+  | { kind: 'not-offered'; current: string | null; tip: string; reason: 'rolled-back' | 'checks-not-passed' | 'checks-unknown'; message: string }
+  | { kind: 'error'; message: string };
+
+const str = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, max) : '');
+const shaOr = (v: unknown) => (typeof v === 'string' && SHA.test(v) ? v : null);
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+export function checkOf(v: unknown): CheckAnswer | null {
+  if (!isObj(v)) return null;
+  if (v.kind === 'error') return { kind: 'error', message: str(v.message, 300) };
+  const tip = shaOr(v.tip);
+  const current = shaOr(v.current);
+  if (!tip) return null;
+  if (v.kind === 'up-to-date') return { kind: 'up-to-date', current, tip };
+  if (v.kind === 'not-offered' && (v.reason === 'rolled-back' || v.reason === 'checks-not-passed' || v.reason === 'checks-unknown')) {
+    return { kind: 'not-offered', current, tip, reason: v.reason, message: str(v.message, 300) };
+  }
+  if (v.kind === 'offer' && Array.isArray(v.commits)) {
+    const commits = v.commits.slice(0, 200).filter(isObj).filter((c) => shaOr(c.sha)).map((c) => ({ sha: c.sha as string, title: str(c.title, 200) }));
+    return { kind: 'offer', current, tip, commits, more: v.more === true };
+  }
+  return null;
+}
+
+export function stepAnswerOf(v: unknown): StepAnswer | null {
+  if (!isObj(v) || typeof v.ok !== 'boolean' || typeof v.code !== 'string' || typeof v.message !== 'string') return null;
+  const a: StepAnswer = { ok: v.ok, code: str(v.code, 40), message: str(v.message, 500) };
+  if (v.check !== undefined) {
+    const c = checkOf(v.check);
+    if (!c) return null;
+    a.check = c;
+  }
+  return a;
+}
+
+/** Decision 14: whether every check GitHub has for exactly this commit has passed (at least one; none pending or failed). */
+export function checksPassedOf(runs: { status: string; conclusion: string }[], statuses: { state: string }[]): boolean {
+  if (runs.length + statuses.length === 0) return false;
+  const runOk = (r: { status: string; conclusion: string }) => r.status.toLowerCase() === 'completed' && ['success', 'neutral', 'skipped'].includes(r.conclusion.toLowerCase());
+  return runs.every(runOk) && statuses.every((s) => s.state.toLowerCase() === 'success');
+}
+
+/**
+ * Decision 14 from GitHub, for one commit of fuzyb/agent-office: its check runs and commit statuses, read-only, through
+ * the office's own `gh` (the machine's sign-in; nothing stored). A throw (gh missing, signed out, offline) is "unknown".
+ */
+export function ghChecksPassed(gh: (args: string[]) => Promise<string>): (sha: string) => Promise<boolean> {
+  const lines = (out: string) => out.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+  return async (sha) => {
+    if (!SHA.test(sha)) return false;
+    const [runs, statuses] = await Promise.all([
+      gh(['api', `repos/${OFFICE_REPO}/commits/${sha}/check-runs?per_page=100`, '--paginate', '--jq', '.check_runs[] | {status, conclusion}']),
+      gh(['api', `repos/${OFFICE_REPO}/commits/${sha}/status`, '--jq', '.statuses[] | {state}']),
+    ]);
+    return checksPassedOf(
+      lines(runs).map((r) => ({ status: String(r.status ?? ''), conclusion: String(r.conclusion ?? '') })),
+      lines(statuses).map((s) => ({ state: String(s.state ?? '') })),
+    );
+  };
+}
+
+/** The names of the workers mid-turn (working, or waiting on an answer in their terminal), as Restart when idle waits for. */
+export function midTurnNames(floors: Iterable<{ workers: { list(): { kind: string; status: string; name: string }[] } }>): string[] {
+  const out: string[] = [];
+  for (const f of floors) for (const w of f.workers.list()) if (w.kind === 'agent' && (w.status === 'working' || w.status === 'needs_input')) out.push(w.name);
+  return out.slice(0, MAX_WAITING);
+}
+
+type Fork = (file: string, args: readonly string[], o: ForkOptions) => ChildProcess;
+
+export interface UpdaterDeps {
+  appRoot: string;
+  launcherHome: string;
+  fork?: Fork;
+  env?: Readonly<Record<string, string | undefined>>;
+  /** Decision 14 for a commit of main: a throw means "unknown". */
+  checksPassed(sha: string): Promise<boolean>;
+  /** The workers mid-turn now (names). */
+  midTurn(): string[];
+  /** This office's owner rule for the click, now: null, or the refusal. */
+  owner(click: UpdateClick): Refusal | null;
+  /** Hand the state to the feed. */
+  publish(u: ObservedUpdate): void;
+  now?(): number;
+  sleep?(ms: number): Promise<void>;
+  /** Timers: run `fn` after `ms`, or every `ms`; each returns its cancel. */
+  after?(ms: number, fn: () => void): () => void;
+  every?(ms: number, fn: () => void): () => void;
+  log?(line: string): void;
+}
+
+export function appUpdater(d: UpdaterDeps): AppUpdates {
+  const fork = d.fork ?? nodeFork;
+  const env = d.env ?? process.env;
+  const now = d.now ?? Date.now;
+  const sleep = d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms).unref?.()));
+  const after = d.after ?? ((ms: number, fn: () => void) => { const t = setTimeout(fn, ms); t.unref?.(); return () => clearTimeout(t); });
+  const every = d.every ?? ((ms: number, fn: () => void) => { const t = setInterval(fn, ms); t.unref?.(); return () => clearInterval(t); });
+  const log = d.log ?? ((line: string) => console.log(`  icathos update: ${line}`));
+
+  let state: ObservedUpdate = { current: null, state: 'idle', offer: null, notOffered: null, sha: null, message: null, waitingOn: [], checkedAt: null };
+  let job: Promise<void> = Promise.resolve();
+  let stopped = false;
+  const cancels: (() => void)[] = [];
+  const set = (patch: Partial<ObservedUpdate>) => {
+    state = { ...state, ...patch };
+    d.publish(state);
+  };
+  const busy = () => state.state === 'checking' || state.state === 'preparing' || state.state === 'waiting-idle' || state.state === 'restarting';
+
+  /** One step in a fresh update process; the click (if any) answers its owner re-checks. Never throws. */
+  const step = (msg: Record<string, unknown>, timeoutMs: number, click: UpdateClick | null): Promise<StepAnswer> => new Promise((resolve) => {
+    let settled = false;
+    let child: ChildProcess;
+    const fail = (message: string): StepAnswer => ({ ok: false, code: 'failed', message });
+    const settle = (a: StepAnswer) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(a);
+    };
+    const timer = setTimeout(() => {
+      settle(fail('The update process took too long, so it was stopped. Nothing was switched.'));
+      try {
+        child?.kill();
+      } catch {
+        /* gone */
+      }
+    }, timeoutMs);
+    timer.unref?.();
+    try {
+      child = fork(path.join(d.appRoot, UPDATE_CHILD), [], {
+        cwd: d.appRoot, execArgv: ['--import', 'tsx'], env: childEnv(env), stdio: ['ignore', 'ignore', 'inherit', 'ipc'], serialization: 'json', windowsHide: true,
+      });
+    } catch {
+      return settle(fail("The update process couldn't be started. Nothing was switched."));
+    }
+    child.on('message', (m: unknown) => {
+      if (!isObj(m)) return;
+      if (m.t === 'recheck' && Number.isSafeInteger(m.n)) {
+        // The owner rule, asked by the process before a change: this office's answer at this moment.
+        const refusal = click && !stopped ? d.owner(click) : { status: 403, code: 'not-owner', message: 'No owner click is behind this step.' };
+        try {
+          child.send({ t: 'recheck', n: m.n, refusal: refusal ? { code: refusal.code, message: refusal.message } : null });
+        } catch {
+          /* the process has gone; its own re-check fails */
+        }
+        return;
+      }
+      if (m.t === 'result') settle(stepAnswerOf(m.result) ?? fail('The update process answered something unreadable. Nothing was switched.'));
+    });
+    child.on('error', () => settle(fail("The update process couldn't be started. Nothing was switched.")));
+    child.on('exit', () => settle(fail('The update process stopped without an answer. Nothing was switched.')));
+    try {
+      child.send(msg, (err) => {
+        if (err) settle(fail("The update process couldn't be given its step. Nothing was switched."));
+      });
+    } catch {
+      settle(fail("The update process couldn't be given its step. Nothing was switched."));
+    }
+  });
+
+  const check = async (): Promise<void> => {
+    if (busy() || stopped) return;
+    set({ state: 'checking' });
+    const a = await step({ t: 'check', home: d.launcherHome }, STEP_TIMEOUT_MS, null);
+    const c = a.check;
+    const patch: Partial<ObservedUpdate> = { state: 'idle', checkedAt: now() };
+    if (!c || c.kind === 'error') {
+      Object.assign(patch, { offer: null, notOffered: { reason: 'error', message: c?.message || a.message || "Main couldn't be checked." } });
+    } else {
+      patch.current = c.current;
+      if (c.kind === 'up-to-date') Object.assign(patch, { offer: null, notOffered: null });
+      else if (c.kind === 'not-offered') Object.assign(patch, { offer: null, notOffered: { reason: c.reason, message: c.message } });
+      else {
+        let passed: boolean | null;
+        try {
+          passed = (await d.checksPassed(c.tip)) === true;
+        } catch {
+          passed = null;
+        }
+        if (passed) Object.assign(patch, { offer: { sha: c.tip, commits: c.commits.slice(0, 30), more: c.more || c.commits.length > 30 }, notOffered: null });
+        else Object.assign(patch, {
+          offer: null,
+          notOffered: passed === null
+            ? { reason: 'checks-unknown', message: `Couldn't confirm that main's checks passed on ${short(c.tip)}.` }
+            : { reason: 'checks-not-passed', message: `Main's checks haven't all passed on ${short(c.tip)}.` },
+        });
+      }
+    }
+    if (stopped) return;
+    set(patch);
+    log(`checked main: ${patch.offer ? `offering ${short((patch.offer as { sha: string }).sha)}` : patch.notOffered ? (patch.notOffered as { reason: string }).reason : 'up to date'}`);
+  };
+
+  const flow = async (click: UpdateClick): Promise<void> => {
+    const failWith = (message: string) => {
+      set({ state: 'failed', message, waitingOn: [] });
+      log(`update to ${short(click.sha)}: failed`);
+    };
+    const ownerNo = () => {
+      const no = d.owner(click);
+      return no ? `${no.message} Nothing restarts.` : null;
+    };
+    let passed = false;
+    try {
+      passed = (await d.checksPassed(click.sha)) === true;
+    } catch {
+      passed = false;
+    }
+    if (stopped) return;
+    if (!passed) return failWith(`Main's checks haven't all passed on ${short(click.sha)} (or couldn't be read), so it isn't installed.`);
+    let no = ownerNo();
+    if (no) return failWith(no);
+    const prepared = await step({ t: 'prepare', home: d.launcherHome, sha: click.sha, by: click.by.name }, PREPARE_TIMEOUT_MS, click);
+    if (stopped) return;
+    if (!prepared.ok) return failWith(prepared.message);
+    if (click.when === 'idle') {
+      for (;;) {
+        no = ownerNo();
+        if (no) return failWith(no);
+        const names = d.midTurn();
+        if (!names.length) break;
+        set({ state: 'waiting-idle', waitingOn: names, message: `${short(click.sha)} is built and tested. Waiting until no worker is mid-turn: ${names.join(', ')}.` });
+        await sleep(IDLE_POLL_MS);
+        if (stopped) return;
+      }
+    }
+    no = ownerNo();
+    if (no) return failWith(no);
+    const asked = await step({ t: 'request', home: d.launcherHome, sha: click.sha, by: click.by.name }, STEP_TIMEOUT_MS, click);
+    if (stopped) return;
+    if (!asked.ok) return failWith(asked.message);
+    set({ state: 'restarting', waitingOn: [], message: `${short(click.sha)} is ready. The Icathos launcher closes the app and opens the new version.` });
+    log(`update to ${short(click.sha)}: restart requested`);
+  };
+
+  return {
+    status: () => structuredClone(state),
+    run(click) {
+      if (!SHA.test(click.sha)) return { ok: false, code: 'refused', message: 'An update names a full commit SHA. Nothing was started.' };
+      if (busy()) return { ok: false, code: 'busy', message: `An update is already under way (${state.state}). Nothing new was started.` };
+      if (!state.offer || state.offer.sha !== click.sha) {
+        return { ok: false, code: 'refused', message: state.offer ? `Only the offered version, ${short(state.offer.sha)}, can be installed now. Nothing was started.` : "No version is offered now (main is up to date, or its checks haven't passed). Nothing was started." };
+      }
+      const no = d.owner(click);
+      if (no) return { ok: false, code: no.code, message: no.message };
+      set({ state: 'preparing', sha: click.sha, waitingOn: [], message: `Building and testing ${short(click.sha)} while Icathos keeps running. Then it restarts ${click.when === 'idle' ? 'when no worker is mid-turn' : 'at once'}.` });
+      log(`update to ${short(click.sha)} (${click.when}): accepted`);
+      job = flow(click).catch(() => {
+        set({ state: 'failed', waitingOn: [], message: 'The update stopped unexpectedly. Nothing was switched.' });
+      });
+      return { ok: true, code: 'accepted', message: state.message ?? '' };
+    },
+    check,
+    start() {
+      cancels.push(after(CHECK_FIRST_MS, () => void check()), every(CHECK_EVERY_MS, () => void check()));
+    },
+    stop() {
+      stopped = true;
+      for (const c of cancels.splice(0)) c();
+    },
+    settled: () => job,
+  };
+}

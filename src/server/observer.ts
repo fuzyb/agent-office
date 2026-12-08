@@ -157,6 +157,35 @@ export interface ObservedLimits {
   at: number;
 }
 
+/** Where Update & Restart stands (icathos-update.ts, the one-click launcher's L6). */
+export type ObservedUpdateState = 'idle' | 'checking' | 'preparing' | 'waiting-idle' | 'restarting' | 'failed';
+export const UPDATE_STATES: readonly ObservedUpdateState[] = ['idle', 'checking', 'preparing', 'waiting-idle', 'restarting', 'failed'];
+/** Why main's latest commit isn't offered. */
+export type ObservedNotOffered = 'checks-not-passed' | 'checks-unknown' | 'rolled-back' | 'error';
+export const NOT_OFFERED_REASONS: readonly ObservedNotOffered[] = ['checks-not-passed', 'checks-unknown', 'rolled-back', 'error'];
+
+/**
+ * Update & Restart, as any signed-in viewer may read it: only SHAs, the public repository's commit titles (redacted
+ * where they look like a secret), the owner-facing message, and the names of workers mid-turn (which the feed shows
+ * anyway). Null in the snapshot when this office has no update service (it wasn't started by the Icathos launcher).
+ */
+export interface ObservedUpdate {
+  /** The running release (null before the launcher's first install). */
+  current: string | null;
+  state: ObservedUpdateState;
+  /** Main's latest commit, when it is offered: its SHA and What's new. */
+  offer: { sha: string; commits: { sha: string; title: string }[]; more: boolean } | null;
+  notOffered: { reason: ObservedNotOffered; message: string } | null;
+  /** The version being prepared or restarted into. */
+  sha: string | null;
+  /** The last outcome or what is happening now, for the owner. */
+  message: string | null;
+  /** Restart when idle: the workers it waits for. */
+  waitingOn: string[];
+  /** When main was last checked (ms). */
+  checkedAt: number | null;
+}
+
 export interface ObserverSnapshot {
   epoch: string;
   seq: number;
@@ -169,6 +198,8 @@ export interface ObserverSnapshot {
   meetings: ObservedMeeting[];
   /** Each floor's QA list: its open pull requests, where each stands. */
   qa: ObservedQaPr[];
+  /** Update & Restart; null in an office without the update service. */
+  update: ObservedUpdate | null;
 }
 
 export type ObserverEvent =
@@ -182,7 +213,9 @@ export type ObserverEvent =
   /** A floor's meeting room changed; `meeting: null` when it was cleared. */
   | { t: 'meeting'; floor: string; meeting: ObservedMeeting | null }
   /** A floor's QA list changed (the whole list; empty when it has none). */
-  | { t: 'qa'; floor: string; prs: ObservedQaPr[] };
+  | { t: 'qa'; floor: string; prs: ObservedQaPr[] }
+  /** Update & Restart changed (the whole state). */
+  | { t: 'update'; update: ObservedUpdate | null };
 
 export interface ObserverEnvelope {
   epoch: string;
@@ -362,6 +395,31 @@ export function projectLimits(l: PlanLimits | null | undefined): ObservedLimits 
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+const SHA40 = /^[0-9a-f]{40}$/;
+const shaOrNull = (v: unknown) => (typeof v === 'string' && SHA40.test(v) ? v : null);
+const bounded = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, max) : '');
+
+/** Update & Restart's state as the feed carries it: only the known fields, each bounded (as the app reads them). */
+export function projectUpdate(u: ObservedUpdate | null): ObservedUpdate | null {
+  if (!u) return null;
+  const offerSha = shaOrNull(u.offer?.sha);
+  return {
+    current: shaOrNull(u.current),
+    state: UPDATE_STATES.includes(u.state) ? u.state : 'idle',
+    offer: u.offer && offerSha ? {
+      sha: offerSha,
+      commits: u.offer.commits.slice(0, 30).filter((c) => SHA40.test(c.sha)).map((c) => ({ sha: c.sha, title: bounded(c.title, 200) })),
+      more: u.offer.more === true || u.offer.commits.length > 30,
+    } : null,
+    notOffered: u.notOffered && NOT_OFFERED_REASONS.includes(u.notOffered.reason) ? { reason: u.notOffered.reason, message: bounded(u.notOffered.message, 300) } : null,
+    sha: shaOrNull(u.sha),
+    message: u.message === null ? null : bounded(u.message, 500),
+    waitingOn: u.waitingOn.slice(0, 20).map((n) => bounded(n, 100)).filter(Boolean),
+    // A time a Date can hold (at most 8.64e15 ms), as the app's wire parser requires.
+    checkedAt: typeof u.checkedAt === 'number' && Number.isSafeInteger(u.checkedAt) && u.checkedAt > 0 && u.checkedAt <= 8.64e15 ? u.checkedAt : null,
+  };
+}
+
 export class Observer {
   readonly epoch: string;
   private seq = 0;
@@ -374,6 +432,7 @@ export class Observer {
   /** The floors' pull-request facts, as last handed to `sync` (for the owner-only reasons on a live update). */
   private extras = new Map<string, NonNullable<ObservableFloor['github']>>();
   private limits: Record<ObserverProvider, ObservedLimits | null> = { claude: null, codex: null };
+  private update: ObservedUpdate | null = null;
   private log: ObserverEnvelope[] = [];
   private listeners = new Set<(env: ObserverEnvelope) => void>();
   /** The floors' worker reads, as last handed to `sync` (for the reads on a live update). */
@@ -398,6 +457,14 @@ export class Observer {
     if (same(next, this.limits[provider])) return;
     this.limits[provider] = next;
     this.emit({ t: 'limits', provider, limits: next });
+  }
+
+  /** Update & Restart's state (icathos-update.ts), projected to exactly the fields the feed carries. */
+  setUpdate(update: ObservedUpdate | null): void {
+    const next = projectUpdate(update);
+    if (same(next, this.update)) return;
+    this.update = next;
+    this.emit({ t: 'update', update: next });
   }
 
   /**
@@ -446,6 +513,7 @@ export class Observer {
       pulls: [...this.pulls.values()].flat(),
       meetings: [...this.meetings.values()].sort((a, b) => (a.floor < b.floor ? -1 : 1)),
       qa: [...this.qa.values()].flat(),
+      update: this.update,
     });
   }
 

@@ -6,6 +6,8 @@ import { Auth } from '../auth.js';
 import { Accounts } from '../accounts.js';
 import { createDesktopProof } from '../desktop-proof.js';
 import { appRootOf, siteDeployer } from '../icathos-deploy.js';
+import { appUpdater, ghChecksPassed, launcherHomeOf, midTurnNames } from '../icathos-update.js';
+import { ownerGate } from '../http/routes/icathos-owner.js';
 import { providerCommand } from '../agents.js';
 import type { AgentProvider } from '../../shared/providers.js';
 import { createModelCatalogues } from '../models.js';
@@ -26,6 +28,17 @@ export function createCore(ctx: Ctx, cfg: Config, publicDir: string): Core {
   // The owner's Deploy runs Icathos's runner as a child process; an install without it answers not-available.
   const appRoot = appRootOf();
   const siteDeploys = appRoot ? siteDeployer(appRoot, cfg.dataDir) : null;
+  // Update & Restart (the one-click launcher's L6): only in an office the Icathos launcher started. The owner rule it
+  // asks again after every wait is this office's own, at that moment: the route's ownerGate with this run's proof.
+  const launcherHome = appRoot ? launcherHomeOf(process.env) : null;
+  const appUpdates = appRoot && launcherHome ? appUpdater({
+    appRoot, launcherHome,
+    checksPassed: ghChecksPassed((args) => gh(args, cfg.dataDir)),
+    midTurn: () => midTurnNames(ctx.floors.values()),
+    owner: (click) => ownerGate('app.update', accounts.owner, click.by.id, click.network && desktopProof.matches(click.proof)),
+    publish: (update) => ctx.observer?.setUpdate(update),
+  }) : null;
+  appUpdates?.start();
   const auth = new Auth(cfg.verifier, cfg.salt, cfg.secret, accounts);
   const clients = new Map<string, Client>();
   // Kept on disk, so a restart doesn't wipe it.
@@ -67,5 +80,5 @@ export function createCore(ctx: Ctx, cfg: Config, publicDir: string): Core {
       (ctx.floors.has(id) ? undefined : 'floor-unavailable'),
     alert: (id, text) => ctx.toastFloor(ctx.floors.get(id), text),
   });
-  return { cfg, publicDir, accounts, desktopProof, siteDeploys, auth, clients, chat, highScores, arcade, officeName, models, building, floors };
+  return { cfg, publicDir, accounts, desktopProof, siteDeploys, appUpdates, auth, clients, chat, highScores, arcade, officeName, models, building, floors };
 }
