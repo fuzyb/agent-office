@@ -109,7 +109,7 @@ test('3. the office session never reaches the app: no Set-Cookie back, only Acce
   // main.ts's two office requests (the reads, and the one command route: command-forward.test.ts) pass on exactly
   // the handler's headers, with the session's own sign-in
   const fetches = [...main.matchAll(/ses\.fetch\(([^)]*)\)/g)].map((m) => m[1]);
-  assert.deepEqual(fetches, ["url, { credentials: 'include', redirect: 'manual', headers }", "url, { method: 'POST', credentials: 'include', redirect: 'manual', headers, body }"]);
+  assert.deepEqual(fetches, ["url, { credentials: 'include', redirect: 'manual', headers, signal }", "url, { method: 'POST', credentials: 'include', redirect: 'manual', headers, body }"]);
   // the app's only door to the main process carries commands, nothing about the office or its session
   for (const f of ['preload.cts', 'ipc.ts']) assert.doesNotMatch(shell(f), /cookie|session|office|whoami|observer/i, f);
   assert.match(shell('preload.cts'), /exposeInMainWorld\('icathos', \{\s*command\(/);
