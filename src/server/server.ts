@@ -17,6 +17,8 @@ import { routes } from './http/routes/index.js';
 import { startHookServer } from './hooks/server.js';
 import { acceptWebSockets } from './ws/upgrade.js';
 import { startOwnerInbox, stopOwnerInbox } from './owner-inbox.js';
+import { withDesktopProofHeld } from './desktop-proof.js';
+import { officeRun } from './office-run.js';
 
 /** What a test can set about how the office starts: the client bundle it serves, instead of the built one. */
 export interface StartOptions {
@@ -30,7 +32,10 @@ export async function startServer(cfg: Config, opts: StartOptions = {}) {
   // running from the last office while the floors open.
   const ctx = {} as Ctx;
   Object.assign(ctx, messaging(ctx), floorHelpers(ctx), people(ctx), navigation(ctx), gates(ctx));
-  Object.assign(ctx, createCore(ctx, cfg, publicDir));
+  // The desktop proof file is written only once this office listens, so a second office on the same data
+  // folder, which fails on the port, never replaces the running office's key (desktop-proof.ts).
+  Object.assign(ctx, withDesktopProofHeld(cfg.dataDir, () => createCore(ctx, cfg, publicDir)));
+  const run = officeRun(ctx, cfg.dataDir);
   const { hookServer, hookPort } = await startHookServer(ctx);
   Object.assign(ctx, createServices(ctx));
   Object.assign(ctx, await openFloors(ctx, hookPort));
@@ -48,6 +53,9 @@ export async function startServer(cfg: Config, opts: StartOptions = {}) {
     server.once('error', reject);
     server.listen(cfg.port, cfg.host, () => resolve());
   });
+  // Listening: now the proof, then the run file the Icathos launcher attaches by (office-run.ts).
+  ctx.desktopProof.publish();
+  run.publish((server.address() as { port: number }).port);
   const { services, tailnet } = ctx;
   services.start();
   tailnet.start(() => services.list().map((s) => s.port));
@@ -56,6 +64,7 @@ export async function startServer(cfg: Config, opts: StartOptions = {}) {
 
   /** With `keep` (a restart), workers' terminals keep running for the next office to pick up. */
   const shutdown = (keep = false) => {
+    run.remove();
     stopOwnerInbox(ctx);
     stopTimers();
     ctx.cancelFloorsChanged();
