@@ -11,7 +11,8 @@
 // - OWNER: the one account named as the owner (`ownerAccountId` in accounts.json, set only from the
 //   office's own machine with `agent-office accounts owner <name>`). A shared-password guest counts as
 //   an admin elsewhere and is refused here. With no owner set, these commands are refused for everyone.
-// - DESKTOP ONLY for merge, deploy, roll back and update (Decision 3), all of:
+// - DESKTOP ONLY for merge, deploy, roll back and update (Decision 3), and for hire and send home (terminals and
+//   hiring, PR-B: the executors are ../../icathos-workers.ts), all of:
 //   - the office is not behind a proxy (`--trust-proxy` off), and the request carries no Forwarded,
 //     X-Forwarded-For, X-Real-IP or CF-Connecting-IP header;
 //   - it arrives over loopback;
@@ -35,11 +36,18 @@ export const MAX_CHANGES = 4000;
 export const OWNER_COMMANDS = [
   'approval.merge', 'approval.ask-changes', 'approval.hold', 'approval.release',
   'site.deploy', 'site.rollback', 'app.update',
+  'worker.hire', 'worker.send-home',
 ] as const;
 export type OwnerCommandType = (typeof OWNER_COMMANDS)[number];
 
-/** The commands only the desktop app may send (plan §1.4, Decision 3). */
-export const DESKTOP_ONLY: readonly OwnerCommandType[] = ['approval.merge', 'site.deploy', 'site.rollback', 'app.update'];
+/**
+ * The commands only the desktop app may send (plan §1.4, Decision 3). Hiring and sending home from Icathos are too
+ * (terminals and hiring, PR-B; Sky's D1–D6, fuzyb/ai-operations-hq#26 7525944197).
+ */
+export const DESKTOP_ONLY: readonly OwnerCommandType[] = ['approval.merge', 'site.deploy', 'site.rollback', 'app.update', 'worker.hire', 'worker.send-home'];
+
+/** The longest brief (first prompt) a hire from Icathos carries. */
+export const MAX_BRIEF = 4000;
 
 export type OwnerCommand =
   // The approval shapes are icathos/api's (fuzyb/agent-office#56).
@@ -56,7 +64,14 @@ export type OwnerCommand =
   /** Roll a site back to its recorded rollback point. `confirm`: the site's id. */
   | { type: 'site.rollback'; siteId: string; confirm: string }
   /** Update Icathos to `sha`, restarting when idle or now. `confirm`: the short SHA. */
-  | { type: 'app.update'; sha: string; when: 'idle' | 'now'; confirm: string };
+  | { type: 'app.update'; sha: string; when: 'idle' | 'now'; confirm: string }
+  /**
+   * Hire an agent (never a shell: D1) on floor `floorId`, with `brief` as its first prompt. The office picks the desk.
+   * Provider, model, effort, name and role are checked against the floor by the MCP hire's own rules (readHireRequest).
+   */
+  | { type: 'worker.hire'; floorId: string; brief: string; provider?: string; model?: string; effort?: string; role?: string; name?: string; worktree?: boolean }
+  /** Send a worker home, keeping its worktree and branch (D4). The card's second press is the confirmation. */
+  | { type: 'worker.send-home'; workerId: string };
 
 /**
  * The codes the route answers an owner command with. Besides its own four, the owner merge's answers in the approvals
@@ -133,6 +148,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 export const APPROVAL_ID_MAX = 200;
 const isApprovalId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= APPROVAL_ID_MAX;
 const isSlug = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,62}$/.test(v);
+/** A worker's or a floor's id, by the command route's own rule (icathos.ts `isId`): 1 to 64 of letters, digits, `_.:-`. */
+const isWorkerId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 64 && /^[\w.:-]+$/.test(v);
 const REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const SHA40 = /^[0-9a-f]{40}$/;
 const COMMIT = /^[0-9a-f]{7,40}$/;
@@ -183,6 +200,19 @@ export function parseOwnerCommand(v: unknown): OwnerCommand | null {
     case 'app.update':
       if (!keysAre(v, ['type', 'sha', 'when', 'confirm']) || typeof v.sha !== 'string' || !SHA40.test(v.sha) || (v.when !== 'idle' && v.when !== 'now') || !isText(v.confirm, 60)) return null;
       return { type: 'app.update', sha: v.sha, when: v.when, confirm: v.confirm };
+    case 'worker.hire': {
+      if (!keysAre(v, ['type', 'floorId', 'brief'], ['provider', 'model', 'effort', 'role', 'name', 'worktree']) || !isWorkerId(v.floorId) || !isText(v.brief, MAX_BRIEF)) return null;
+      const brief = clean(v.brief);
+      if (!brief) return null;
+      for (const k of ['provider', 'model', 'effort', 'role', 'name'] as const) if (v[k] !== undefined && !isText(v[k], 200)) return null;
+      if (v.worktree !== undefined && typeof v.worktree !== 'boolean') return null;
+      const out: Extract<OwnerCommand, { type: 'worker.hire' }> = { type: 'worker.hire', floorId: v.floorId, brief };
+      for (const k of ['provider', 'model', 'effort', 'role', 'name'] as const) if (typeof v[k] === 'string') out[k] = v[k] as string;
+      if (typeof v.worktree === 'boolean') out.worktree = v.worktree;
+      return out;
+    }
+    case 'worker.send-home':
+      return keysAre(v, ['type', 'workerId']) && isWorkerId(v.workerId) ? { type: 'worker.send-home', workerId: v.workerId } : null;
   }
 }
 
@@ -271,4 +301,6 @@ export const NOT_WIRED: Record<Exclude<OwnerCommandType, 'approval.merge'>, stri
   'site.deploy': "Checked and confirmed, but this office can't start the deploy runner. Nothing was deployed.",
   'site.rollback': "Checked and confirmed, but this office can't start the rollback runner. Nothing was rolled back.",
   'app.update': "Checked and confirmed, but Update & Restart isn't built yet (S4-U2). Nothing was updated.",
+  'worker.hire': "Checked, but this office can't hire from Icathos. Nothing was started.",
+  'worker.send-home': "Checked, but this office can't send workers home from Icathos. Nothing was changed.",
 };

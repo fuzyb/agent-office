@@ -102,11 +102,13 @@ const VALID: Record<string, Record<string, unknown>> = {
   'site.deploy': { type: 'site.deploy', siteId: 'galexii', scope: 'all', commit: SHA, confirm: 'galexii f1c2a3b' },
   'site.rollback': { type: 'site.rollback', siteId: 'galexii', confirm: 'galexii' },
   'app.update': { type: 'app.update', sha: SHA, when: 'idle', confirm: 'f1c2a3b' },
+  'worker.hire': { type: 'worker.hire', floorId: 'icathos', brief: 'Write the release notes.' },
+  'worker.send-home': { type: 'worker.send-home', workerId: 'u1' },
 };
 
 // ── Parsing ──────────────────────────────────────────────────────────────────────
 
-test('the seven owner commands parse exactly; extra or missing fields and bad values are refused', () => {
+test('the owner commands parse exactly; extra or missing fields and bad values are refused', () => {
   assert.deepEqual([...OWNER_COMMANDS].sort(), Object.keys(VALID).sort());
   for (const [type, body] of Object.entries(VALID)) assert.ok(parseOwnerCommand(body), type);
   assert.deepEqual(parseOwnerCommand(merge()), { ...merge(), ownerOnlyConfirm: null });
@@ -122,7 +124,18 @@ test('the seven owner commands parse exactly; extra or missing fields and bad va
     { ...VALID['site.deploy'], commit: '--force' }, { ...VALID['site.deploy'], cwd: '..' }, { ...VALID['site.rollback'], versionId: 'x' },
     { ...VALID['app.update'], when: 'later' }, { ...VALID['app.update'], sha: 'main' },
     { type: 'approval.approve', approvalId: 'a1' }, { type: 'site.delete', siteId: 'galexii' }, { type: 'app.install' },
+    // Hiring (PR-B): an agent only (no kind, no desk), a brief of 1 to 4000 characters, ids by the route's rule.
+    { ...VALID['worker.hire'], kind: 'shell' }, { ...VALID['worker.hire'], deskId: 'desk-3' }, { ...VALID['worker.hire'], desk: 'desk-3' }, { ...VALID['worker.hire'], issue: 7 },
+    { type: 'worker.hire', floorId: 'icathos' }, { type: 'worker.hire', brief: 'x' }, { ...VALID['worker.hire'], brief: '   ' }, { ...VALID['worker.hire'], brief: 'x'.repeat(4001) },
+    { ...VALID['worker.hire'], floorId: '../x' }, { ...VALID['worker.hire'], floorId: '' }, { ...VALID['worker.hire'], floorId: 'x'.repeat(65) },
+    { ...VALID['worker.hire'], provider: 5 }, { ...VALID['worker.hire'], provider: '' }, { ...VALID['worker.hire'], model: 'x'.repeat(201) }, { ...VALID['worker.hire'], worktree: 'yes' },
+    { ...VALID['worker.hire'], role: ['developer'] }, { ...VALID['worker.hire'], name: null },
+    // Send home (PR-B): the worker only; nothing about its worktree can be asked for (D4: always kept).
+    { ...VALID['worker.send-home'], cleanup: 'all' }, { ...VALID['worker.send-home'], cleanup: 'keep' }, { type: 'worker.send-home' }, { type: 'worker.send-home', workerId: '' }, { type: 'worker.send-home', workerId: '../u1' },
   ]) assert.equal(parseOwnerCommand(bad), null, JSON.stringify(bad).slice(0, 100));
+  // A hire's optional fields are kept as given, and its brief is cleaned like the other texts (control characters out).
+  assert.deepEqual(parseOwnerCommand({ ...VALID['worker.hire'], brief: ' Ship it\r\nnow\u0007 ', provider: 'codex', model: 'gpt-5.5', effort: 'high', role: 'developer', name: 'Ada', worktree: false }),
+    { type: 'worker.hire', floorId: 'icathos', brief: 'Ship it\nnow', provider: 'codex', model: 'gpt-5.5', effort: 'high', role: 'developer', name: 'Ada', worktree: false });
 });
 
 test("approval ids follow the contract's rule: a PR card's pr:<owner>/<repo>:<n>, a decision's id, 1 to 200 characters", async () => {
@@ -193,9 +206,9 @@ test('once an owner is named, only the owner pauses and resumes', async () => {
 
 // ── From where ───────────────────────────────────────────────────────────────────
 
-test('merge, deploy, roll back and update need the desktop app: the desktop proof, loopback, and no proxy', async () => {
+test('merge, deploy, roll back, update, hire and send home need the desktop app: the desktop proof, loopback, and no proxy', async () => {
   const o = office(OWNER);
-  assert.deepEqual([...DESKTOP_ONLY].sort(), ['app.update', 'approval.merge', 'site.deploy', 'site.rollback']);
+  assert.deepEqual([...DESKTOP_ONLY].sort(), ['app.update', 'approval.merge', 'site.deploy', 'site.rollback', 'worker.hire', 'worker.send-home']);
   for (const type of DESKTOP_ONLY) {
     const body = VALID[type];
     for (const [why, over] of [
