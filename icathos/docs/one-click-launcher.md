@@ -33,7 +33,7 @@ source: the one-click launcher design (Sky's path OK on fuzyb/ai-operations-hq#2
 | Console or browser windows | Sky's own terminal windows | None |
 | A second click, or an office already running | Not applicable (no launcher) | Focus if open; attach to the same office; refuse anything else on 4610 |
 | PID handshake | The shell writes the line, but nothing reads it (harmless) | The launcher reads it and uses it for rollback clean-up |
-| **Update & restart in the app** | **Unavailable.** The button stays disabled. **Nothing ever updates `icathos-trial\app` automatically.** Updating it stays a manual `git pull` plus build | **Unavailable too, for now: planned (L6–L8).** Until then, updates go through `install-icathos.ps1 -Update` (section 4) |
+| **Update & restart in the app** | **Unavailable.** The button stays disabled. **Nothing ever updates `icathos-trial\app` automatically.** Updating it stays a manual `git pull` plus build | **Works (L6–L8), from the first staged release.** The top bar's Update & restart shows What's new and installs main's latest commit once its checks have passed: built and tested beside the running release, then a restart when no worker is mid-turn (or now), rolled back if the new version fails to start. The short SHA is typed to confirm; owner only, in the app. Updates that change packages or Electron still go through `install-icathos.ps1 -Update` (section 4) |
 | Rollback | Manual (`git checkout` plus rebuild in the checkout) | Automatic when an updated release fails to start; `install-icathos.ps1 -Rollback` by hand |
 | Office home `data-s4` | Used as is | Used as is: named in `launcher.json`, never moved or copied |
 | Package or Electron changes | Sky's `npm ci` in the checkout | `install-icathos.ps1 -Update` (owner-run) |
@@ -108,7 +108,9 @@ It **never writes** `launcher.json` (the `data-s4` binding stays), `current.json
 
 ## 4. Later: updates that change packages, and going back
 
-**Planned (L6–L8): Update & restart in the app** for updates that don't change packages. Until it is built and merged, every update is the owner-run `-Update` below.
+**Update & restart in the app (L6–L8)** handles updates that don't change packages or Electron: Icathos open, top bar → Update & restart → type the short SHA → Update when idle (or Update now). It needs a release installed by this script, opened by the launcher; in a hand-run checkout the button stays disabled and says so. A version that changes packages or Electron stops there before anything switches, and is the owner-run `-Update` below.
+
+**Known limit (attached office):** the office's feed doesn't say whether Icathos attached to it. So an office the launcher started, which a later click attached to (for example, one left running after the app closed unexpectedly), may still offer the update, and the launcher then refuses to switch while attached. If that happens, the Update screen stays at "Restarting". Stop that office when no worker is mid-turn (closing the app doesn't stop an office it attached to), then open Icathos, which starts the office itself, and update again.
 
 **`-Update`**, with Icathos closed:
 
@@ -202,7 +204,7 @@ If something fails before any window opens, `Icathos.exe` shows a message box wi
 - It never reads, copies, moves or deletes the office home or `icathos-trial\app`. Retiring that checkout is Sky's, after the switch.
 - It never changes a shortcut (that's `switch-shortcut.ps1`, run by Sky), Mission Control, or anything in `private/`.
 - It installs nothing but the owner-run `npm ci` of a release's own lockfiles and Electron's program through that package's own `install.js`, and it calls no paid service.
-- It doesn't make Update & restart work in the app: that's planned (L6–L8).
+- It isn't Update & restart in the app (L6–L8, section 4): this script is for what that can't do (packages, Electron, the launcher itself, going back by hand).
 
 ## Sources
 

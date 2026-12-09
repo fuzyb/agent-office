@@ -6,7 +6,8 @@
 // - Approvals opens the Approvals tray; its badge is the count the approvals stream reports ("N waiting"), or
 //   "not in the feed yet" when the office's feed has no approvals list;
 // - the usage bars open the Ledger (they are its way in, as the plan has it);
-// - the Sites tab opens the Sites panel.
+// - the Sites tab opens the Sites panel;
+// - Update & restart opens the Update screen, once the office's update service is known to be there (L7).
 import type { SyncStatus } from '../api/client.js';
 import type { DistrictView } from './derive.js';
 import { brandMark, h, markUnavailable, setAttrs, setText, uid } from './dom.js';
@@ -28,6 +29,11 @@ export interface TopBarModel {
    * list (said as "not in the feed yet", never as 0). Absent: no approvals source (the button stays off).
    */
   approvals?: { inFeed: boolean; waiting: number; held: number };
+  /**
+   * Update & restart, when the host gives an update source: why the button is off (null: it opens the Update
+   * screen) and its text. Absent: no source (the button stays off with `updateUnavailable`).
+   */
+  update?: { reason: string | null; text: string };
 }
 
 export interface TopBarOptions {
@@ -36,8 +42,10 @@ export interface TopBarOptions {
   approvalsUnavailable: string;
   /** The Task board tab was pressed: open the board. */
   onBoard(): void;
-  /** Why Update & restart is disabled; the API has no update command (Stage 4). */
+  /** Why Update & restart is disabled without an update source (this feed has no update command). */
   updateUnavailable: string;
+  /** Update & restart was pressed: open the Update screen. Absent: the button is off, with `updateUnavailable`. */
+  onUpdate?(): void;
   /** The Approvals button was pressed: open the tray. Absent: the button is off, with `approvalsUnavailable`. */
   onApprovals?(): void;
   /** A usage bar was pressed: open the Ledger. Absent: the bars are display only. */
@@ -54,6 +62,8 @@ export interface TopBar {
   approvalsButton: HTMLButtonElement;
   sitesTab: HTMLButtonElement | null;
   ledgerEntry: HTMLElement;
+  /** Update & restart, so focus can come back to it when the Update screen closes. */
+  updateButton: HTMLButtonElement;
   update(m: TopBarModel): void;
 }
 
@@ -153,7 +163,13 @@ export function createTopBar(opts: TopBarOptions): TopBar {
 
   const updateNote = h('span', { class: 'icp-sr', id: uid('icp-update-why') });
   const update = h('button', { type: 'button', class: 'icp-update' }, 'Update & restart');
+  // Without an update source it stays off with its reason. With one, the source decides (update below): off with
+  // why until the office's update service is known to be there, then it opens the Update screen.
   markUnavailable(update, opts.updateUnavailable, updateNote);
+  if (opts.onUpdate) {
+    setAttrs(update, { 'aria-expanded': 'false' });
+    update.addEventListener('click', () => !update.disabled && opts.onUpdate?.());
+  }
 
   // The mockup's "Task board" tab (idea from the Scene desk's icathos/scene-hud hud.ts): it opens the
   // Task board screen (../board/) over the map; the board's "Back to map" closes it again.
@@ -191,6 +207,7 @@ export function createTopBar(opts: TopBarOptions): TopBar {
     approvalsButton: approvals,
     sitesTab: sites,
     ledgerEntry: usage.claude.el,
+    updateButton: update,
     update(m) {
       // Fail closed: only exactly `live` drops the badge. Anything else is said plainly; the figures
       // below are then the last synced ones (or none).
@@ -245,6 +262,12 @@ export function createTopBar(opts: TopBarOptions): TopBar {
         setText(count, a.inFeed ? String(a.waiting) : APPROVALS_LABEL);
         setAttrs(count, { 'data-in-feed': a.inFeed ? 'true' : 'false' });
         setAttrs(approvals, { 'aria-label': `Approvals: ${said}. Opens the Approvals tray.`, title: `Approvals: ${said}` });
+      }
+
+      if (opts.onUpdate && m.update) {
+        setText(update, m.update.text);
+        markUnavailable(update, m.update.reason, updateNote);
+        if (!m.update.reason) setAttrs(update, { title: `${m.update.text}: opens the Update screen.` });
       }
 
     },
