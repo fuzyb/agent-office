@@ -91,8 +91,8 @@ export function updateChannel(fetchImpl: FetchLike): UpdateChannel {
 export interface UpdateFacts { known: boolean; update: ObsUpdate | null }
 
 export const UPDATE_WAITING = "Update & restart is waiting for the office's first snapshot, so whether this app can update itself isn't known yet.";
-export const UPDATE_HAND_RUN =
-  'Update & restart works only in the app the Icathos launcher opened, after its first staged release. This office was started by hand (a hand-run checkout, or an office the launcher attached to), so it has no update service. Update with the owner-run install script instead.';
+/** The office has no update service: it wasn't started by the Icathos launcher (design §8, L7: this exact sentence). */
+export const UPDATE_HAND_RUN = 'Update & restart works only in Icathos opened from its launcher (after the first staged release). This copy was started by hand.';
 export const NO_CHANNEL = 'Update needs the live office: only the live feed is given a command channel.';
 export const BACK_UNAVAILABLE = 'There is no map to go back to here.';
 const BUSY_STATES: readonly ObsUpdateState[] = ['checking', 'preparing', 'waiting-idle', 'restarting'];
@@ -103,12 +103,12 @@ export function buttonReason(f: UpdateFacts): string | null {
   return f.update ? null : UPDATE_HAND_RUN;
 }
 
-/** The top bar button's text: a short word on where an update is. */
+/** The top bar button's text: a short word on where an update is, or the offered short SHA (design §2.4). */
 export function buttonText(u: ObsUpdate | null): string {
   if (!u) return 'Update & restart';
   if (u.state === 'preparing' || u.state === 'waiting-idle' || u.state === 'restarting') return 'Updating…';
   if (u.state === 'failed') return 'Update & restart · failed';
-  return u.offer ? 'Update & restart · ready' : 'Update & restart';
+  return u.offer ? `Update & restart · ${short(u.offer.sha)}` : 'Update & restart';
 }
 
 export type Tone = 'good' | 'warn' | 'bad' | 'muted';
@@ -127,7 +127,7 @@ export interface UpdateView {
 }
 
 const STATE_LABEL: Record<ObsUpdateState, { label: string; tone: Tone }> = {
-  idle: { label: 'Ready', tone: 'good' },
+  idle: { label: 'Idle', tone: 'muted' },
   checking: { label: 'Checking main', tone: 'muted' },
   preparing: { label: 'Building and testing', tone: 'warn' },
   'waiting-idle': { label: 'Waiting for workers to finish their turn', tone: 'warn' },
@@ -157,7 +157,6 @@ export function updateView(f: UpdateFacts, channel: string | null, busy: boolean
       actions: { idle: why, now: why, why },
     };
   }
-  const s = STATE_LABEL[u.state];
   const offer = u.offer ? { sha: u.offer.sha, short: short(u.offer.sha), commits: u.offer.commits.map((c) => ({ short: short(c.sha), title: c.title })), more: u.offer.more } : null;
   let noOffer: UpdateView['noOffer'] = null;
   if (!offer) {
@@ -165,6 +164,12 @@ export function updateView(f: UpdateFacts, channel: string | null, busy: boolean
     else if (u.checkedAt === null) noOffer = { tone: 'muted', text: "Main hasn't been checked yet. The office checks it shortly after it starts, then every few hours." };
     else noOffer = { tone: 'good', text: "Up to date: this is main's latest commit." };
   }
+  // Idle says what that means here: an offer, up to date, or just idle (nothing offered, for the reason shown).
+  const s: { label: string; tone: Tone } =
+    u.state !== 'idle' ? STATE_LABEL[u.state]
+    : offer ? { label: `${offer.short} offered`, tone: 'good' }
+    : noOffer?.tone === 'good' ? { label: 'Up to date', tone: 'good' }
+    : STATE_LABEL.idle;
   const text = u.message ?? (u.state === 'idle' ? (offer ? `${offer.short} is offered. It is built and tested while Icathos keeps running, then Icathos restarts.` : 'Nothing to do.') : s.label);
   let why = '';
   let off: string | null = null;
@@ -249,6 +254,9 @@ export function mountUpdate(host: HTMLElement, opts: UpdatePanelOptions = {}): U
   let busy = false;
   /** The office's last answer. Never holds the command. */
   let answer: UpdateOutcome | null = null;
+  /** Where the feed was when that answer came; once it moves on, the answer is shown dimmed, as an earlier one. */
+  let answeredIn: string | null = null;
+  const feedAt = (f: UpdateFacts): string => (f.update ? `${f.update.state}:${f.update.sha ?? ''}` : f.known ? 'none' : 'unknown');
 
   const h1 = h('h1', { class: 'ics-h1' });
   const backNote = h('span', { class: 'ics-sr', id: uid('icu-back-why') });
@@ -269,7 +277,8 @@ export function mountUpdate(host: HTMLElement, opts: UpdatePanelOptions = {}): U
   const why = h('p', { class: 'ics-why', id: uid('icu-actions-why') });
   const idle = h('button', { type: 'button', class: 'ics-btn ics-btn-gold', 'data-action': 'idle' }, 'Update when idle');
   const now = h('button', { type: 'button', class: 'ics-btn ics-btn-warn', 'data-action': 'now' }, 'Update now');
-  const result = h('div', { class: 'ics-result', role: 'status', 'aria-live': 'polite', hidden: true });
+  // tabindex -1: focus goes here after a send, so the screen's Escape still works while both buttons are off.
+  const result = h('div', { class: 'ics-result', role: 'status', 'aria-live': 'polite', tabindex: '-1', hidden: true });
   const sec = (title: string, ...children: (Node | null)[]) => h('section', { class: 'ics-sec' }, h('h3', { class: 'ics-sec-title' }, title), ...children);
 
   const card = h(
@@ -287,11 +296,19 @@ export function mountUpdate(host: HTMLElement, opts: UpdatePanelOptions = {}): U
   root.classList.toggle('ics-reduced', Boolean(opts.reducedMotion));
   host.append(root);
 
+  /** Focus `el` if it can take it; else the answer box, else Back, so focus never falls out of the screen. */
+  function focusWithin(el: HTMLElement | null): void {
+    if (el && el.isConnected && !(el as HTMLButtonElement).disabled) el.focus();
+    else if (!result.hidden) result.focus();
+    else back.focus();
+  }
+
   let opener: HTMLElement | null = null;
+  /** Close the sheet (✕, Cancel or Escape) and put focus back where it was. */
   function closeSheet(): void {
     sheet.replaceChildren();
     sheet.hidden = true;
-    opener?.focus();
+    focusWithin(opener);
     opener = null;
   }
 
@@ -299,8 +316,12 @@ export function mountUpdate(host: HTMLElement, opts: UpdatePanelOptions = {}): U
     if (!opts.channel || 'unavailable' in opts.channel) return;
     busy = true;
     answer = null;
+    answeredIn = null;
     render();
+    // Both buttons are off now: focus goes to the answer box (it says it's waiting), not to a button that just went off.
+    result.focus();
     answer = await opts.channel.send(command);
+    answeredIn = feedAt(facts);
     busy = false;
     render();
   }
@@ -316,16 +337,29 @@ export function mountUpdate(host: HTMLElement, opts: UpdatePanelOptions = {}): U
     const confirmBtn = h('button', { type: 'button', class: when === 'idle' ? 'ics-btn ics-btn-gold' : 'ics-btn ics-btn-warn', 'data-sheet': 'confirm', disabled: true }, s.button);
     const cancel = h('button', { type: 'button', class: 'ics-btn', 'data-sheet': 'cancel' }, 'Cancel');
     cancel.addEventListener('click', closeSheet);
+    // Every modal has a top-right ✕ (AGENTS.md). Styled inline: the shared sites.css isn't this PR's to change.
+    const close = h(
+      'button',
+      {
+        type: 'button', 'data-sheet': 'close', 'aria-label': 'Close', title: 'Close',
+        style: 'position: absolute; top: 12px; right: 12px; width: 30px; height: 30px; padding: 0; border-radius: 8px; border: 1px solid #343a55; background: transparent; color: var(--ics-soft, #c9cbe0); font-size: 15px; line-height: 1; cursor: pointer;',
+      },
+      '✕',
+    );
+    close.addEventListener('click', closeSheet);
     const ready = () => typedMatches(typed.value, sha);
     const submit = () => {
       const confirm = typed.value;
-      closeSheet();
+      sheet.replaceChildren();
+      sheet.hidden = true;
+      opener = null; // send() puts focus on the answer box: the button that opened the sheet goes off while it waits
       void send({ type: 'app.update', sha, when, confirm });
     };
     const box = h(
       'div',
-      { class: 'ics-sheet-box', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'icu-sheet-title' },
-      h('h2', { class: 'ics-sheet-title', id: 'icu-sheet-title' }, s.title),
+      { class: 'ics-sheet-box', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'icu-sheet-title', style: 'position: relative' },
+      close,
+      h('h2', { class: 'ics-sheet-title', id: 'icu-sheet-title', style: 'padding-right: 40px' }, s.title),
       ...s.notes.map((n) => h('p', { class: 'ics-sheet-note' }, n)),
       h('label', { class: 'ics-field' }, h('span', {}, `Type "${s.confirmText}" to confirm`), typed),
       h('div', { class: 'ics-sheet-actions' }, confirmBtn, cancel),
@@ -361,7 +395,7 @@ export function mountUpdate(host: HTMLElement, opts: UpdatePanelOptions = {}): U
     more.hidden = !v.offer?.more;
     if (v.offer) {
       setText(offerHead, `${v.offer.short} is offered: ${v.offer.commits.length} new commit${v.offer.commits.length === 1 ? '' : 's'}${v.offer.more ? ' listed' : ''} on main since ${facts.update?.current ? v.installed : 'the installed version'}.`);
-      commits.replaceChildren(...v.offer.commits.map((c) => h('li', {}, h('code', {}, c.short), h('span', {}, c.title))));
+      commits.replaceChildren(...v.offer.commits.map((c) => h('li', {}, h('code', {}, c.short), h('span', { title: c.title }, c.title))));
     } else commits.replaceChildren();
     noOffer.hidden = v.noOffer === null;
     setText(noOffer, v.noOffer?.text ?? '');
@@ -369,11 +403,19 @@ export function mountUpdate(host: HTMLElement, opts: UpdatePanelOptions = {}): U
     markUnavailable(idle, v.actions.idle, why);
     markUnavailable(now, v.actions.now, why);
     setText(why, v.actions.why);
-    result.hidden = answer === null;
+    result.hidden = answer === null && !busy;
     if (answer) {
       const o = outcomeView(answer);
-      setAttrs(result, { 'data-tone': o.tone, 'data-code': answer.code });
-      result.replaceChildren(h('div', { class: 'ics-result-title' }, `Update: ${o.title}`), h('p', { class: 'ics-result-text' }, o.text));
+      // Once the feed has moved on from where it was answered, the state above is current: the answer is dimmed.
+      const stale = answeredIn !== null && answeredIn !== feedAt(facts);
+      setAttrs(result, { 'data-tone': o.tone, 'data-code': answer.code, 'data-stale': stale, style: stale ? 'opacity: 0.55' : null });
+      result.replaceChildren(
+        h('div', { class: 'ics-result-title' }, `Update: ${o.title}${stale ? ' (an earlier answer)' : ''}`),
+        h('p', { class: 'ics-result-text' }, stale ? `${o.text} The office has moved on since: the state above is current.` : o.text),
+      );
+    } else if (busy) {
+      setAttrs(result, { 'data-tone': 'muted', 'data-code': 'sending', 'data-stale': null, style: null });
+      result.replaceChildren(h('div', { class: 'ics-result-title' }, 'Update: Sent'), h('p', { class: 'ics-result-text' }, "Waiting for the office's answer."));
     }
   }
   render();

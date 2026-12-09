@@ -27,10 +27,10 @@ const known = (update: ObsUpdate | null) => ({ known: true, update });
 test('the top bar: off with why until the service is known; off for a hand-run office; on (opening the screen) with it', () => {
   assert.equal(buttonReason({ known: false, update: null }), UPDATE_WAITING);
   assert.equal(buttonReason(known(null)), UPDATE_HAND_RUN);
-  assert.match(UPDATE_HAND_RUN, /hand-run checkout/);
-  assert.match(UPDATE_HAND_RUN, /Icathos launcher opened/);
+  // Design §8, L7: this exact sentence, and nothing more (no install-script advice, no claim about attached offices).
+  assert.equal(UPDATE_HAND_RUN, 'Update & restart works only in Icathos opened from its launcher (after the first staged release). This copy was started by hand.');
   assert.equal(buttonReason(known(IDLE)), null);
-  assert.equal(buttonText(IDLE), 'Update & restart · ready');
+  assert.equal(buttonText(IDLE), 'Update & restart · ccccccc', 'with an offer, the short SHA (design §2.4)');
   assert.equal(buttonText({ ...IDLE, offer: null }), 'Update & restart');
   for (const s of ['preparing', 'waiting-idle', 'restarting'] as const) assert.equal(buttonText({ ...IDLE, state: s }), 'Updating…');
   assert.equal(buttonText({ ...IDLE, state: 'failed' }), 'Update & restart · failed');
@@ -52,7 +52,8 @@ test('the screen without the service: not read yet, or not available, and both b
 
 test("offered: What's new, the installed version, the check time; both buttons on with a channel", () => {
   const v = updateView(known(IDLE), null, false, 'UTC');
-  assert.equal(v.title, 'Update & restart · ready');
+  assert.equal(v.title, 'Update & restart · ccccccc offered');
+  assert.deepEqual([v.status.label, v.status.tone], ['ccccccc offered', 'good']);
   assert.equal(v.installed, 'aaaaaaa');
   assert.equal(v.checked, clock(IDLE.checkedAt, 'UTC'));
   assert.match(v.checked, /2026/);
@@ -70,6 +71,10 @@ test('nothing offered: why, in the office words; up to date; not checked yet; th
   assert.match(refused.actions.idle ?? '', /No version is offered/);
   assert.equal(updateView(known({ ...IDLE, offer: null, notOffered: { reason: 'error', message: "Main couldn't be checked." } }), null, false, 'UTC').noOffer?.tone, 'muted');
   assert.deepEqual(updateView(known({ ...IDLE, offer: null }), null, false, 'UTC').noOffer, { tone: 'good', text: "Up to date: this is main's latest commit." });
+  // Nothing offered never reads "ready": up to date says so; otherwise it is just idle, for the reason shown.
+  const upToDate = updateView(known({ ...IDLE, offer: null }), null, false, 'UTC');
+  assert.deepEqual([upToDate.title, upToDate.status.label, upToDate.status.tone], ['Update & restart · up to date', 'Up to date', 'good']);
+  assert.deepEqual([refused.title, refused.status.label, refused.status.tone], ['Update & restart · idle', 'Idle', 'muted']);
   const fresh = updateView(known({ ...IDLE, offer: null, checkedAt: null, current: null }), null, false, 'UTC');
   assert.match(fresh.noOffer?.text ?? '', /hasn't been checked yet/);
   assert.equal(fresh.checked, 'not yet');

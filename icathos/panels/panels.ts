@@ -195,7 +195,7 @@ export function approvalCounts(s: ReadonlyApprovalsSnapshot | null): { inFeed: b
 export function updateButton(f: UpdateFacts): { reason: string | null; text: string } {
   return { reason: buttonReason(f), text: buttonText(f.update) };
 }
-export const APPROVALS_UNAVAILABLE ="Approvals aren't in the feed yet, so there is no count and no tray to open.";
+export const APPROVALS_UNAVAILABLE = "Approvals aren't in the feed yet, so there is no count and no tray to open.";
 
 export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels {
   const now = opts.now ?? (() => Date.now());

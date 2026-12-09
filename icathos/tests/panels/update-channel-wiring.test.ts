@@ -143,16 +143,39 @@ test('Update & restart: off without the live feed; on with it, the typed short S
       };
       out.idle = await sendWith('idle', 'cccccc', 'ccccccc');
       out.now = await sendWith('now', SHA, ' CCCCCCC ');
+
+      // After a send both buttons may be off, so focus is on the answer box (it stays focusable) and the screen's
+      // Escape still works. Once the feed moves on from where it was answered, the old answer is dimmed as earlier.
+      const resultBox = root.querySelector('.ics-result');
+      out.afterSend = { focusResult: document.activeElement === resultBox, freshFirst: resultBox.dataset.stale === undefined };
+      facts = { known: true, update: { ...IDLE, state: 'preparing', sha: SHA, message: 'Building and testing ccccccc.' } };
+      notify();
+      out.afterSend.dimmed = resultBox.dataset.stale === '' && /an earlier answer/.test(resultBox.textContent);
+      out.afterSend.stillFocused = document.activeElement === resultBox;
+      out.afterSend.buttonsOff = root.querySelector('[data-action="idle"]').disabled && root.querySelector('[data-action="now"]').disabled;
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      out.afterSend.screen = panels.screen;
+      out.afterSend.focusButton = document.activeElement === button;
+      panels.showScreen('update');
       out.midTurn = FIXTURE_SNAPSHOT.workers.filter((w) => w.state === 'working' || w.state === 'needs-you').map((w) => w.name);
 
-      // Escape closes a sheet, not the screen; then Escape closes the screen and focus returns to the button.
+      // The sheet's top-right ✕ closes it (AGENTS.md: every modal has one), and focus goes back where it was.
       facts = { known: true, update: { ...IDLE } };
       notify();
-      root.querySelector('[data-action="idle"]').click();
-      const box = root.querySelector('.ics-sheet-box');
-      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-      out.escSheet = { sheetHidden: root.querySelector('.ics-sheet').hidden, screen: panels.screen };
-      root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      const idleBtn = root.querySelector('[data-action="idle"]');
+      idleBtn.click();
+      const x = root.querySelector('.ics-sheet-box [data-sheet="close"]');
+      const xr = x.getBoundingClientRect();
+      const br = root.querySelector('.ics-sheet-box').getBoundingClientRect();
+      out.closeX = { text: x.textContent, label: x.getAttribute('aria-label'), topRight: xr.top - br.top < 24 && br.right - xr.right < 24 && xr.left > br.left + br.width / 2 };
+      x.click();
+      Object.assign(out.closeX, { sheetHidden: root.querySelector('.ics-sheet').hidden, screen: panels.screen, focus: document.activeElement === idleBtn });
+
+      // Escape closes a sheet, not the screen; then Escape closes the screen and focus returns to the button.
+      idleBtn.click();
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      out.escSheet = { sheetHidden: root.querySelector('.ics-sheet').hidden, screen: panels.screen, focus: document.activeElement === idleBtn };
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       out.escScreen = { screen: panels.screen, focus: document.activeElement === button };
 
       // The feed moves on: the screen follows it while open.
@@ -188,11 +211,13 @@ test('Update & restart: off without the live feed; on with it, the typed short S
     liveSource: true,
     waiting: { disabled: true, why: true },
     handRun: { disabled: true, why: true },
-    offered: { disabled: false, text: 'Update & restart · ready' },
-    opened: { screen: 'update', expanded: 'true', focusBack: true, title: 'Update & restart · ready', installed: 'aaaaaaa', commits: ['cccccccfeat: a change', 'bbbbbbbfix: another'] },
+    offered: { disabled: false, text: 'Update & restart · ccccccc' },
+    opened: { screen: 'update', expanded: 'true', focusBack: true, title: 'Update & restart · ccccccc offered', installed: 'aaaaaaa', commits: ['cccccccfeat: a change', 'bbbbbbbfix: another'] },
     idle: { enabled: true, initiallyDisabled: true, wrongDisabled: true, ready: true, sentBeforeClick: 0, sent: 1, closed: true, code: 'not-owner' },
     now: { enabled: true, initiallyDisabled: true, wrongDisabled: true, ready: true, sentBeforeClick: 0, sent: 1, closed: true, code: 'accepted' },
-    escSheet: { sheetHidden: true, screen: 'update' },
+    afterSend: { focusResult: true, freshFirst: true, dimmed: true, stillFocused: true, buttonsOff: true, screen: null, focusButton: true },
+    closeX: { text: '✕', label: 'Close', topRight: true, sheetHidden: true, screen: 'update', focus: true },
+    escSheet: { sheetHidden: true, screen: 'update', focus: true },
     escScreen: { screen: null, focus: true },
     following: { title: 'Update & restart · waiting for workers to finish their turn', waitingOn: ['Ada', 'Bo'], status: 'ccccccc is built and tested. Waiting until no worker is mid-turn: Ada, Bo.', idleDisabled: true, button: 'Updating…', buttonDisabled: false },
     afterDestroy: 0,
