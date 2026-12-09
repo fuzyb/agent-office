@@ -65,7 +65,7 @@ source: the one-click launcher design (Sky's path OK on fuzyb/ai-operations-hq#2
    - **Electron's program.** `npm ci` doesn't fetch it: Electron 45's npm package has no install script, and fetches its program (`dist\electron.exe`, named by `path.txt`) only on first use, which a staged release never gives it. So, right after `npm ci` in `icathos`, the script runs **the electron package's own `install.js`** with `-Node` (owner-run, like `npm ci`; it downloads about 100 MB from Electron's own releases). Both files must be there before anything is stored, or the script stops, recorded.
    - **A store made before this step** (it has the package set but not the program) gets the same download, in the store, before the release is linked. `-Update` does this too.
 5. **Build and test** with the release's own `defaultSteps` (`icathos/launcher/release.ts`). A failure is recorded and stops the install.
-6. **The launcher.** The release's built `icathos\dist\launcher\*.js` is copied to `launcher\`. `Icathos.exe` is compiled there from the release's `icathos\launcher\owner\IcathosLauncher.cs` with Windows' own C# compiler (`csc.exe /target:winexe`: a windowless program). Then `launcher.json` is written.
+6. **The launcher.** The release's built `icathos\dist\launcher\*.js` is copied to `launcher\`. `Icathos.exe` is compiled there from the release's `icathos\launcher\owner\IcathosLauncher.cs` with Windows' own C# compiler (`csc.exe /target:winexe`: a windowless program). It carries the Icathos crystal-obelisk icon (`/win32icon:` with the release's own `src\client\public\assets\icathos-v1\icathos.ico`), so the desktop and taskbar shortcuts, which set no icon of their own, show it. If that file is missing, `Icathos.exe` is built without an icon and the script prints a `WARNING`, rather than stopping over something cosmetic. Then `launcher.json` is written.
 7. **Last, `current.json`** `{sha, previous: null}`. Until it is written, nothing counts as installed, so a failed run can simply be run again once the cause is fixed.
 
 **`-Update`** (Icathos closed): steps 2 to 5 for the new `-Sha`, then `current.json` switches to it, with the old release as `previous`. **The next click is gated:** the launcher starts the new release, checks it, and goes back to the previous one by itself if it doesn't start. The launcher folder isn't changed.
@@ -126,6 +126,7 @@ It **never writes** `launcher.json` (the `data-s4` binding stays), `current.json
 - A release that was rolled back before is refused until main moves.
 - If the store lacks Electron's program, it is fetched there (see section 2, step 4).
 - `-Update` doesn't change the launcher folder (`main.js`, `Icathos.exe`). For a launcher change, run `-RefreshLauncher` after it (below).
+- **The Icathos icon on a PC installed before it:** `-Update` to a release that has it, then `-RefreshLauncher`; the recompiled `Icathos.exe` carries the icon. If a shortcut still shows the old icon (Windows caches icons), unpin it and pin Icathos again, or sign out and back in.
 
 **`-Rollback`**, with Icathos closed:
 

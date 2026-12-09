@@ -10,7 +10,9 @@
 //   3. Asks whether the office on the port is this launcher's own (attach.ts): spawn, attach, or refuse.
 //   4. Starts the current release (stub.ts `launch`: gated, with rollback, when it was just switched to).
 //   5. Stays resident while the app is open: it holds the shell's stdout pipe (the gate's and pid's lines) and stdin
-//      (focus), and passes each focus request on. When the shell exits, it releases the lock and exits.
+//      (focus, and quit for an update), and passes each focus request on. A restart request from the office's update
+//      (supervise.ts, L8) is judged, and a valid one closes the app, switches the release and starts it gated. When
+//      the shell exits by itself, it releases the lock and exits, stopping nothing.
 //
 // Talking to Icathos.exe: exactly ONE line on stdout, as soon as the outcome is known, and nothing after it:
 //   `ICATHOS_LAUNCH ok <started|focused|busy|handed-off>`   the app is (or will be) on screen;
@@ -24,10 +26,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decideOffice, nodeAttachDeps, type OfficeDecision } from './attach.js';
 import { launcherConfigFile, officeDataDir, readLauncherConfig, type ConfigResult } from './config.js';
-import { BOOT_SLACK_MS, nodeLockEnv, pidRuns } from './lock.js';
+import { nodeLockEnv, pidRuns } from './lock.js';
 import { redact } from './process.js';
 import { launcherHome, type LauncherHome } from './release.js';
 import { electronExe, launch, nodeStubDeps, SHELL_FOCUS_LINE, type LaunchOutcome, type ShellOptions, type SpawnFailure, type Started, type StubDeps } from './stub.js';
+import { parseHolder, readMainTip, restartSupervisor, supervisorLive, takeSupervisorLock, type Holder, type Supervisor } from './supervise.js';
+
+export { supervisorLive };
 
 /** The handshake line's prefix (Icathos.exe reads exactly one such line). */
 export const HANDSHAKE = 'ICATHOS_LAUNCH';
@@ -91,39 +96,18 @@ export interface MainDeps {
   exists(file: string): boolean;
   /** Run `fn` every `ms` until the returned function is called. */
   every(ms: number, fn: () => void): () => void;
+  /** The cache clone's main tip now, for judging a restart request (supervise.ts); default: git, no fetch. */
+  tip?(cacheRepo: string): Promise<string | null>;
 }
 
 // ── The launcher home's files ───────────────────────────────────────────────────
 
-interface Holder {
-  pid: number;
-  boot: number;
-  at: number;
-}
-
 function readHolder(file: string): Holder | null {
   try {
-    const v = JSON.parse(readFileSync(file, 'utf8')) as Partial<Holder> | null;
-    if (!v || !Number.isSafeInteger(v.pid) || (v.pid as number) <= 0 || typeof v.boot !== 'number' || typeof v.at !== 'number') return null;
-    return { pid: v.pid as number, boot: v.boot, at: v.at };
+    return parseHolder(readFileSync(file, 'utf8'));
   } catch {
     return null;
   }
-}
-
-function createExclusive(file: string, text: string): boolean {
-  let fd: number;
-  try {
-    fd = openSync(file, 'wx', 0o600);
-  } catch {
-    return false;
-  }
-  try {
-    writeSync(fd, text);
-  } finally {
-    closeSync(fd);
-  }
-  return true;
 }
 
 const exists = (file: string) => {
@@ -135,46 +119,20 @@ const exists = (file: string) => {
   }
 };
 
-/** Whether the supervisor file names a launcher that is running now (same boot, live pid). */
-export function supervisorLive(h: Holder | null, d: Pick<MainDeps, 'pidRuns' | 'boot'>): boolean {
-  return h !== null && Math.abs(h.boot - d.boot()) <= BOOT_SLACK_MS && d.pidRuns(h.pid);
-}
-
 /**
- * Take the supervisor lock: 'mine', or 'held' by a live launcher. A lock from a launcher that no longer runs (or from
- * before a reboot) is removed and taken; of two launchers that both find it stale, only one creates the new file.
+ * Take the supervisor lock: 'mine', or 'held' by a live launcher. With lock.ts's takeover rules (supervise.ts
+ * takeSupervisorLock): a lock still being written counts as held, and a stale one (its launcher no longer runs, or it
+ * is from before a reboot) is moved aside atomically, so two launchers that both find it stale never remove each
+ * other's fresh lock.
  */
 export function takeSupervisor(home: string, d: Pick<MainDeps, 'pid' | 'pidRuns' | 'boot' | 'now'>): 'mine' | 'held' {
-  mkdirSync(home, { recursive: true });
-  const file = path.join(home, SUPERVISOR_FILE);
-  const text = `${JSON.stringify({ pid: d.pid, boot: d.boot(), at: d.now() })}\n`;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    if (createExclusive(file, text)) return 'mine';
-    if (supervisorLive(readHolder(file), d)) return 'held';
-    try {
-      unlinkSync(file);
-    } catch {
-      /* another launcher removed it first */
-    }
-  }
-  return createExclusive(file, text) ? 'mine' : 'held';
+  return takeSupervisorLock(path.join(home, SUPERVISOR_FILE), d);
 }
 
 /** Remove the supervisor lock if it is still this launcher's. */
 export function releaseSupervisor(home: string, pid: number): void {
   const file = path.join(home, SUPERVISOR_FILE);
   if (readHolder(file)?.pid !== pid) return;
-  try {
-    unlinkSync(file);
-  } catch {
-    /* gone already */
-  }
-}
-
-/** Remove a dead launcher's lock, only if it is still exactly the one judged dead. */
-function clearDeadSupervisor(home: string, d: Pick<MainDeps, 'pidRuns' | 'boot'>): void {
-  const file = path.join(home, SUPERVISOR_FILE);
-  if (supervisorLive(readHolder(file), d)) return;
   try {
     unlinkSync(file);
   } catch {
@@ -233,6 +191,7 @@ export function homeOf(launcherDir: string): LauncherHome | null {
 
 /** Run the launcher once; the exit code. Writes exactly one handshake line through `say`. */
 export async function runLauncher(d: MainDeps): Promise<number> {
+  const since = d.now();
   let said = false;
   const say = (line: string) => {
     if (said) return;
@@ -259,16 +218,18 @@ export async function runLauncher(d: MainDeps): Promise<number> {
       return 0;
     }
     d.log("the running launcher didn't take the focus request; checking whether it still runs");
-    clearDeadSupervisor(home.home, d);
+    // Taken over only if it is stale by lock.ts's rules (supervise.ts); a live or still-being-written lock stands.
     if (takeSupervisor(home.home, d) === 'held') return fail(MESSAGES.startingAlready);
   }
 
   let shell: Started | null = null;
+  let supervisor: Supervisor | null = null;
   const stopWatch = d.every(FOCUS_POLL_MS, () => {
     if (takeFocusRequest(home.home)) {
       const sent = shell?.send(SHELL_FOCUS_LINE) ?? false;
       d.log(sent ? 'focus passed to the app' : 'focus request taken; no app to pass it to yet');
     }
+    supervisor?.poll();
   });
   try {
     const decision = await d.decide(officeDataDir(c), c.port);
@@ -311,6 +272,17 @@ export async function runLauncher(d: MainDeps): Promise<number> {
       throw e;
     }
     d.log(`launch: ${out.kind}`);
+    // Resident for the app: focus, and the update's restart (supervise.ts). Attached: an ungated start after an attach
+    // decision, so the app runs on an office this launcher didn't start. Such an office is never switched.
+    const resident = (child: Started, attached: boolean): Promise<number> => {
+      const s = restartSupervisor({
+        home, attached, since, now: d.now, sleep: d.sleep, get: base.gate.get, tip: d.tip ?? readMainTip, exists: d.exists, log: d.log,
+        relaunch: () => d.launch(deps), failed: () => spawnFailed !== null,
+      });
+      supervisor = s;
+      s.poll();
+      return s.resident(child);
+    };
     switch (out.kind) {
       case 'no-release':
         return fail(MESSAGES.noRelease);
@@ -324,10 +296,11 @@ export async function runLauncher(d: MainDeps): Promise<number> {
         return 0;
       case 'rolled-back':
         if (!out.child) return fail(MESSAGES.rolledBackNotStarted(out.banner));
-        return await untilExit(out.child, d, () => spawnFailed);
+        return await resident(out.child, false);
       case 'started':
+        return await resident(out.child, decision.kind === 'attach');
       case 'kept':
-        return await untilExit(out.child, d, () => spawnFailed);
+        return await resident(out.child, false);
     }
   } finally {
     stopWatch();
@@ -337,13 +310,6 @@ export async function runLauncher(d: MainDeps): Promise<number> {
 
 /** A release without its Electron program: thrown before anything is started, answered as MESSAGES.noElectron. */
 class NoElectron extends Error {}
-
-async function untilExit(child: Started, d: Pick<MainDeps, 'log'>, failed: () => SpawnFailure | null): Promise<number> {
-  const code = await new Promise<number | null>((resolve) => child.onExit(resolve));
-  if (failed()) return 1; // never started: already logged and said, with its reason
-  d.log(`the app closed (exit ${code})`);
-  return 0;
-}
 
 // ── The real world ──────────────────────────────────────────────────────────────
 
