@@ -36,8 +36,9 @@
        install made before this step) gets the same download, there, before the release is linked.
     5. Build and test with the release's own defaultSteps (release.ts). A failure stops here, recorded.
     6. The launcher: the release's built icathos\dist\launcher\*.js is copied to launcher\, Icathos.exe is
-       compiled from the release's icathos\launcher\owner\IcathosLauncher.cs with -Csc, and launcher.json is
-       written (officeHome, port, node, and projectsDir only if given: paths and a port, no secrets).
+       compiled from the release's icathos\launcher\owner\IcathosLauncher.cs with -Csc, carrying the release's
+       Icathos icon (src\client\public\assets\icathos-v1\icathos.ico; without that file it is built with no
+       icon and a WARNING), and launcher.json is written (officeHome, port, node, and projectsDir only if given: paths and a port, no secrets).
     7. Last, current.json {sha, previous: null}. Until this is written, nothing counts as installed, so a
        failed run can simply be run again.
 
@@ -454,7 +455,17 @@ function Install-LauncherFiles([string]$FromRelease, [string]$RecordFrom, [strin
   New-Item -ItemType Directory -Force -Path $LauncherDir | Out-Null
   $exePath = Join-Path $LauncherDir 'Icathos.exe'
   $newExe = Join-Path $LauncherDir 'Icathos.new.exe'
-  $res = Invoke-Tool $Csc @('/nologo', '/target:winexe', '/optimize+', "/out:$newExe", $stub) $LauncherDir
+  # The Icathos icon (the brand's crystal obelisk) from the same release. The launcher works without it, so a missing
+  # icon builds Icathos.exe without one, with a warning, instead of stopping (a first install has built and tested by
+  # now, and a stop would leave nothing installed for a cosmetic reason).
+  $icon = Join-Path $FromRelease 'src\client\public\assets\icathos-v1\icathos.ico'
+  $cscArgs = @('/nologo', '/target:winexe', '/optimize+', "/out:$newExe")
+  if (Test-Path -LiteralPath $icon -PathType Leaf) {
+    $cscArgs += "/win32icon:$icon"
+  } else {
+    Write-Host "WARNING: the Icathos icon $icon was not found, so Icathos.exe is built without it (the shortcuts show a plain program icon)."
+  }
+  $res = Invoke-Tool $Csc ($cscArgs + @($stub)) $LauncherDir
   if ($res.Code -ne 0 -or -not (Test-Path -LiteralPath $newExe -PathType Leaf)) {
     Add-Record $RecordFrom $RecordTo 'compile-launcher' 'failed' 'csc failed' $res.Code
     Stop-Install "the C# compiler could not build Icathos.exe: $(First-Line $res)"
