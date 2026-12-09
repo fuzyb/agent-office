@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -80,7 +80,12 @@ test('generated hooks execute through the native shell with spaced Unicode and a
       assert.equal(launched.env?.AGENT_OFFICE_CODEX_HOOK, file);
       const pathValue = Object.entries(launched.env!).find(([key]) => key.toUpperCase() === 'PATH')![1];
       assert.equal(pathValue?.split(path.delimiter)[0], path.dirname(process.execPath));
+      assert.equal(launched.env?.NoDefaultCurrentDirectoryInExePath, '1');
+      // A stand-in node.exe in the hook's working folder (Windows' harmless hostname program): cmd must not run it.
+      copyFileSync(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'HOSTNAME.EXE'), path.join(dir, 'node.exe'));
     }
+    // The inherited environment without the guard, so only the provider's env can be what sets it.
+    const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== 'nodefaultcurrentdirectoryinexepath'));
     const shells = windows ? ['cmd', 'powershell'] : ['sh'];
     for (const bom of ['', '\uFEFF']) for (const shell of shells) for (const event of ['SessionStart', 'UserPromptSubmit', 'Stop']) {
       const config = args[CODEX_HOOK_EVENTS.indexOf(event as typeof CODEX_HOOK_EVENTS[number]) * 2 + 1];
@@ -90,8 +95,9 @@ test('generated hooks execute through the native shell with spaced Unicode and a
       const shellArgs = shell === 'cmd' ? ['/C', `"${command}"`] : shell === 'powershell' ? ['-NoProfile', '-NonInteractive', '-Command', command] : ['-c', command];
       const child = spawn(program, shellArgs, {
           windowsVerbatimArguments: shell === 'cmd',
+          cwd: dir,
           env: {
-            ...process.env,
+            ...inherited,
             ...launched.env,
             AGENT_OFFICE_HOOK_URL: `http://127.0.0.1:${address.port}`,
             AGENT_OFFICE_HOOK_TOKEN: 'test-token',

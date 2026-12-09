@@ -98,10 +98,16 @@ export const codex: ProviderAdapter<CodexState, CodexSetup> = {
     if (resumeSessionId) args.push('resume', resumeSessionId);
     if (prompt) args.push('--', prompt);
     tracker(h.state).clear();
-    // Codex can execute Windows hooks through cmd or its PowerShell environment executor.
+    // Codex can execute Windows hooks through cmd or its PowerShell environment executor. cmd looks for a bare
+    // `node.exe` in the current folder (the worker's worktree) before PATH unless NoDefaultCurrentDirectoryInExePath is
+    // set, so it is set: a node.exe on a checked-out branch never runs in place of the office's Node at a hook.
     const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH';
     const env = process.platform === 'win32'
-      ? { [pathKey]: [path.dirname(process.execPath), process.env[pathKey]].filter(Boolean).join(path.delimiter), AGENT_OFFICE_CODEX_HOOK: setup.hook }
+      ? {
+          [pathKey]: [path.dirname(process.execPath), process.env[pathKey]].filter(Boolean).join(path.delimiter),
+          AGENT_OFFICE_CODEX_HOOK: setup.hook,
+          NoDefaultCurrentDirectoryInExePath: '1',
+        }
       : undefined;
     return { args, rotateToken: true, env };
   },
