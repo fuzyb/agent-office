@@ -20,6 +20,10 @@
 // Stage 4: the Approvals tray (./tray/), the Ledger (./ledger/) and Sites (./sites/) open over the map the same
 // way, from the top bar's Approvals button, its usage bars and its Sites tab, each only when the host gives it a
 // source (`approvals`, `ledger`, `sites`). Each screen shows only what its source reports; nothing is read here.
+//
+// Terminals and hiring PR-E: the top bar's Hire opens the Hire sheet (./hiring/) from the `hiring` source. Like Sites
+// after fuzyb/agent-office#93, only a live source (`live: true`) gets the hire channel, and only then does Send home
+// use `onCommand`; with any other source both are off with "This is the labelled fixture: nothing is sent".
 import { mountBoard } from '../board/index.js';
 import type { ReadonlyApprovalsSnapshot } from '../api/approvals.js';
 import type { LedgerPeriod } from '../api/usage.js';
@@ -31,6 +35,9 @@ import { siteChannel } from './sites/client.js';
 import type { ApprovalChannel } from './tray/client.js';
 import { mountTray, type Tray } from './tray/tray.js';
 import { buttonReason, buttonText, mountUpdate, updateChannel, type UpdateFacts, type UpdatePanel } from './update/update.js';
+import { mountHiring, type HiringPanel } from './hiring/hiring.js';
+import { HIRE_FIXTURE, HIRE_NO_SOURCE, hireButtonReason } from './hiring/view.js';
+import { hireChannel, type HiringRead } from './worker-client.js';
 import { createChatBar, type TalkChannel } from './chatbar.js';
 import { NO_OFFICE, sendControl, sendTalk, type ControlChannel, type FetchLike } from './talk-client.js';
 import type { SyncStatus } from '../api/client.js';
@@ -105,6 +112,21 @@ export interface PanelsOptions {
    * Update screen once it is known to be there. Absent (the fixture feed, a preview): the button is off, with why.
    */
   update?: UpdateSource;
+  /**
+   * What the office offers for hiring (GET /api/icathos/hiring, through the host's source): the top bar's Hire opens
+   * the Hire sheet once it answers. Only a live source gets the hire channel, and Send home its `onCommand`.
+   * Absent: Hire is off, with why.
+   */
+  hiring?: HiringSource;
+}
+
+export interface HiringSource {
+  state(): HiringRead;
+  subscribe(fn: () => void): () => void;
+  /** Read again now (the sheet opening, an answer coming back). */
+  refresh?(): void;
+  /** Only the live feed's source may be given a command channel (the fuzyb/agent-office#93 rule). */
+  live?: boolean;
 }
 
 export interface UpdateSource {
@@ -135,7 +157,7 @@ export interface SitesSource {
 }
 
 /** The screens that open over the map. */
-export type Screen = 'board' | 'approvals' | 'ledger' | 'sites' | 'update';
+export type Screen = 'board' | 'approvals' | 'ledger' | 'sites' | 'update' | 'hiring';
 
 /** This page's way to the office's command route (a browser's, or the desktop shell's forward), or why there is none. */
 function officeFetch(): FetchLike | { unavailable: string } {
@@ -222,9 +244,13 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
     onLedger: opts.ledger ? () => showScreen('ledger') : undefined,
     onSites: opts.sites ? () => showScreen('sites') : undefined,
     onUpdate: opts.update ? () => showScreen('update') : undefined,
+    hireUnavailable: HIRE_NO_SOURCE,
+    onHire: opts.hiring ? () => showScreen('hiring') : undefined,
   });
 
-  const send = opts.onCommand ? (c: Command) => opts.onCommand!(c) : undefined;
+  // With a hiring source that isn't the live feed's (the labelled fixture), nothing is sent: Send home is off too.
+  const fixture = opts.hiring !== undefined && opts.hiring.live !== true;
+  const send = opts.onCommand && !fixture ? (c: Command) => opts.onCommand!(c) : undefined;
   // The briefing on show: the morning rundown or the evening wrap-up by the owner's clock, until the
   // owner picks one with the panel's switch.
   let kind: RundownKind | null = null;
@@ -234,7 +260,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
   });
   const chat = createChatBar(opts.talk ?? defaultTalk());
   const viewer = createMediaViewer();
-  const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit'), onMedia: (items, i, opener) => viewer.open(items, i, opener), control: opts.control ?? defaultControl() });
+  const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit'), onMedia: (items, i, opener) => viewer.open(items, i, opener), control: opts.control ?? defaultControl(), commandUnavailable: fixture ? HIRE_FIXTURE : undefined });
 
   const origin = h('div', { class: 'icp-origin', role: 'note', hidden: true });
   const root = h('div', { class: 'icp-overlay', 'data-icathos-panels': '' }, topbar.el, origin, left.el, card.el, chat.el, viewer.el);
@@ -271,12 +297,26 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
   const updatePanel: UpdatePanel | null = opts.update
     ? mountUpdate(root, { onBack: () => showScreen(null), channel: opts.update.live === true ? updateChannel(fetch) : undefined, midTurn: midTurnNames, timeZone: tz, reducedMotion: opts.reducedMotion })
     : null;
+  // Hire (PR-E): the hire channel only with the live feed's source (the fuzyb/agent-office#93 rule, as Sites).
+  // An accepted hire is NOT hired on screen until the feed shows the worker: then the sheet closes and selects it.
+  let accepted: string | null = null;
+  const hiringPanel: HiringPanel | null = opts.hiring
+    ? mountHiring(root, {
+      onClose: () => showScreen(null),
+      channel: opts.hiring.live === true ? hireChannel(fetch) : undefined,
+      onAccepted: (w) => {
+        accepted = w.id;
+        arrivals();
+      },
+      onAnswered: () => opts.hiring?.refresh?.(),
+    })
+    : null;
   const screenRoot = (s: Screen): HTMLElement | null =>
-    s === 'board' ? board.root : s === 'approvals' ? (tray?.root ?? null) : s === 'ledger' ? (ledgerPanel?.root ?? null) : s === 'sites' ? (sitesPanel?.root ?? null) : (updatePanel?.root ?? null);
+    s === 'hiring' ? (hiringPanel?.root ?? null) : s === 'board' ? board.root : s === 'approvals' ? (tray?.root ?? null) : s === 'ledger' ? (ledgerPanel?.root ?? null) : s === 'sites' ? (sitesPanel?.root ?? null) : (updatePanel?.root ?? null);
   // Where each screen opens from (focus goes back there when it closes).
   const opener = (s: Screen): HTMLElement | null =>
-    s === 'board' ? topbar.boardTab : s === 'approvals' ? topbar.approvalsButton : s === 'ledger' ? topbar.ledgerEntry : s === 'sites' ? topbar.sitesTab : topbar.updateButton;
-  for (const s of ['board', 'approvals', 'ledger', 'sites', 'update'] as const) {
+    s === 'hiring' ? topbar.hireButton : s === 'board' ? topbar.boardTab : s === 'approvals' ? topbar.approvalsButton : s === 'ledger' ? topbar.ledgerEntry : s === 'sites' ? topbar.sitesTab : topbar.updateButton;
+  for (const s of ['board', 'approvals', 'ledger', 'sites', 'update', 'hiring'] as const) {
     const r = screenRoot(s);
     if (!r) continue;
     r.hidden = true;
@@ -295,6 +335,21 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
     render();
     if (open === 'update') updatePanel?.update(opts.update!.state());
   });
+  const stopHiring = opts.hiring?.subscribe(() => {
+    render();
+    hiringPanel?.update(opts.hiring!.state(), district);
+  });
+
+  /** The accepted hire, once the feed shows it: the sheet starts afresh, closes if open, and the map selects it. */
+  function arrivals(): void {
+    if (!accepted || !state?.workers.some((w) => w.id === accepted)) return;
+    const id = accepted;
+    accepted = null;
+    hiringPanel?.arrived(id);
+    if (open === 'hiring') showScreen(null);
+    if (opts.onSelectWorker) opts.onSelectWorker(id);
+    else select(id);
+  }
 
   /** The map's workers mid-turn now (working, or waiting on the owner), named in Update now's sheet. */
   function midTurnNames(): string[] {
@@ -319,6 +374,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       ledgerPanel.update(ledgerPanel.period, opts.ledger.ask(ledgerPanel.period));
     } else if (s === 'sites' && sitesPanel && opts.sites) sitesPanel.update(opts.sites.state());
     else if (s === 'update' && updatePanel && opts.update) updatePanel.update(opts.update.state());
+    else if (s === 'hiring' && hiringPanel && opts.hiring) hiringPanel.update(opts.hiring.state(), district);
   }
 
   function showScreen(next: Screen | null): void {
@@ -338,7 +394,10 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       screenRoot(next)!.hidden = false;
       opener(next)?.setAttribute('aria-expanded', 'true');
       if (next === 'board') board.focus();
-      else (screenRoot(next)!.querySelector('.ict-back, .icl-back, .ics-back') as HTMLElement | null)?.focus();
+      else if (next === 'hiring') {
+        opts.hiring?.refresh?.(); // the seats and worker count as they are now
+        hiringPanel?.focus();
+      } else (screenRoot(next)!.querySelector('.ict-back, .icl-back, .ics-back') as HTMLElement | null)?.focus();
     } else if (prev) {
       opener(prev)?.focus();
     }
@@ -368,6 +427,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       usage: state ? usageViews(state.usage, t, tz) : null,
       approvals: opts.approvals ? approvalCounts(opts.approvals.state()) : undefined,
       update: opts.update ? updateButton(opts.update.state()) : undefined,
+      hire: opts.hiring ? { reason: hireButtonReason(opts.hiring, opts.hiring.state()) } : undefined,
     });
     // The team channel and the Approvals count are "not in the feed yet" (feed-labels.ts).
     const shownKind = kind ?? defaultKind(t, tz);
@@ -427,6 +487,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       render();
       board.update(s, st);
       if (open && open !== 'board') refreshScreen(open);
+      arrivals();
     },
     updateTrack(t, st) {
       track = t;
@@ -460,6 +521,8 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       ledgerPanel?.destroy();
       sitesPanel?.destroy();
       updatePanel?.destroy();
+      stopHiring?.();
+      hiringPanel?.destroy();
       root.remove();
     },
   };

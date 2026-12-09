@@ -7,7 +7,9 @@
 //   "not in the feed yet" when the office's feed has no approvals list;
 // - the usage bars open the Ledger (they are its way in, as the plan has it);
 // - the Sites tab opens the Sites panel;
-// - Update & restart opens the Update screen, once the office's update service is known to be there (L7).
+// - Update & restart opens the Update screen, once the office's update service is known to be there (L7);
+// - Hire opens the Hire sheet (terminals and hiring PR-E) once the live feed's hiring read answers; otherwise it is
+//   off, with why (the labelled fixture, not the owner, no office).
 import type { SyncStatus } from '../api/client.js';
 import type { DistrictView } from './derive.js';
 import { brandMark, h, markUnavailable, setAttrs, setText, uid } from './dom.js';
@@ -34,6 +36,8 @@ export interface TopBarModel {
    * screen) and its text. Absent: no source (the button stays off with `updateUnavailable`).
    */
   update?: { reason: string | null; text: string };
+  /** Hire, when the host gives a hiring source: why the button is off (null: it opens the Hire sheet). */
+  hire?: { reason: string | null };
 }
 
 export interface TopBarOptions {
@@ -52,6 +56,10 @@ export interface TopBarOptions {
   onLedger?(): void;
   /** The Sites tab was pressed: open the Sites panel. Absent: no Sites tab. */
   onSites?(): void;
+  /** Why Hire is disabled without a hiring source. */
+  hireUnavailable?: string;
+  /** Hire was pressed: open the Hire sheet. Absent: the button is off, with `hireUnavailable`. */
+  onHire?(): void;
 }
 
 export interface TopBar {
@@ -64,6 +72,8 @@ export interface TopBar {
   ledgerEntry: HTMLElement;
   /** Update & restart, so focus can come back to it when the Update screen closes. */
   updateButton: HTMLButtonElement;
+  /** Hire, so focus can come back to it when the Hire sheet closes. */
+  hireButton: HTMLButtonElement;
   update(m: TopBarModel): void;
 }
 
@@ -171,6 +181,15 @@ export function createTopBar(opts: TopBarOptions): TopBar {
     update.addEventListener('click', () => !update.disabled && opts.onUpdate?.());
   }
 
+  // Hire (PR-E): off with its reason until the host's hiring source says it may open the Hire sheet (update below).
+  const hireNote = h('span', { class: 'icp-sr', id: uid('icp-hire-why') });
+  const hire = h('button', { type: 'button', class: 'icp-hire', 'data-action': 'hire' }, 'Hire');
+  markUnavailable(hire, opts.hireUnavailable ?? 'Hire is not available here.', hireNote);
+  if (opts.onHire) {
+    setAttrs(hire, { 'aria-expanded': 'false' });
+    hire.addEventListener('click', () => !hire.disabled && opts.onHire?.());
+  }
+
   // The mockup's "Task board" tab (idea from the Scene desk's icathos/scene-hud hud.ts): it opens the
   // Task board screen (../board/) over the map; the board's "Back to map" closes it again.
   const board = h('button', { type: 'button', class: 'icp-board-tab', 'aria-expanded': 'false' }, 'Task board');
@@ -194,6 +213,8 @@ export function createTopBar(opts: TopBarOptions): TopBar {
     usageGroup,
     approvals,
     approvalsNote,
+    hire,
+    hireNote,
     update,
     updateNote,
   );
@@ -208,6 +229,7 @@ export function createTopBar(opts: TopBarOptions): TopBar {
     sitesTab: sites,
     ledgerEntry: usage.claude.el,
     updateButton: update,
+    hireButton: hire,
     update(m) {
       // Fail closed: only exactly `live` drops the badge. Anything else is said plainly; the figures
       // below are then the last synced ones (or none).
@@ -268,6 +290,11 @@ export function createTopBar(opts: TopBarOptions): TopBar {
         setText(update, m.update.text);
         markUnavailable(update, m.update.reason, updateNote);
         if (!m.update.reason) setAttrs(update, { title: `${m.update.text}: opens the Update screen.` });
+      }
+
+      if (opts.onHire && m.hire) {
+        markUnavailable(hire, m.hire.reason, hireNote);
+        if (!m.hire.reason) setAttrs(hire, { title: 'Hire an agent: opens the Hire sheet.' });
       }
 
     },

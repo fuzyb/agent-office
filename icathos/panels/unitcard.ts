@@ -14,7 +14,9 @@
 //   the feed reporting the worker `paused` (stage.ts), so the status line says "Pause accepted", not
 //   "Paused".
 // - Send home sends `worker.send-home` after a second, confirming press; disabled without a
-//   command channel. Every result, including a refusal, is said in the card's status line.
+//   command channel (with `commandUnavailable` as the reason when the host gives one: the labelled fixture).
+//   Every result, including a refusal, is said in the card's status line. The confirm says the worktree and
+//   branch are kept (D4, terminals and hiring PR-E), and that its turn stops when the unit is mid-turn.
 // Usage is labelled as the provider's, shared by all its workers (feed-labels.ts).
 import type { Command, CommandResult } from '../api/protocol.js';
 import { h, isUnavailable, markUnavailable, setAttrs, setText, uid } from './dom.js';
@@ -27,6 +29,14 @@ import type { ControlChannel, ControlCommand, ControlOutcome } from './talk-clie
 
 export const ASSIGN_UNAVAILABLE = "Assign isn't available yet: the office has no assign command.";
 export const NO_CHANNEL = 'Not connected to a backend yet, so commands cannot be sent.';
+/** Send home from Icathos keeps the worktree and branch (D4): nothing is deleted. */
+export const HOME_KEEPS = 'Its worktree and branch are kept: nothing is deleted.';
+export const TURN_STOPS = "It's mid-turn, so its turn stops.";
+
+/** The Send home confirm: what happens, said before the second press. */
+export function sendHomeConfirmText(name: string, midTurn: boolean): string {
+  return `Press Confirm to send ${name} home. ${HOME_KEEPS}${midTurn ? ` ${TURN_STOPS}` : ''}`;
+}
 
 export interface UnitCardOptions {
   /** Sends a command; absent when there is no command channel (the buttons then say so). */
@@ -37,6 +47,8 @@ export interface UnitCardOptions {
   onMedia(items: MediaItemView[], index: number, opener: HTMLElement): void;
   /** Where Pause and Resume go, or why they can't; absent: they wait for the office (PAUSE_UNAVAILABLE). */
   control?: ControlChannel;
+  /** Why Send home is off when there is no `onCommand` (default: NO_CHANNEL). */
+  commandUnavailable?: string;
 }
 
 export interface UnitCard {
@@ -103,7 +115,7 @@ export function createUnitCard(opts: UnitCardOptions): UnitCard {
   markUnavailable(pause, controlWhy, notes.pause);
   // Pause and Resume share one reason, shown once under the buttons.
   markUnavailable(resume, controlWhy, notes.pause);
-  markUnavailable(home, opts.onCommand ? null : NO_CHANNEL, notes.home);
+  markUnavailable(home, opts.onCommand ? null : (opts.commandUnavailable ?? NO_CHANNEL), notes.home);
 
   const body = h(
     'div',
@@ -165,7 +177,7 @@ export function createUnitCard(opts: UnitCardOptions): UnitCard {
       setText(home, 'Confirm');
       home.classList.add('icp-btn-warn');
       setAttrs(home, { 'aria-label': `Confirm: send ${current.name} home` });
-      setText(status, `Press Confirm to send ${current.name} home.`);
+      setText(status, sendHomeConfirmText(current.name, current.state === 'working' || current.state === 'needs-you'));
       return;
     }
     const target = current;
@@ -173,7 +185,8 @@ export function createUnitCard(opts: UnitCardOptions): UnitCard {
     pending = true;
     setAttrs(home, { 'aria-busy': 'true' });
     try {
-      setText(status, resultText(cmd, target.name, await opts.onCommand(cmd)));
+      const r = await opts.onCommand(cmd);
+      setText(status, r.ok ? `${resultText(cmd, target.name, r)} ${HOME_KEEPS}` : resultText(cmd, target.name, r));
     } catch (e) {
       setText(status, `Couldn't reach the backend: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
