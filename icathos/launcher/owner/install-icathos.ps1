@@ -29,6 +29,11 @@
     4. Packages: if the store has none for this release's lockfiles yet, the owner-run `npm ci` (root, then
        icathos) runs in the release, and the packages are moved into modules\<key>\. Then the release is
        linked to the store with the release's own linkModules (icathos/launcher/release.ts).
+       Electron's program: npm ci doesn't fetch it (Electron 45's package has no install script; it fetches
+       its program on first use). So, after npm ci in icathos, the electron package's own install.js is run
+       with -Node (owner-run, like npm ci; it downloads Electron), and dist\electron.exe and path.txt must be
+       there before the packages are stored. A store that has this package set but not the program (an
+       install made before this step) gets the same download, there, before the release is linked.
     5. Build and test with the release's own defaultSteps (release.ts). A failure stops here, recorded.
     6. The launcher: the release's built icathos\dist\launcher\*.js is copied to launcher\, Icathos.exe is
        compiled from the release's icathos\launcher\owner\IcathosLauncher.cs with -Csc, and launcher.json is
@@ -42,6 +47,12 @@
 
   -Rollback (Icathos closed): current.json goes back to the previous release; the one left is recorded as
   rolled back, so it isn't offered again until main moves.
+
+  -RefreshLauncher (Icathos closed): the launcher folder from the release current.json names, the way the first
+  install fills it: Icathos.exe is compiled from that release's stub source first (a failure changes nothing),
+  then its built icathos\dist\launcher\*.js are copied in and the new Icathos.exe replaces the old. It never
+  writes launcher.json (the office binding stays), current.json (the rollback stays), a release or the store.
+  It is how a launcher change reaches an installed PC: -Update first (to a release that has it), then this.
 
   It never starts, stops or looks at a running program. To check Icathos is closed it only tries to connect to
   the office's port on 127.0.0.1, and asks you to type CLOSED.
@@ -60,23 +71,25 @@
 .EXAMPLE
   .\install-icathos.ps1 -Update -Sha <main tip> -Node '<node.exe>' -Npm '<npm-cli.js>' -LocalAppData $env:LOCALAPPDATA
   .\install-icathos.ps1 -Rollback -LocalAppData $env:LOCALAPPDATA
+  .\install-icathos.ps1 -RefreshLauncher -Csc 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe' -LocalAppData $env:LOCALAPPDATA
 #>
 [CmdletBinding(SupportsShouldProcess = $true, DefaultParameterSetName = 'Install')]
 param(
   [Parameter(Mandatory = $true, ParameterSetName = 'Update')] [switch]$Update,
   [Parameter(Mandatory = $true, ParameterSetName = 'Rollback')] [switch]$Rollback,
+  [Parameter(Mandatory = $true, ParameterSetName = 'Refresh')] [switch]$RefreshLauncher,
   # Every path is required: there are no defaults, so it can never point at a real folder by accident.
   [Parameter(Mandatory = $true, ParameterSetName = 'Install')] [Parameter(Mandatory = $true, ParameterSetName = 'Update')] [string]$Sha,
   [Parameter(Mandatory = $true, ParameterSetName = 'Install')] [string]$OfficeHome,
   [Parameter(Mandatory = $true, ParameterSetName = 'Install')] [int]$Port,
   [Parameter(Mandatory = $true, ParameterSetName = 'Install')] [Parameter(Mandatory = $true, ParameterSetName = 'Update')] [string]$Node,
   [Parameter(Mandatory = $true, ParameterSetName = 'Install')] [Parameter(Mandatory = $true, ParameterSetName = 'Update')] [string]$Npm,
-  [Parameter(Mandatory = $true, ParameterSetName = 'Install')] [string]$Csc,
+  [Parameter(Mandatory = $true, ParameterSetName = 'Install')] [Parameter(Mandatory = $true, ParameterSetName = 'Refresh')] [string]$Csc,
   [Parameter(Mandatory = $true)] [string]$LocalAppData,
   # Only if the office is started with AGENT_OFFICE_PROJECTS today: its projects folder.
   [Parameter(ParameterSetName = 'Install')] [string]$ProjectsDir = '',
-  # Skip the typed CLOSED confirmation (-Update and -Rollback).
-  [Parameter(ParameterSetName = 'Update')] [Parameter(ParameterSetName = 'Rollback')] [switch]$IcathosClosed
+  # Skip the typed CLOSED confirmation (-Update, -Rollback and -RefreshLauncher).
+  [Parameter(ParameterSetName = 'Update')] [Parameter(ParameterSetName = 'Rollback')] [Parameter(ParameterSetName = 'Refresh')] [switch]$IcathosClosed
 )
 
 Set-StrictMode -Version 3
@@ -359,12 +372,42 @@ function Has-Junction([string]$Dir) {
   @(Get-ChildItem -LiteralPath $Dir -Force | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }).Count -gt 0
 }
 
+# Electron's program (dist\electron.exe, named by path.txt). Electron 45's npm package has no install script: it
+# fetches its program on first use, which a staged release never gives it, so npm ci leaves it out. Its own
+# install.js fetches it, run here with -Node (owner-run, like npm ci; it downloads Electron from Electron's own
+# releases). Both files must be there afterwards, or the install stops, recorded. True when it downloaded.
+function Electron-Ready([string]$Dir) {
+  (Test-Path -LiteralPath (Join-Path $Dir 'path.txt') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $Dir 'dist\electron.exe') -PathType Leaf)
+}
+function Ensure-Electron([string]$Dir, [string]$Why) {
+  if (-not (Test-Path -LiteralPath (Join-Path $Dir 'package.json') -PathType Leaf)) { Stop-Install "$Dir has no electron package; look at it by hand." }
+  if (Electron-Ready $Dir) { return $false }
+  $installer = Join-Path $Dir 'install.js'
+  if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) { Stop-Install "$Dir has no install.js to fetch Electron's program with; look at it by hand." }
+  Say "electron: fetching its program with its own install.js ($Why). It downloads about 100 MB."
+  $script:Changed = $true
+  $code = Invoke-Shown $Node @($installer) $Dir
+  if ($code -ne 0 -or -not (Electron-Ready $Dir)) {
+    Add-Record $script:From $Sha 'install-electron' 'failed' 'its install.js did not leave dist\electron.exe and path.txt' $code
+    Stop-Install "Electron's own install.js (exit $code) did not leave dist\electron.exe and path.txt in $Dir."
+  }
+  Say 'electron: dist\electron.exe and path.txt are there.'
+  return $true
+}
+
 # Packages into the store (owner-run npm ci, only when the store doesn't have this set yet), then linked.
 function Install-Packages {
   $key = Package-Key
   $store = Join-Path $ModulesDir $key
   if (Test-Path -LiteralPath (Join-Path $store 'node_modules') -PathType Container) {
     Say "packages: the store already has this set ($key); nothing to install."
+    # A store made before Electron's program was fetched here: fetch it now, in the store, before linking.
+    $storedElectron = Join-Path $store 'icathos\node_modules\electron'
+    if (Test-Path -LiteralPath (Join-Path $storedElectron 'package.json') -PathType Leaf) {
+      if (Ensure-Electron $storedElectron 'the store has this set but not its program') {
+        Add-Record $script:From $Sha 'electron-repair' 'ok' 'fetched into the store by its own install.js' $null
+      }
+    }
   } else {
     if (Test-Path -LiteralPath $store) { Stop-Install "$store exists but has no node_modules; look at it by hand." }
     foreach ($sub in @('node_modules', 'icathos\node_modules')) {
@@ -381,6 +424,10 @@ function Install-Packages {
         Stop-Install "npm ci in $cwd failed (exit $code)."
       }
     }
+    # npm ci doesn't fetch Electron's program: its own install.js does, here in the release, before anything is stored.
+    if (Test-Path -LiteralPath (Join-Path $ReleaseDir 'icathos\package-lock.json') -PathType Leaf) {
+      $null = Ensure-Electron (Join-Path $ReleaseDir 'icathos\node_modules\electron') 'npm ci does not fetch it'
+    }
     New-Item -ItemType Directory -Force -Path (Join-Path $store 'icathos') | Out-Null
     foreach ($sub in @('node_modules', 'icathos\node_modules')) {
       $from = Join-Path $ReleaseDir $sub
@@ -393,6 +440,33 @@ function Install-Packages {
   if ($null -eq $linked) { Stop-Install "the release's linkModules could not be run with -Node (is tsx in the store $store?)." }
   if (-not (Prop $linked 'ok')) { Stop-Install "the packages were not linked: $(Prop $linked 'message')." }
   Say "packages: linked from $store"
+}
+
+# The launcher from a release (the first install, and -RefreshLauncher): Icathos.exe is compiled from the release's
+# own stub source FIRST (to Icathos.new.exe), so a compiler failure changes nothing; then the release's built
+# icathos\dist\launcher\*.js (and package.json, if any) are copied in; then the new exe replaces the old one. It
+# never writes launcher.json (the office binding) or anything outside the launcher folder. Returns Icathos.exe.
+function Install-LauncherFiles([string]$FromRelease, [string]$RecordFrom, [string]$RecordTo) {
+  $dist = Join-Path $FromRelease 'icathos\dist\launcher'
+  $stub = Join-Path $FromRelease 'icathos\launcher\owner\IcathosLauncher.cs'
+  Need-File (Join-Path $dist 'main.js') "This release's built launcher"
+  Need-File $stub "This release's launcher stub source"
+  New-Item -ItemType Directory -Force -Path $LauncherDir | Out-Null
+  $exePath = Join-Path $LauncherDir 'Icathos.exe'
+  $newExe = Join-Path $LauncherDir 'Icathos.new.exe'
+  $res = Invoke-Tool $Csc @('/nologo', '/target:winexe', '/optimize+', "/out:$newExe", $stub) $LauncherDir
+  if ($res.Code -ne 0 -or -not (Test-Path -LiteralPath $newExe -PathType Leaf)) {
+    Add-Record $RecordFrom $RecordTo 'compile-launcher' 'failed' 'csc failed' $res.Code
+    Stop-Install "the C# compiler could not build Icathos.exe: $(First-Line $res)"
+  }
+  $script:Changed = $true
+  foreach ($f in @(Get-ChildItem -LiteralPath $dist -File | Where-Object { $_.Name -like '*.js' -or $_.Name -eq 'package.json' })) {
+    Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $LauncherDir $f.Name) -Force
+  }
+  Say "copied the launcher into $LauncherDir"
+  try { Move-Item -LiteralPath $newExe -Destination $exePath -Force } catch { Stop-Install "Icathos.exe could not be replaced (is it running?): $($_.Exception.Message)" }
+  Say "compiled $exePath"
+  $exePath
 }
 
 function Build-Release {
@@ -444,6 +518,32 @@ if ($Mode -eq 'Rollback') {
   exit 0
 }
 
+# ---- -RefreshLauncher ---------------------------------------------------------------------------------------
+# The launcher folder from the release current.json names (only the first install fills it otherwise, and -Update
+# never changes it). It writes only launcher\*.js and launcher\Icathos.exe: never launcher.json (the office
+# binding), current.json, a release or the store.
+if ($Mode -eq 'Refresh') {
+  $cur = Read-Current
+  if ($null -eq $cur) { Stop-Install 'nothing is installed yet (no current.json); run the first install.' }
+  $from = Join-Path $ReleasesDir $cur.Sha
+  Need-Folder $from 'The current release'
+  Need-File (Join-Path $from 'icathos\dist\launcher\main.js') "The current release's built launcher"
+  Need-File (Join-Path $from 'icathos\launcher\owner\IcathosLauncher.cs') "The current release's launcher stub source"
+  $Csc = Full-Path $Csc '-Csc'
+  Need-File $Csc 'The C# compiler (-Csc)'
+  Need-Closed | Out-Null
+  Write-Host 'The plan:'
+  Say "launcher  $LauncherDir  (dist\launcher\*.js from release $($cur.Sha); Icathos.exe compiled with $Csc, then swapped in)"
+  Say "kept      $LauncherJson, $CurrentFile, the releases and the store: not written"
+  if ($WhatIfPreference) { Write-Host 'WhatIf: nothing was changed.'; exit 0 }
+  Confirm-Closed
+  $exe = Install-LauncherFiles $from $cur.Sha $cur.Sha
+  Add-Record $cur.Sha $cur.Sha 'refresh-launcher' 'ok' 'refreshed from the current release by the owner (install-icathos.ps1 -RefreshLauncher)' $null
+  Write-Host 'Done.'
+  Say "The launcher is release $($cur.Sha)'s. Open Icathos as usual ($exe)."
+  exit 0
+}
+
 # ---- First install and -Update: the shared checks -----------------------------------------------------------
 if (-not (Is-Sha $Sha)) { Stop-Install '-Sha must be the full 40-character commit SHA of main''s tip, in lowercase.' }
 $Node = Full-Path $Node '-Node'
@@ -474,6 +574,7 @@ if ($Mode -eq 'Install') {
   Say "cache     $CacheRepo  (fetch main; stop unless its tip is $Sha)"
   Say "release   $ReleaseDir  (git worktree add --detach)"
   Say "packages  $ModulesDir\<key>  (npm ci with $Npm, only if the store lacks this set; then linked)"
+  Say "electron  its program fetched with its own install.js and $Node, only if dist\electron.exe or path.txt is missing (about 100 MB)"
   Say "build     the release's own build and test steps, with $Node"
   Say "launcher  $LauncherDir  (dist\launcher\*.js, Icathos.exe compiled with $Csc, launcher.json)"
   Say "binding   office home $OfficeHome (named only, never changed), port $Port$(if ($ProjectsDir) { ", projects $ProjectsDir" })"
@@ -489,6 +590,7 @@ if ($Mode -eq 'Install') {
   Say "cache     $CacheRepo  (fetch main; stop unless its tip is $Sha)"
   Say "release   $ReleaseDir  (git worktree add --detach)"
   Say "packages  $ModulesDir\<key>  (npm ci with $Npm, only if the store lacks this set; then linked)"
+  Say "electron  its program fetched with its own install.js and $Node, only if dist\electron.exe or path.txt is missing (about 100 MB)"
   Say "build     the release's own build and test steps, with $Node"
   Say "switch    $CurrentFile  {sha: $Sha, previous: $($cur.Sha)}; the next click is gated and rolls back by itself"
 }
@@ -524,26 +626,9 @@ if ($Mode -eq 'Update') {
 }
 
 # ---- 6. The launcher ----------------------------------------------------------------------------------------
-$DistLauncher = Join-Path $ReleaseDir 'icathos\dist\launcher'
-$Stub = Join-Path $ReleaseDir 'icathos\launcher\owner\IcathosLauncher.cs'
-Need-File (Join-Path $DistLauncher 'main.js') "This release's built launcher"
-Need-File $Stub "This release's launcher stub source"
-New-Item -ItemType Directory -Force -Path $LauncherDir | Out-Null
-foreach ($f in @(Get-ChildItem -LiteralPath $DistLauncher -File | Where-Object { $_.Name -like '*.js' -or $_.Name -eq 'package.json' })) {
-  Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $LauncherDir $f.Name) -Force
-}
-Say "copied the launcher into $LauncherDir"
-$exe = Join-Path $LauncherDir 'Icathos.exe'
-$newExe = Join-Path $LauncherDir 'Icathos.new.exe'
-$res = Invoke-Tool $Csc @('/nologo', '/target:winexe', '/optimize+', "/out:$newExe", $Stub) $LauncherDir
-if ($res.Code -ne 0 -or -not (Test-Path -LiteralPath $newExe -PathType Leaf)) {
-  Add-Record $null $Sha 'compile-launcher' 'failed' 'csc failed' $res.Code
-  Stop-Install "the C# compiler could not build Icathos.exe: $(First-Line $res)"
-}
-try { Move-Item -LiteralPath $newExe -Destination $exe -Force } catch { Stop-Install "Icathos.exe could not be replaced (is it running?): $($_.Exception.Message)" }
-Say "compiled $exe"
+$exe = Install-LauncherFiles $ReleaseDir $null $Sha
 
-$json = "{`n  ""officeHome"": $(Json-Str $OfficeHome),`n  ""port"": $Port,`n  ""node"": $(Json-Str $Node)"
+$json ="{`n  ""officeHome"": $(Json-Str $OfficeHome),`n  ""port"": $Port,`n  ""node"": $(Json-Str $Node)"
 if ($ProjectsDir) { $json += ",`n  ""projectsDir"": $(Json-Str $ProjectsDir)" }
 $json += "`n}`n"
 [IO.File]::WriteAllText($LauncherJson, $json, $Utf8)
