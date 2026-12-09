@@ -19,6 +19,10 @@
 //        the owner rule again itself, right before.
 //   Every step's refusal stops the run; nothing is switched by this office (the launcher switches, gates and rolls
 //   back: L8 and the stub).
+// - **Restarting**: while it waits for the launcher, it looks at the launcher's update record (`updates.jsonl`) every
+//   few seconds (a stat, then only the file's tail). A `refused` or `failed` restart line for that SHA, from after the
+//   request, ends it as `failed` with the launcher's reason, but only a reason that is one of the launcher's own fixed
+//   texts; any other text in the file is never shown.
 // - **The owner rule** is always this office's own, asked at that moment: `ownerGate('app.update', …)` with the
 //   accounts file as it is now, the click's network facts, and the click's desktop proof compared with this run's key.
 //   The update process asks for it over its IPC channel, so the proof never leaves this process.
@@ -27,7 +31,7 @@
 // - Nothing about an update is logged here but the step and the result code. The record is the release manager's.
 
 import { fork as nodeFork, type ChildProcess, type ForkOptions } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { childEnv } from './icathos-deploy.js';
 import type { Refusal } from './http/routes/icathos-owner.js';
@@ -277,6 +281,87 @@ export function midTurnNames(floors: Iterable<{ workers: { list(): { kind: strin
   return out.slice(0, MAX_WAITING);
 }
 
+// ── The launcher's answer to the restart request (icathos/launcher/supervise.ts, L8) ──
+
+/** The launcher's update record, in its home (icathos/launcher/release.ts `recordFile`). */
+export const RECORD_FILE = 'updates.jsonl';
+/** How often Restarting looks at the record, and how much of its end is read (the newest lines). */
+export const RESTART_POLL_MS = 3000;
+export const RECORD_TAIL_BYTES = 64 * 1024;
+/** The launcher's refusal while attached, word for word (supervise.ts ATTACHED_REFUSAL). */
+export const LAUNCHER_ATTACHED_REFUSAL = 'This office was started outside Icathos. Close it when idle, open Icathos, then update.';
+/** The launcher's fixed restart reasons (supervise.ts RESTART_REASONS): with the above, the only reasons the feed repeats. */
+export const LAUNCHER_RESTART_REASONS: readonly string[] = [
+  "the restart request isn't readable",
+  'the restart request is from before Icathos was opened',
+  "current.json can't be read",
+  'that version has no Electron program',
+  "the app couldn't be asked to close, so nothing was switched",
+  "the app didn't close in time, so nothing was switched",
+  "the office didn't leave the port, so nothing was switched",
+  'current.json changed while the app closed, so nothing was switched',
+  "current.json couldn't be switched, so nothing was switched",
+];
+
+export interface RestartOutcome {
+  result: 'refused' | 'failed' | 'ok';
+  /** The launcher's reason, only when it is one of its fixed texts; else null. */
+  reason: string | null;
+}
+
+/**
+ * The newest launcher restart line for `sha` at or after `since` (ms) in the record's tail. `partialStart`: the tail
+ * begins mid-file, so its first line is cut. A last line without its newline is still being written. Malformed lines
+ * are skipped.
+ */
+export function restartOutcomeOf(tail: string, sha: string, since: number, partialStart = false): RestartOutcome | null {
+  const lines = tail.split('\n');
+  lines.pop(); // after the last newline: nothing, or a line still being written
+  if (partialStart) lines.shift();
+  for (let i = lines.length - 1; i >= 0; i--) {
+    let v: unknown;
+    try {
+      v = JSON.parse(lines[i]!);
+    } catch {
+      continue;
+    }
+    if (!isObj(v) || v.who !== 'launcher' || v.step !== 'restart' || v.to !== sha || typeof v.at !== 'string') continue;
+    if (!(Date.parse(v.at) >= since)) continue;
+    if (v.result !== 'refused' && v.result !== 'failed' && v.result !== 'ok') continue;
+    const known = typeof v.reason === 'string' && (v.reason === LAUNCHER_ATTACHED_REFUSAL || LAUNCHER_RESTART_REASONS.includes(v.reason));
+    return { result: v.result, reason: known ? (v.reason as string) : null };
+  }
+  return null;
+}
+
+/** The feed's text for the launcher's refused or failed restart: its fixed reason, or a fixed sentence. */
+export function restartFailedText(o: RestartOutcome, sha: string): string {
+  if (o.reason === LAUNCHER_ATTACHED_REFUSAL) return o.reason;
+  const what = o.result === 'refused' ? `The Icathos launcher refused the restart into ${short(sha)}` : `The Icathos launcher couldn't restart into ${short(sha)}`;
+  return o.reason ? `${what}: ${o.reason}.` : `${what}. The details are in the update record.`;
+}
+
+/** The record's last `max` bytes, when it is a file whose size or time changed since `seen`; else null. Never throws. */
+export function readRecordTail(file: string, seen: { sig: string | null }, max = RECORD_TAIL_BYTES): { text: string; partialStart: boolean } | null {
+  try {
+    const st = statSync(file);
+    const sig = `${st.size}:${st.mtimeMs}`;
+    if (!st.isFile() || sig === seen.sig) return null;
+    seen.sig = sig;
+    const start = Math.max(0, st.size - max);
+    const buf = Buffer.alloc(st.size - start);
+    const fd = openSync(file, 'r');
+    try {
+      const n = readSync(fd, buf, 0, buf.length, start);
+      return { text: buf.subarray(0, n).toString('utf8'), partialStart: start > 0 };
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+}
+
 type Fork = (file: string, args: readonly string[], o: ForkOptions) => ChildProcess;
 
 export interface UpdaterDeps {
@@ -313,9 +398,30 @@ export function appUpdater(d: UpdaterDeps): AppUpdates {
   let job: Promise<void> = Promise.resolve();
   let stopped = false;
   const cancels: (() => void)[] = [];
+  /** Restarting's look at the launcher's record: its cancel while it runs. */
+  let unwatch: (() => void) | null = null;
+  const stopWatch = () => {
+    unwatch?.();
+    unwatch = null;
+  };
   const set = (patch: Partial<ObservedUpdate>) => {
     state = { ...state, ...patch };
+    if (state.state !== 'restarting') stopWatch();
     d.publish(state);
+  };
+  /** While Restarting into `sha` (asked at `since`): the launcher's refused or failed restart ends it as failed. */
+  const watchRestart = (sha: string, since: number) => {
+    stopWatch();
+    const file = path.join(d.launcherHome, RECORD_FILE);
+    const seen = { sig: null as string | null };
+    unwatch = every(RESTART_POLL_MS, () => {
+      if (stopped || state.state !== 'restarting' || state.sha !== sha) return stopWatch();
+      const tail = readRecordTail(file, seen);
+      const o = tail && restartOutcomeOf(tail.text, sha, since, tail.partialStart);
+      if (!o || o.result === 'ok') return; // ok: the app is closing
+      set({ state: 'failed', waitingOn: [], message: restartFailedText(o, sha) });
+      log(`update to ${short(sha)}: the launcher ${o.result} the restart`);
+    });
   };
   const busy = () => state.state === 'checking' || state.state === 'preparing' || state.state === 'waiting-idle' || state.state === 'restarting';
 
@@ -452,11 +558,13 @@ export function appUpdater(d: UpdaterDeps): AppUpdates {
     }
     no = ownerNo();
     if (no) return failWith(no);
+    const askedAt = now();
     const asked = await step({ t: 'request', home: d.launcherHome, sha: click.sha, by: click.by.name }, STEP_TIMEOUT_MS, click);
     if (stopped) return;
     if (!asked.ok) return stepFailed(asked, 'request');
     set({ state: 'restarting', waitingOn: [], message: `${short(click.sha)} is ready. The Icathos launcher closes the app and opens the new version.` });
     log(`update to ${short(click.sha)}: restart requested`);
+    watchRestart(click.sha, askedAt);
   };
 
   return {
@@ -482,6 +590,7 @@ export function appUpdater(d: UpdaterDeps): AppUpdates {
     },
     stop() {
       stopped = true;
+      stopWatch();
       for (const c of cancels.splice(0)) c();
     },
     settled: () => job,

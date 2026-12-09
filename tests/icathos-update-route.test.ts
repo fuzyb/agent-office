@@ -5,14 +5,14 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type http from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import type { ChildProcess } from 'node:child_process';
 import {
-  appUpdater, checksPassedOf, ghChecksPassed, launcherHomeOf, midTurnNames, OFFICE_REPO, projectUpdate, publicMessage, scrubPublic, UPDATE_CHILD, type AppUpdates, type ObservedUpdate, type UpdateClick, type UpdaterDeps,
+  appUpdater, checksPassedOf, ghChecksPassed, LAUNCHER_ATTACHED_REFUSAL, LAUNCHER_RESTART_REASONS, launcherHomeOf, midTurnNames, OFFICE_REPO, projectUpdate, publicMessage, readRecordTail, RECORD_FILE, RECORD_TAIL_BYTES, RESTART_POLL_MS, restartOutcomeOf, scrubPublic, UPDATE_CHILD, type AppUpdates, type ObservedUpdate, type UpdateClick, type UpdaterDeps,
 } from '../src/server/icathos-update.js';
 import { handleIcathosCommand, ICATHOS_COMMAND_PATH, type CommandFloor, type IcathosCtx } from '../src/server/http/routes/icathos.js';
 import { NOT_WIRED, ownerGate, type Refusal } from '../src/server/http/routes/icathos-owner.js';
@@ -82,6 +82,9 @@ function rig(o: {
   owner?: (n: number) => Refusal | null;
   midTurn?: (n: number) => string[];
   silent?: boolean;
+  /** A real launcher home (for the record), and the service's `every` timer. */
+  home?: string;
+  every?: UpdaterDeps['every'];
 } = {}): Rig {
   const r: Rig = { svc: undefined as unknown as AppUpdates, steps: [], published: [], ownerAsked: 0, forks: [], logs: [] };
   let mid = 0;
@@ -94,7 +97,7 @@ function rig(o: {
     return o.request ?? { ok: true, code: 'requested', message: 'requested' };
   };
   const deps: UpdaterDeps = {
-    appRoot: path.join(tmpdir(), 'release'), launcherHome: HOME,
+    appRoot: path.join(tmpdir(), 'release'), launcherHome: o.home ?? HOME,
     fork: ((file: string, _args: readonly string[], opts: { env: Record<string, string> }) => {
       r.forks.push({ file, env: opts.env });
       return new FakeChild(script, o.silent) as unknown as ChildProcess;
@@ -109,7 +112,7 @@ function rig(o: {
     publish: (u) => void r.published.push(structuredClone(u)),
     sleep: async () => {},
     after: () => () => {},
-    every: () => () => {},
+    every: o.every ?? (() => () => {}),
     log: (line) => void r.logs.push(line),
   };
   r.svc = appUpdater(deps);
@@ -378,6 +381,161 @@ test('scrubPublic, the second guard in the projection: paths and secret shapes o
   for (const kept of [TIP, 'Ada and Bo wait.', 'Moved', 'commit']) assert.ok(out.includes(kept), kept);
   const p = projectUpdate({ current: null, state: 'failed', offer: null, notOffered: { reason: 'error', message: `at ${POSIX_PATH}` }, sha: null, message: `in ${WIN_PATH} ${TOKEN}`, waitingOn: [], checkedAt: null })!;
   assertClean([p]);
+});
+
+// ── Restarting: the launcher's refused or failed restart (L8's record) ends it as failed ──
+
+/** A launcher home with its update record, and a manual `every` timer: `tick()` runs the poll once. */
+function restartRig(o: Parameters<typeof rig>[0] = {}) {
+  const root = mkdtempSync(path.join(tmpdir(), 'ao-upd-rec-'));
+  const home = path.join(root, 'Icathos');
+  mkdirSync(home);
+  const timers: { ms: number; fn: () => void; live: boolean }[] = [];
+  const every: UpdaterDeps['every'] = (ms, fn) => {
+    const t = { ms, fn, live: true };
+    timers.push(t);
+    return () => void (t.live = false);
+  };
+  const r = rig({ ...o, home, every });
+  const file = path.join(home, RECORD_FILE);
+  const line = (rec: Record<string, unknown>) => appendFileSync(file, `${JSON.stringify(rec)}\n`);
+  const launcher = (result: string, reason?: string, over: Record<string, unknown> = {}) =>
+    line({ at: new Date().toISOString(), who: 'launcher', from: OLD, to: TIP, step: 'restart', result, ...(reason ? { reason } : {}), ...over });
+  const live = () => timers.filter((t) => t.live);
+  const tick = () => live().forEach((t) => t.fn());
+  const restarting = async () => {
+    await r.svc.check();
+    r.svc.run(click({ when: 'now' }));
+    await r.svc.settled();
+    assert.equal(r.svc.status().state, 'restarting');
+  };
+  return { r, root, home, file, line, launcher, live, tick, restarting, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+}
+
+test("Restarting: the launcher's refused restart (attached) ends it as failed with the launcher's words; busy() lets go, so it can be retried", async (t) => {
+  const x = restartRig();
+  t.after(x.cleanup);
+  await x.restarting();
+  assert.deepEqual(x.live().map((tm) => tm.ms), [RESTART_POLL_MS], 'one poll, every few seconds, only while restarting');
+  x.tick(); // no record yet: still restarting
+  assert.equal(x.r.svc.status().state, 'restarting');
+  x.launcher('refused', LAUNCHER_ATTACHED_REFUSAL);
+  x.tick();
+  assert.deepEqual([x.r.svc.status().state, x.r.svc.status().message], ['failed', LAUNCHER_ATTACHED_REFUSAL]);
+  assert.deepEqual(x.live(), [], 'the poll stopped once it left restarting');
+  assert.equal(projectUpdate(x.r.svc.status())?.message, LAUNCHER_ATTACHED_REFUSAL, 'the feed carries it as is');
+  // busy() released: a retry is accepted.
+  assert.equal(x.r.svc.run(click({ when: 'now' })).code, 'accepted');
+  await x.r.svc.settled();
+  assert.equal(x.r.svc.status().state, 'restarting');
+});
+
+test("Restarting: a failed restart is failed with the launcher's fixed reason; ok changes nothing (the app is closing)", async (t) => {
+  const failed = restartRig();
+  t.after(failed.cleanup);
+  await failed.restarting();
+  failed.launcher('failed', "the app didn't close in time, so nothing was switched");
+  failed.tick();
+  assert.deepEqual([failed.r.svc.status().state, failed.r.svc.status().message], ['failed', "The Icathos launcher couldn't restart into ccccccc: the app didn't close in time, so nothing was switched."]);
+  const refused = restartRig();
+  t.after(refused.cleanup);
+  await refused.restarting();
+  refused.launcher('refused', 'the restart request is from before Icathos was opened');
+  refused.tick();
+  assert.equal(refused.r.svc.status().message, 'The Icathos launcher refused the restart into ccccccc: the restart request is from before Icathos was opened.');
+  const ok = restartRig();
+  t.after(ok.cleanup);
+  await ok.restarting();
+  ok.launcher('ok');
+  ok.tick();
+  assert.equal(ok.r.svc.status().state, 'restarting');
+  assert.equal(ok.live().length, 1);
+});
+
+test('Restarting: an older line (before the request, or for another SHA, or not the restart step or not the launcher) is ignored', async (t) => {
+  const x = restartRig();
+  t.after(x.cleanup);
+  x.launcher('refused', LAUNCHER_ATTACHED_REFUSAL, { at: '2000-01-01T00:00:00.000Z' }); // before the request
+  await x.restarting();
+  x.launcher('refused', LAUNCHER_ATTACHED_REFUSAL, { to: 'd'.repeat(40) });
+  x.launcher('refused', LAUNCHER_ATTACHED_REFUSAL, { step: 'gate' });
+  x.launcher('refused', LAUNCHER_ATTACHED_REFUSAL, { who: 'office' });
+  x.launcher('refused', LAUNCHER_ATTACHED_REFUSAL, { at: 'not a time' });
+  x.launcher('rolled-back', LAUNCHER_ATTACHED_REFUSAL);
+  x.tick();
+  assert.equal(x.r.svc.status().state, 'restarting');
+});
+
+test("Restarting: malformed lines are skipped, a last line still being written waits, and the reason is shown only when it's one of the launcher's", async (t) => {
+  const x = restartRig();
+  t.after(x.cleanup);
+  await x.restarting();
+  writeFileSync(x.file, 'not json\n{"who":\n[1,2]\nnull\n');
+  const partial = JSON.stringify({ at: new Date().toISOString(), who: 'launcher', to: TIP, step: 'restart', result: 'failed', reason: "current.json couldn't be switched, so nothing was switched" });
+  appendFileSync(x.file, partial.slice(0, 30));
+  x.tick();
+  assert.equal(x.r.svc.status().state, 'restarting', 'a partial line is not read yet');
+  appendFileSync(x.file, `${partial.slice(30)}\n`);
+  x.tick();
+  assert.equal(x.r.svc.status().message, "The Icathos launcher couldn't restart into ccccccc: current.json couldn't be switched, so nothing was switched.");
+  // Any other text in the record never reaches the feed.
+  const odd = restartRig();
+  t.after(odd.cleanup);
+  await odd.restarting();
+  odd.launcher('refused', 'C:\\Users\\Sky\\secret ghp_abcdefghijklmnopqrstuvwxyz0123\nnext line');
+  odd.tick();
+  assert.deepEqual([odd.r.svc.status().state, odd.r.svc.status().message], ['failed', 'The Icathos launcher refused the restart into ccccccc. The details are in the update record.']);
+});
+
+test('Restarting: no record file, or a folder where it should be, leaves it restarting; a huge record is read from its tail only', async (t) => {
+  const none = restartRig();
+  t.after(none.cleanup);
+  await none.restarting();
+  none.tick();
+  assert.equal(none.r.svc.status().state, 'restarting');
+  mkdirSync(none.file);
+  none.tick();
+  assert.equal(none.r.svc.status().state, 'restarting');
+  const big = restartRig();
+  t.after(big.cleanup);
+  await big.restarting();
+  writeFileSync(big.file, `${'x'.repeat(RECORD_TAIL_BYTES * 3)}\n`);
+  big.launcher('failed', "the office didn't leave the port, so nothing was switched");
+  big.tick();
+  assert.equal(big.r.svc.status().state, 'failed');
+});
+
+test('readRecordTail: only the last bytes, and nothing again until the file changes; restartOutcomeOf drops a cut first line', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'ao-upd-tail-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, RECORD_FILE);
+  const seen = { sig: null as string | null };
+  assert.equal(readRecordTail(file, seen), null, 'missing');
+  writeFileSync(file, `${'a'.repeat(100)}\nlast\n`);
+  assert.deepEqual(readRecordTail(file, seen, 10), { text: 'aaaa\nlast\n', partialStart: true });
+  assert.equal(readRecordTail(file, seen, 10), null, 'unchanged: not read again');
+  const rec = JSON.stringify({ at: '2030-01-01T00:00:00.000Z', who: 'launcher', to: TIP, step: 'restart', result: 'refused', reason: LAUNCHER_ATTACHED_REFUSAL });
+  assert.equal(restartOutcomeOf(`${rec}\n`, TIP, 0, true), null, 'a cut first line is not trusted');
+  assert.deepEqual(restartOutcomeOf(`${rec}\n`, TIP, 0), { result: 'refused', reason: LAUNCHER_ATTACHED_REFUSAL });
+  assert.equal(restartOutcomeOf(`${rec}\n`, TIP, Date.parse('2030-01-01T00:00:00.001Z')), null, 'before the request');
+});
+
+test('Restarting: the poll stops when the service is stopped', async (t) => {
+  const x = restartRig();
+  t.after(x.cleanup);
+  await x.restarting();
+  assert.equal(x.live().length, 1);
+  x.r.svc.stop();
+  assert.deepEqual(x.live(), []);
+});
+
+test("the launcher's fixed reasons here are still the launcher's own (icathos/launcher/supervise.ts)", () => {
+  const src = readFileSync(path.join(import.meta.dirname, '..', 'icathos', 'launcher', 'supervise.ts'), 'utf8');
+  const quoted = (s: string) => src.includes(`'${s}'`) || src.includes(`"${s}"`);
+  assert.ok(quoted(LAUNCHER_ATTACHED_REFUSAL), 'ATTACHED_REFUSAL');
+  const block = src.slice(src.indexOf('export const RESTART_REASONS'), src.indexOf('} as const;', src.indexOf('export const RESTART_REASONS')));
+  const theirs = [...block.matchAll(/:\s*(?:'([^']*)'|"([^"]*)")/g)].map((m) => m[1] ?? m[2]);
+  assert.deepEqual([...LAUNCHER_RESTART_REASONS].sort(), theirs.sort());
 });
 
 // ── The route ────────────────────────────────────────────────────────────────────
