@@ -65,6 +65,33 @@ export interface Started extends Running {
    * SHELL_QUIT_FOR_UPDATE_LINE, nothing else. False when it couldn't be written (the shell has exited).
    */
   send(line: ShellLine): boolean;
+  /**
+   * Hear once whether the shell's program started: null when it did (the process exists), or why it couldn't be
+   * started at all (a missing program, no permission), in fixed names only. Absent on a starter that can't tell.
+   */
+  onSpawn?(cb: (failure: SpawnFailure | null) => void): void;
+}
+
+/**
+ * Why a program couldn't be started, in names only: Node's error code (`ENOENT`, `EACCES`, …) and the system call's
+ * name (`spawn`). Never the path, the arguments or the message, which can name local folders.
+ */
+export interface SpawnFailure {
+  code: string;
+  syscall: string;
+}
+
+/** A spawn error as fixed names: the code if it is one (else UNKNOWN), and the system call's first word (else spawn). */
+export function spawnFailureOf(e: unknown): SpawnFailure {
+  const o = (typeof e === 'object' && e !== null ? e : {}) as { code?: unknown; syscall?: unknown };
+  const code = typeof o.code === 'string' && /^[A-Z][A-Z0-9_]{0,31}$/.test(o.code) ? o.code : 'UNKNOWN';
+  const first = typeof o.syscall === 'string' ? o.syscall.split(/\s/, 1)[0] ?? '' : '';
+  return { code, syscall: /^[a-z][a-z_]{0,31}$/.test(first) ? first : 'spawn' };
+}
+
+/** Where release `sha`'s Electron program is: its own icathos package's electron/dist (a link into the package store). */
+export function electronExe(releasesDir: string, sha: string, platform: NodeJS.Platform = process.platform): string {
+  return path.join(releasesDir, sha, 'icathos', 'node_modules', 'electron', 'dist', platform === 'win32' ? 'electron.exe' : 'electron');
 }
 
 /** The launcher's lines to the shell (the shell's side reads exactly these: L2, icathos/shell/lifecycle.ts). */
@@ -275,7 +302,7 @@ export function backendPidOf(line: string): number | null {
 export function nodeShell(o: ShellOptions): (sha: string, ownBackend?: boolean) => Started {
   return (sha, ownBackend = false) => {
     const dir = path.join(o.releasesDir, sha);
-    const exe = path.join(dir, 'icathos', 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+    const exe = electronExe(o.releasesDir, sha);
     // stdin: the launcher's private channel to the shell (SHELL_LINES); stdout: the shell's lifecycle lines.
     const child = spawn(exe, [path.join(dir, 'icathos')], {
       cwd: dir, env: shellEnv(o, dir, ownBackend), shell: false, windowsHide: false, stdio: ['pipe', 'pipe', 'ignore'],
@@ -301,11 +328,25 @@ export function nodeShell(o: ShellOptions): (sha: string, ownBackend?: boolean) 
       exited = code;
       for (const cb of exits) cb(code);
     };
+    // Whether the program started at all: Node says `spawn` when it did, `error` (before any `spawn`) when it couldn't
+    // (a missing electron.exe is ENOENT). Kept as fixed names only (spawnFailureOf), for the launcher's log.
+    let spawned: SpawnFailure | null | undefined;
+    const spawnHeard: ((f: SpawnFailure | null) => void)[] = [];
+    const onSpawned = (f: SpawnFailure | null) => {
+      if (spawned !== undefined) return;
+      spawned = f;
+      for (const cb of spawnHeard.splice(0)) cb(f);
+    };
+    child.on('spawn', () => onSpawned(null));
     child.on('exit', (code) => onExit(code));
-    child.on('error', () => onExit(null));
+    child.on('error', (e) => {
+      onSpawned(spawnFailureOf(e));
+      onExit(null);
+    });
     // A write to a shell that has just exited fails (EPIPE) on the stream, not the caller: never an uncaught error.
     child.stdin?.on('error', () => {});
     return {
+      onSpawn: (cb) => (spawned !== undefined ? cb(spawned) : void spawnHeard.push(cb)),
       onLine: (cb) => void lines.push(cb),
       onExit: (cb) => (exited !== undefined ? cb(exited) : void exits.push(cb)),
       backendPid: () => backend,

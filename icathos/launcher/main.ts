@@ -19,7 +19,7 @@
 //
 // It never kills anything it didn't start (stub.ts stops only tracked pids), never reads a credential, and passes the
 // office only the launcher's own variables (stub.ts shellEnv).
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decideOffice, nodeAttachDeps, type OfficeDecision } from './attach.js';
@@ -27,7 +27,7 @@ import { launcherConfigFile, officeDataDir, readLauncherConfig, type ConfigResul
 import { BOOT_SLACK_MS, nodeLockEnv, pidRuns } from './lock.js';
 import { redact } from './process.js';
 import { launcherHome, type LauncherHome } from './release.js';
-import { launch, nodeStubDeps, SHELL_FOCUS_LINE, type LaunchOutcome, type ShellOptions, type Started, type StubDeps } from './stub.js';
+import { electronExe, launch, nodeStubDeps, SHELL_FOCUS_LINE, type LaunchOutcome, type ShellOptions, type SpawnFailure, type Started, type StubDeps } from './stub.js';
 
 /** The handshake line's prefix (Icathos.exe reads exactly one such line). */
 export const HANDSHAKE = 'ICATHOS_LAUNCH';
@@ -64,6 +64,8 @@ export const MESSAGES = {
   noRelease: 'No Icathos release is installed yet. Run the Icathos install script.',
   portBusy: (port: number) => `Port ${port} is still in use, so the new version of Icathos wasn't started. Close the office that is running on it when its workers are idle, then open Icathos again.`,
   startingAlready: 'Icathos is already starting. Wait a moment, then try again.',
+  noElectron: "This Icathos release has no Electron program (electron.exe was never downloaded: Electron 45 fetches it on first use, not during the install). Download it with the owner's step, then open Icathos again. Nothing was started.",
+  appNotStarted: (code: string) => `The app's program couldn't be started (${code}). Nothing is running. The details are in the launcher log.`,
   rolledBackNotStarted: (banner: string) => banner,
 } as const;
 
@@ -85,6 +87,8 @@ export interface MainDeps {
   boot(): number;
   now(): number;
   sleep(ms: number): Promise<void>;
+  /** Whether a file is there (the release's Electron program, before it is started). */
+  exists(file: string): boolean;
   /** Run `fn` every `ms` until the returned function is called. */
   every(ms: number, fn: () => void): () => void;
 }
@@ -274,17 +278,38 @@ export async function runLauncher(d: MainDeps): Promise<number> {
     const base = d.stubDeps(home, {
       officeHome: c.officeHome, port: c.port, env: d.env, node: c.node, launcherHome: home.home, projectsDir: c.projectsDir, attach: decision.kind === 'attach',
     });
+    // Set when the app's program couldn't be started at all: the run then ends as a failure, not "the app closed".
+    let spawnFailed: SpawnFailure | null = null;
     const deps: StubDeps = {
       ...base,
       start: (sha, ownBackend) => {
+        // The release's Electron must be there before anything starts: a missing one is the owner's to download, said
+        // plainly, never a silent "ok" and an app that closes at once.
+        if (!d.exists(electronExe(home.releasesDir, sha))) {
+          d.log(`release ${sha.slice(0, 7)} has no Electron program (electron/dist is missing); nothing was started`);
+          throw new NoElectron();
+        }
         const s = base.start(sha, ownBackend);
         shell = s;
         d.log(`started release ${sha.slice(0, 7)}${ownBackend ? ' with its own office' : ''}`);
-        say(okLine('started'));
+        if (!s.onSpawn) say(okLine('started'));
+        // "ok started" only once the program really started; why it couldn't, in fixed names only (no path).
+        s.onSpawn?.((f) => {
+          if (!f) return say(okLine('started'));
+          spawnFailed = f;
+          d.log(`the app could not be started: spawn failed (${f.code}, ${f.syscall})`);
+          say(errorLine(MESSAGES.appNotStarted(f.code)));
+        });
         return s;
       },
     };
-    const out = await d.launch(deps);
+    let out: LaunchOutcome;
+    try {
+      out = await d.launch(deps);
+    } catch (e) {
+      if (e instanceof NoElectron) return fail(MESSAGES.noElectron);
+      throw e;
+    }
     d.log(`launch: ${out.kind}`);
     switch (out.kind) {
       case 'no-release':
@@ -299,10 +324,10 @@ export async function runLauncher(d: MainDeps): Promise<number> {
         return 0;
       case 'rolled-back':
         if (!out.child) return fail(MESSAGES.rolledBackNotStarted(out.banner));
-        return await untilExit(out.child, d);
+        return await untilExit(out.child, d, () => spawnFailed);
       case 'started':
       case 'kept':
-        return await untilExit(out.child, d);
+        return await untilExit(out.child, d, () => spawnFailed);
     }
   } finally {
     stopWatch();
@@ -310,8 +335,12 @@ export async function runLauncher(d: MainDeps): Promise<number> {
   }
 }
 
-async function untilExit(child: Started, d: Pick<MainDeps, 'log'>): Promise<number> {
+/** A release without its Electron program: thrown before anything is started, answered as MESSAGES.noElectron. */
+class NoElectron extends Error {}
+
+async function untilExit(child: Started, d: Pick<MainDeps, 'log'>, failed: () => SpawnFailure | null): Promise<number> {
   const code = await new Promise<number | null>((resolve) => child.onExit(resolve));
+  if (failed()) return 1; // never started: already logged and said, with its reason
   d.log(`the app closed (exit ${code})`);
   return 0;
 }
@@ -378,6 +407,7 @@ export function nodeMainDeps(launcherDir: string): MainDeps {
     boot: lockEnv.boot,
     now: () => Date.now(),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    exists: (file) => existsSync(file),
     every: (ms, fn) => {
       const t = setInterval(fn, ms);
       return () => clearInterval(t);
