@@ -29,6 +29,11 @@
     4. Packages: if the store has none for this release's lockfiles yet, the owner-run `npm ci` (root, then
        icathos) runs in the release, and the packages are moved into modules\<key>\. Then the release is
        linked to the store with the release's own linkModules (icathos/launcher/release.ts).
+       Electron's program: npm ci doesn't fetch it (Electron 45's package has no install script; it fetches
+       its program on first use). So, after npm ci in icathos, the electron package's own install.js is run
+       with -Node (owner-run, like npm ci; it downloads Electron), and dist\electron.exe and path.txt must be
+       there before the packages are stored. A store that has this package set but not the program (an
+       install made before this step) gets the same download, there, before the release is linked.
     5. Build and test with the release's own defaultSteps (release.ts). A failure stops here, recorded.
     6. The launcher: the release's built icathos\dist\launcher\*.js is copied to launcher\, Icathos.exe is
        compiled from the release's icathos\launcher\owner\IcathosLauncher.cs with -Csc, and launcher.json is
@@ -359,12 +364,42 @@ function Has-Junction([string]$Dir) {
   @(Get-ChildItem -LiteralPath $Dir -Force | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }).Count -gt 0
 }
 
+# Electron's program (dist\electron.exe, named by path.txt). Electron 45's npm package has no install script: it
+# fetches its program on first use, which a staged release never gives it, so npm ci leaves it out. Its own
+# install.js fetches it, run here with -Node (owner-run, like npm ci; it downloads Electron from Electron's own
+# releases). Both files must be there afterwards, or the install stops, recorded. True when it downloaded.
+function Electron-Ready([string]$Dir) {
+  (Test-Path -LiteralPath (Join-Path $Dir 'path.txt') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $Dir 'dist\electron.exe') -PathType Leaf)
+}
+function Ensure-Electron([string]$Dir, [string]$Why) {
+  if (-not (Test-Path -LiteralPath (Join-Path $Dir 'package.json') -PathType Leaf)) { Stop-Install "$Dir has no electron package; look at it by hand." }
+  if (Electron-Ready $Dir) { return $false }
+  $installer = Join-Path $Dir 'install.js'
+  if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) { Stop-Install "$Dir has no install.js to fetch Electron's program with; look at it by hand." }
+  Say "electron: fetching its program with its own install.js ($Why). It downloads about 100 MB."
+  $script:Changed = $true
+  $code = Invoke-Shown $Node @($installer) $Dir
+  if ($code -ne 0 -or -not (Electron-Ready $Dir)) {
+    Add-Record $script:From $Sha 'install-electron' 'failed' 'its install.js did not leave dist\electron.exe and path.txt' $code
+    Stop-Install "Electron's own install.js (exit $code) did not leave dist\electron.exe and path.txt in $Dir."
+  }
+  Say 'electron: dist\electron.exe and path.txt are there.'
+  return $true
+}
+
 # Packages into the store (owner-run npm ci, only when the store doesn't have this set yet), then linked.
 function Install-Packages {
   $key = Package-Key
   $store = Join-Path $ModulesDir $key
   if (Test-Path -LiteralPath (Join-Path $store 'node_modules') -PathType Container) {
     Say "packages: the store already has this set ($key); nothing to install."
+    # A store made before Electron's program was fetched here: fetch it now, in the store, before linking.
+    $storedElectron = Join-Path $store 'icathos\node_modules\electron'
+    if (Test-Path -LiteralPath (Join-Path $storedElectron 'package.json') -PathType Leaf) {
+      if (Ensure-Electron $storedElectron 'the store has this set but not its program') {
+        Add-Record $script:From $Sha 'electron-repair' 'ok' 'fetched into the store by its own install.js' $null
+      }
+    }
   } else {
     if (Test-Path -LiteralPath $store) { Stop-Install "$store exists but has no node_modules; look at it by hand." }
     foreach ($sub in @('node_modules', 'icathos\node_modules')) {
@@ -380,6 +415,10 @@ function Install-Packages {
         Add-Record $script:From $Sha 'install-packages' 'failed' "npm ci in $sub failed" $code
         Stop-Install "npm ci in $cwd failed (exit $code)."
       }
+    }
+    # npm ci doesn't fetch Electron's program: its own install.js does, here in the release, before anything is stored.
+    if (Test-Path -LiteralPath (Join-Path $ReleaseDir 'icathos\package-lock.json') -PathType Leaf) {
+      $null = Ensure-Electron (Join-Path $ReleaseDir 'icathos\node_modules\electron') 'npm ci does not fetch it'
     }
     New-Item -ItemType Directory -Force -Path (Join-Path $store 'icathos') | Out-Null
     foreach ($sub in @('node_modules', 'icathos\node_modules')) {
@@ -474,6 +513,7 @@ if ($Mode -eq 'Install') {
   Say "cache     $CacheRepo  (fetch main; stop unless its tip is $Sha)"
   Say "release   $ReleaseDir  (git worktree add --detach)"
   Say "packages  $ModulesDir\<key>  (npm ci with $Npm, only if the store lacks this set; then linked)"
+  Say "electron  its program fetched with its own install.js and $Node, only if dist\electron.exe or path.txt is missing (about 100 MB)"
   Say "build     the release's own build and test steps, with $Node"
   Say "launcher  $LauncherDir  (dist\launcher\*.js, Icathos.exe compiled with $Csc, launcher.json)"
   Say "binding   office home $OfficeHome (named only, never changed), port $Port$(if ($ProjectsDir) { ", projects $ProjectsDir" })"
@@ -489,6 +529,7 @@ if ($Mode -eq 'Install') {
   Say "cache     $CacheRepo  (fetch main; stop unless its tip is $Sha)"
   Say "release   $ReleaseDir  (git worktree add --detach)"
   Say "packages  $ModulesDir\<key>  (npm ci with $Npm, only if the store lacks this set; then linked)"
+  Say "electron  its program fetched with its own install.js and $Node, only if dist\electron.exe or path.txt is missing (about 100 MB)"
   Say "build     the release's own build and test steps, with $Node"
   Say "switch    $CurrentFile  {sha: $Sha, previous: $($cur.Sha)}; the next click is gated and rolls back by itself"
 }

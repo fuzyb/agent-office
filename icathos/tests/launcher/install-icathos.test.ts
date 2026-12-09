@@ -60,7 +60,19 @@ if (process.argv[2] !== 'ci') process.exit(2);
 const w = (rel, text) => { const f = path.join(cwd, 'node_modules', rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
 w('.package-lock.json', '{}');
 if (path.basename(cwd) === 'icathos') {
+  // As Electron 45 ships: a package with no install script and no program; its own install.js fetches the program.
   w('electron/package.json', JSON.stringify({ name: 'electron', version: '45.5.0' }));
+  w('electron/install.js', [
+    "const fs = require('fs'); const path = require('path');",
+    'const root = ' + JSON.stringify(root) + ';',
+    "fs.appendFileSync(path.join(root, 'electron-calls.log'), JSON.stringify({ cwd: process.cwd(), dir: __dirname }) + String.fromCharCode(10));",
+    "if (fs.existsSync(path.join(root, 'electron-fail'))) process.exit(4);",
+    "if (!fs.existsSync(path.join(root, 'electron-noop'))) {",
+    "  fs.mkdirSync(path.join(__dirname, 'dist'), { recursive: true });",
+    "  fs.writeFileSync(path.join(__dirname, 'dist', 'electron.exe'), 'MZ stand-in electron');",
+    "  fs.writeFileSync(path.join(__dirname, 'path.txt'), 'electron.exe');",
+    '}',
+  ].join('\\n'));
 } else {
   w('tsx/package.json', JSON.stringify({ name: 'tsx', type: 'module', exports: './index.mjs' }));
   w('tsx/index.mjs', [
@@ -98,6 +110,8 @@ interface World {
   commit(files: Record<string, string>, title: string): string;
   npmCalls(): { cwd: string; args: string[] }[];
   cscCalls(): string[][];
+  /** Each run of the electron package's own (stand-in) install.js: the folder it ran in, and its own folder. */
+  electronCalls(): { cwd: string; dir: string }[];
 }
 
 function freePort(): Promise<number> {
@@ -150,6 +164,7 @@ async function world(t: { after(fn: () => void): void }): Promise<World> {
     root, upstream, lad, icHome: path.join(lad, 'Icathos'), officeHome, npm, csc, port: await freePort(), env, sha, commit,
     npmCalls: () => lines(path.join(root, 'npm-calls.log')),
     cscCalls: () => lines(path.join(root, 'csc-calls.log')),
+    electronCalls: () => lines(path.join(root, 'electron-calls.log')),
   };
 }
 
@@ -301,6 +316,15 @@ test('first install: release checked out, packages in the store and linked, buil
   assert.ok(lstatSync(path.join(rel, 'icathos', 'node_modules', 'electron')).isSymbolicLink());
   assert.ok(!lstatSync(path.join(rel, 'node_modules')).isSymbolicLink(), 'the folder itself is the release\'s own');
 
+  // Electron's program: fetched once by the package's own install.js, in the release right after npm ci, before
+  // the packages were stored; the release reaches it through its link (what the launcher starts).
+  const releaseElectron = path.join(rel, 'icathos', 'node_modules', 'electron');
+  assert.deepEqual(w.electronCalls(), [{ cwd: releaseElectron, dir: releaseElectron }]);
+  for (const f of ['dist/electron.exe', 'path.txt']) {
+    assert.ok(existsSync(path.join(store, 'icathos', 'node_modules', 'electron', f)), `the store has ${f}`);
+    assert.ok(existsSync(path.join(releaseElectron, f)), `the release reaches ${f}`);
+  }
+
   // The launcher: the built .js files only, Icathos.exe compiled from the release's stub source as a GUI program.
   const ld = path.join(w.icHome, 'launcher');
   assert.deepEqual(readdirSync(ld).sort(), ['Icathos.exe', 'launcher.json', 'main.js', 'stub.js']);
@@ -448,6 +472,7 @@ test('-Update: same packages reuse the store; changed packages get a new store; 
   assert.match(r.out, /the store already has this set/);
   assert.deepEqual(current(w) && { sha: current(w)!.sha, previous: current(w)!.previous }, { sha: two, previous: w.sha });
   assert.equal(w.npmCalls().length, 2, 'no npm ci for an unchanged package set');
+  assert.equal(w.electronCalls().length, 1, "the store already has Electron's program: nothing is downloaded again");
   assert.ok(lstatSync(path.join(w.icHome, 'releases', two, 'node_modules', 'tsx')).isSymbolicLink());
   assert.deepEqual(snapshot(path.join(w.icHome, 'launcher')), launcher, 'the launcher folder is not changed by -Update');
   assert.ok(records(w).some((x) => x.step === 'switch' && x.result === 'ok' && x.from === w.sha && x.to === two));
@@ -460,6 +485,71 @@ test('-Update: same packages reuse the store; changed packages get a new store; 
   assert.equal(readdirSync(path.join(w.icHome, 'modules')).length, 2);
   assert.equal(current(w)?.sha, three);
   assert.equal(current(w)?.previous, two);
+});
+
+// ── Electron's program (the one click opening nothing, fuzyb/ai-operations-hq#26 7557133832) ──────────────────
+
+/** The store folder of the world's first release. */
+async function storeOf(w: World, sha: string): Promise<string> {
+  const key = await packageKey({ env: { ...process.env, GIT_CONFIG_GLOBAL: String(w.env.GIT_CONFIG_GLOBAL), GIT_CONFIG_NOSYSTEM: '1' } as Record<string, string> }, path.join(w.icHome, 'cache', 'agent-office.git'), sha);
+  assert.equal(typeof key, 'string');
+  return path.join(w.icHome, 'modules', key as string);
+}
+
+test("repair: a store made without Electron's program (the owner's install) gets it on the next -Update, in the store, before linking", opts, async (t) => {
+  const w = await world(t);
+  assert.equal(run(w, install(w)).code, 0);
+  const storedElectron = path.join(await storeOf(w, w.sha), 'icathos', 'node_modules', 'electron');
+  // As the owner's PC is: the package, its install.js, no program.
+  rmSync(path.join(storedElectron, 'dist'), { recursive: true, force: true });
+  unlinkSync(path.join(storedElectron, 'path.txt'));
+  const office = snapshot(w.officeHome);
+  const launcher = snapshot(path.join(w.icHome, 'launcher'));
+
+  const two = w.commit({ 'src/app.txt': 'two\n' }, 'two');
+  const r = run(w, update(w, two), ['-Update', '-IcathosClosed']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /the store already has this set/);
+  assert.match(r.out, /electron: fetching its program with its own install\.js \(the store has this set but not its program\)/);
+  assert.deepEqual(w.electronCalls().slice(1), [{ cwd: storedElectron, dir: storedElectron }], 'fetched once more, in the store itself');
+  assert.equal(w.npmCalls().length, 2, 'no npm ci: only the program was missing');
+  for (const f of ['dist/electron.exe', 'path.txt']) {
+    assert.ok(existsSync(path.join(storedElectron, f)), `the store has ${f} again`);
+    assert.ok(existsSync(path.join(w.icHome, 'releases', two, 'icathos', 'node_modules', 'electron', f)), `the new release reaches ${f}`);
+    assert.ok(existsSync(path.join(w.icHome, 'releases', w.sha, 'icathos', 'node_modules', 'electron', f)), `so does the first one (shared store), for a rollback`);
+  }
+  assert.ok(records(w).some((x) => x.step === 'electron-repair' && x.result === 'ok' && x.to === two));
+  assert.deepEqual(current(w) && { sha: current(w)!.sha, previous: current(w)!.previous }, { sha: two, previous: w.sha }, 'current.json switched, with the rollback kept');
+  assert.deepEqual(snapshot(w.officeHome), office, 'the office home is never changed');
+  assert.deepEqual(snapshot(path.join(w.icHome, 'launcher')), launcher, 'the launcher folder is not changed by -Update');
+});
+
+test("Electron's install.js failing, or leaving no program: stopped and recorded, nothing stored, no current.json; a later run installs", opts, async (t) => {
+  for (const [flag, exit] of [['electron-fail', 4], ['electron-noop', 0]] as const) {
+    const w = await world(t);
+    writeFileSync(path.join(w.root, flag), '');
+    const r = run(w, install(w));
+    assert.equal(r.code, 1, r.out);
+    assert.ok(r.out.includes(`STOPPED: Electron's own install.js (exit ${exit}) did not leave dist\\electron.exe and path.txt in`), r.out);
+    assert.match(r.out, /current\.json was not changed/);
+    assert.equal(existsSync(path.join(w.icHome, 'current.json')), false);
+    assert.equal(existsSync(path.join(w.icHome, 'modules')), false, 'nothing was stored without its program');
+    assert.ok(records(w).some((x) => x.step === 'install-electron' && x.result === 'failed' && x.to === w.sha && x.exit === exit));
+    unlinkSync(path.join(w.root, flag));
+    const again = run(w, install(w));
+    assert.equal(again.code, 0, again.out);
+    assert.equal(current(w)?.sha, w.sha);
+  }
+});
+
+test("-WhatIf names the Electron step in the plan, and still changes nothing", opts, async (t) => {
+  const w = await world(t);
+  const before = snapshot(w.root);
+  const r = run(w, install(w), ['-WhatIf']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /electron {2}its program fetched with its own install\.js .* only if dist\\electron\.exe or path\.txt is missing/);
+  assert.deepEqual(snapshot(w.root), before);
+  assert.deepEqual(w.electronCalls(), []);
 });
 
 test('-Update and -Rollback refuse while the office port answers, or when not confirmed closed', opts, async (t) => {
