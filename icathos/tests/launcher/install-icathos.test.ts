@@ -26,6 +26,15 @@ const SCRIPT = path.join(LAUNCHER, 'owner', 'install-icathos.ps1');
 const WIN = process.platform === 'win32';
 const opts = { skip: !WIN && 'Windows only: an owner-run PowerShell script' };
 
+// The Icathos icon Icathos.exe carries: the brand file already in every release checkout.
+const ICON_REL = 'src/client/public/assets/icathos-v1/icathos.ico';
+/** csc's arguments for Icathos.exe: a GUI program, carrying the release's icon unless that file is missing. */
+const cscArgs = (out: string, rel: string, icon = true) => [
+  '/nologo', '/target:winexe', '/optimize+', `/out:${out}`,
+  ...(icon ? [`/win32icon:${path.join(rel, ...ICON_REL.split('/'))}`] : []),
+  path.join(rel, 'icathos', 'launcher', 'owner', 'IcathosLauncher.cs'),
+];
+
 const TEST_OK = "import test from 'node:test';\ntest('ok', () => {});\n";
 const TEST_BAD = "import test from 'node:test';\ntest('bad', () => { throw new Error('broken on purpose'); });\n";
 
@@ -39,6 +48,8 @@ function baseFiles(): Record<string, string> {
     'icathos/launcher/release.ts': readFileSync(path.join(LAUNCHER, 'release.ts'), 'utf8'),
     'icathos/launcher/process.ts': readFileSync(path.join(LAUNCHER, 'process.ts'), 'utf8'),
     'icathos/launcher/owner/IcathosLauncher.cs': '// stand-in for the L4 stub source\n',
+    // Where every release carries the brand's .ico (the real one is checked below, not copied here).
+    [ICON_REL]: 'stand-in icon\n',
     'icathos/dist/launcher/main.js': '// stand-in launcher main\n',
     'icathos/dist/launcher/stub.js': '// stand-in launcher module\n',
     'icathos/dist/launcher/notes.txt': 'not a launcher file\n',
@@ -331,7 +342,8 @@ test('first install: release checked out, packages in the store and linked, buil
   assert.deepEqual(readdirSync(ld).sort(), ['Icathos.exe', 'launcher.json', 'main.js', 'stub.js']);
   const csc = w.cscCalls();
   assert.equal(csc.length, 1);
-  assert.deepEqual(csc[0], ['/nologo', '/target:winexe', '/optimize+', `/out:${path.join(ld, 'Icathos.new.exe')}`, path.join(rel, 'icathos', 'launcher', 'owner', 'IcathosLauncher.cs')]);
+  assert.deepEqual(csc[0], cscArgs(path.join(ld, 'Icathos.new.exe'), rel), 'with /win32icon: the release\'s own icathos.ico');
+  assert.doesNotMatch(r.out, /WARNING/);
   assert.match(readFileSync(path.join(ld, 'Icathos.exe'), 'utf8'), /^MZ stand-in exe/);
 
   // launcher.json is exactly what the launcher's own parser accepts: paths and a port.
@@ -648,7 +660,7 @@ test("-RefreshLauncher: the current release's launcher files and a fresh Icathos
   const rel = path.join(w.icHome, 'releases', two);
   const csc = w.cscCalls();
   assert.equal(csc.length, cscBefore + 1);
-  assert.deepEqual(csc.at(-1), ['/nologo', '/target:winexe', '/optimize+', `/out:${path.join(ld, 'Icathos.new.exe')}`, path.join(rel, 'icathos', 'launcher', 'owner', 'IcathosLauncher.cs')]);
+  assert.deepEqual(csc.at(-1), cscArgs(path.join(ld, 'Icathos.new.exe'), rel), 'the current release\'s icon, not the first one\'s');
   assert.match(readFileSync(path.join(ld, 'Icathos.exe'), 'utf8'), new RegExp(`MZ stand-in exe from ${path.join(rel, 'icathos', 'launcher', 'owner', 'IcathosLauncher.cs').replace(/[\\.]/g, (c) => `\\${c}`)}`));
   assert.deepEqual(readdirSync(ld).sort(), ['Icathos.exe', 'launcher.json', 'main.js', 'stub.js'], 'no Icathos.new.exe left, no other file');
   assert.deepEqual(kept(w), before, 'launcher.json (the data-s4 binding), current.json (the rollback), the releases, the store and the office: all as they were');
@@ -715,4 +727,38 @@ test('-RefreshLauncher with a failing compiler: stopped and recorded, and the la
   assert.match(r.out, /the C# compiler could not build Icathos\.exe: error CS0000/);
   assert.deepEqual(snapshot(ld), before, 'compiled first: nothing copied, nothing swapped');
   assert.ok(records(w).some((x) => x.step === 'compile-launcher' && x.result === 'failed'));
+});
+
+// ── The Icathos icon Icathos.exe carries ────────────────────────────────────────────────────────────────────────
+
+test('the brand icathos.ico csc embeds is a real icon with the standard sizes (16, 32, 48 and 256)', () => {
+  const ico = readFileSync(path.join(LAUNCHER, '..', '..', ...ICON_REL.split('/')));
+  assert.equal(ico.readUInt16LE(0), 0, 'reserved');
+  assert.equal(ico.readUInt16LE(2), 1, 'an icon (type 1), not a cursor');
+  const count = ico.readUInt16LE(4);
+  const sizes = Array.from({ length: count }, (_, i) => ico[6 + 16 * i] || 256);
+  for (const s of [16, 32, 48, 256]) assert.ok(sizes.includes(s), `holds ${s}x${s} (has ${sizes.join(', ')})`);
+  for (let i = 0; i < count; i++) {
+    const size = ico.readUInt32LE(6 + 16 * i + 8);
+    const offset = ico.readUInt32LE(6 + 16 * i + 12);
+    assert.ok(size > 0 && offset + size <= ico.length, `image ${i} lies inside the file`);
+  }
+});
+
+test('a release without the icon: Icathos.exe is still built, without /win32icon:, and a warning says so', opts, async (t) => {
+  const { w, two } = await updatedWorld(t);
+  const ld = path.join(w.icHome, 'launcher');
+  const rel = path.join(w.icHome, 'releases', two);
+  unlinkSync(path.join(rel, ...ICON_REL.split('/')));
+  const before = kept(w);
+  const r = run(w, refresh(w), ['-RefreshLauncher', '-IcathosClosed']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /WARNING: the Icathos icon .*icathos\.ico was not found, so Icathos\.exe is built without it/);
+  assert.match(r.out, /Done\./);
+  assert.deepEqual(w.cscCalls().at(-1), cscArgs(path.join(ld, 'Icathos.new.exe'), rel, false));
+  assert.equal(readFileSync(path.join(ld, 'main.js'), 'utf8'), NEW_MAIN, 'the launcher is still refreshed');
+  assert.deepEqual(readdirSync(ld).sort(), ['Icathos.exe', 'launcher.json', 'main.js', 'stub.js']);
+  assert.match(readFileSync(path.join(ld, 'Icathos.exe'), 'utf8'), /^MZ stand-in exe from .*IcathosLauncher\.cs$/);
+  const after = kept(w);
+  for (const k of ['launcherJson', 'current', 'modules', 'office'] as const) assert.deepEqual(after[k], before[k], `${k}: as it was`);
 });
