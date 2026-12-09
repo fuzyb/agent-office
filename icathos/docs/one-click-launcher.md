@@ -110,6 +110,8 @@ It **never writes** `launcher.json` (the `data-s4` binding stays), `current.json
 
 **Update & restart in the app (L6–L8)** handles updates that don't change packages or Electron: Icathos open, top bar → Update & restart → type the short SHA → Update when idle (or Update now). It needs a release installed by this script, opened by the launcher; in a hand-run checkout the button stays disabled and says so. A version that changes packages or Electron stops there before anything switches, and is the owner-run `-Update` below.
 
+**Known limit (attached office):** the office's feed doesn't say whether Icathos attached to it. So an office the launcher started, which a later click attached to (for example, one left running after the app closed unexpectedly), may still offer the update, and the launcher then refuses to switch while attached. If that happens, close Icathos when no worker is mid-turn, open it again, then update.
+
 **`-Update`**, with Icathos closed:
 
 ```powershell
