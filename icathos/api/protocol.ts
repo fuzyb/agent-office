@@ -25,6 +25,27 @@ export type Command =
   | { type: 'worker.talk'; workerId: WorkerId; text: string }
   | { type: 'worker.assign'; workerId: WorkerId; taskId: TaskId };
 
+/** Live HTTP hire answer (PR-B), separate from fixture stream sequence results. */
+export type HireResult =
+  | { ok: true; worker: { id: string; name: string } }
+  | { ok: false; code: 'invalid' | 'unknown-district' | 'unknown-worker' | 'busy' | 'refused' | 'not-owner' | 'desktop-only' | 'not-available'; message: string };
+
+export function parseHireResult(v: unknown): HireResult | null {
+  if (!isObj(v)) return null;
+  const exact = (o: Record<string, unknown>, keys: string[]) =>
+    Object.keys(o).length === keys.length && keys.every((k) => Object.hasOwn(o, k));
+  if (v.ok === true) {
+    if (!exact(v, ['ok', 'worker']) || !isObj(v.worker) || !exact(v.worker, ['id', 'name'])) return null;
+    const { id, name } = v.worker;
+    if (typeof id !== 'string' || !/^[\w.:-]{1,64}$/.test(id) ||
+      typeof name !== 'string' || !name.trim() || name.length > 512 || /[\x00-\x1f\x7f]/.test(name)) return null;
+    return { ok: true, worker: { id, name } };
+  }
+  const codes: readonly unknown[] = ['invalid', 'unknown-district', 'unknown-worker', 'busy', 'refused', 'not-owner', 'desktop-only', 'not-available'];
+  return v.ok === false && exact(v, ['ok', 'code', 'message']) && codes.includes(v.code) &&
+    typeof v.message === 'string' && !!v.message.trim() && v.message.length <= 4000
+    ? { ok: false, code: v.code as Extract<HireResult, { ok: false }>['code'], message: v.message } : null;
+}
 export type CommandType = Command['type'];
 
 export type CommandErrorCode =
@@ -94,7 +115,7 @@ function parseHire(v: Record<string, unknown>): HireCommand | null {
   if (v.provider !== undefined && !HIRE_PROVIDERS.includes(v.provider)) return null;
   if (v.effort !== undefined && !HIRE_EFFORTS.includes(v.effort)) return null;
   if (v.worktree !== undefined && typeof v.worktree !== 'boolean') return null;
-  for (const [key, cap] of [['model', 200], ['role', 200], ['name', 512]] as const) {
+  for (const [key, cap] of [['model', 200], ['role', 200], ['name', 200]] as const) {
     if (v[key] !== undefined && (typeof v[key] !== 'string' || v[key].length > cap || !v[key].trim() || /[\x00-\x1f\x7f]/.test(v[key]))) return null;
   }
   return {

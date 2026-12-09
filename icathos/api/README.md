@@ -299,7 +299,7 @@ fuzyb/ai-operations-hq#26 7527227505. Contracts only; office routes and UI follo
   floorId is 1–64 ASCII id characters (letters, digits, dot, underscore, colon, hyphen; starts alphanumeric;
   no double dots). brief is 1–4000 UTF-16 units before cleaning, normalised with the office's cleanText
   rules (CRLF to LF, controls except tab/LF stripped, trimmed, nonempty afterward).
-  Provider/effort use the office enumerations; model ≤200, role ≤200, name ≤512 UTF-16 units,
+  Provider/effort use the office enumerations; model ≤200, role ≤200, name ≤200 UTF-16 units,
   nonblank and without controls. The office further validates names, roles and floor/provider availability.
   Optional fields may be omitted; supplied nulls are refused. worktree is boolean; omitted means office default.
   No kind is accepted: hiring always creates an agent. No caller-selected desk or cleanup.
@@ -333,3 +333,8 @@ Live terminal access requires the named owner and desktop proof for agents and s
 the office. Input is separate from Command: exact {workerId,data}, 1–4096 UTF-16 units without
 lone surrogates, body ≤8 KiB. Control characters are allowed in input. The office requires an open stream
 and refuses paused idle/done agents; paused working/needs_input agents may receive input.
+
+HireResult is the live HTTP answer: {ok:true,worker:{id,name}} or {ok:false,code,message}.
+parseHireResult checks exact keys and bounded strings and returns a detached value or null.
+It is separate from the fixture stream CommandResult: hiring has no stream sequence, and the
+fixture adapter always refuses it. The map waits for the feed to report the returned worker.
