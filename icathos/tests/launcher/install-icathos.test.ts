@@ -268,6 +268,7 @@ test('every path is a mandatory parameter in each mode, and there are no other d
   assert.deepEqual(sets.Install, ['Csc', 'LocalAppData', 'Node', 'Npm', 'OfficeHome', 'Port', 'Sha']);
   assert.deepEqual(sets.Update, ['LocalAppData', 'Node', 'Npm', 'Sha', 'Update']);
   assert.deepEqual(sets.Rollback, ['LocalAppData', 'Rollback']);
+  assert.deepEqual(sets.Refresh, ['Csc', 'LocalAppData', 'RefreshLauncher']);
 });
 
 test('-WhatIf: read-only checks and the plan, main\'s tip read without fetching; nothing changes', opts, async (t) => {
@@ -605,4 +606,113 @@ test('-Rollback: back to the previous release, recorded as rolled back, then not
   const again = run(w, update(w, two), ['-Update', '-IcathosClosed']);
   assert.equal(again.code, 1, again.out);
   assert.match(again.out, /was rolled back before/);
+});
+
+// ── -RefreshLauncher: how a launcher change reaches an installed PC ────────────────────────────────────────────
+
+const refresh = (w: World) => ({ Csc: w.csc, LocalAppData: w.lad });
+const NEW_MAIN = '// the launcher main of a later release\n';
+const NEW_STUB = '// the launcher stub source of a later release\n';
+
+/** Installed, then updated to a release whose launcher changed: what -RefreshLauncher exists for. */
+async function updatedWorld(t: { after(fn: () => void): void }) {
+  const w = await world(t);
+  assert.equal(run(w, install(w)).code, 0);
+  const two = w.commit({ 'icathos/dist/launcher/main.js': NEW_MAIN, 'icathos/launcher/owner/IcathosLauncher.cs': NEW_STUB }, 'a launcher change');
+  assert.equal(run(w, update(w, two), ['-Update', '-IcathosClosed']).code, 0);
+  return { w, two };
+}
+
+/** What -RefreshLauncher must never write: the office binding, the release choice, the releases, the store, the office. */
+function kept(w: World) {
+  return {
+    launcherJson: readFileSync(path.join(w.icHome, 'launcher', 'launcher.json'), 'utf8'),
+    current: readFileSync(path.join(w.icHome, 'current.json'), 'utf8'),
+    releases: snapshot(path.join(w.icHome, 'releases')),
+    modules: snapshot(path.join(w.icHome, 'modules')),
+    office: snapshot(w.officeHome),
+  };
+}
+
+test("-RefreshLauncher: the current release's launcher files and a fresh Icathos.exe; launcher.json, current.json, releases and store untouched", opts, async (t) => {
+  const { w, two } = await updatedWorld(t);
+  const ld = path.join(w.icHome, 'launcher');
+  assert.notEqual(readFileSync(path.join(ld, 'main.js'), 'utf8'), NEW_MAIN, '-Update left the old launcher in place');
+  const before = kept(w);
+  const cscBefore = w.cscCalls().length;
+
+  const r = run(w, refresh(w), ['-RefreshLauncher', '-IcathosClosed']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Done\./);
+  assert.equal(readFileSync(path.join(ld, 'main.js'), 'utf8'), NEW_MAIN, 'the launcher is the current release\'s');
+  const rel = path.join(w.icHome, 'releases', two);
+  const csc = w.cscCalls();
+  assert.equal(csc.length, cscBefore + 1);
+  assert.deepEqual(csc.at(-1), ['/nologo', '/target:winexe', '/optimize+', `/out:${path.join(ld, 'Icathos.new.exe')}`, path.join(rel, 'icathos', 'launcher', 'owner', 'IcathosLauncher.cs')]);
+  assert.match(readFileSync(path.join(ld, 'Icathos.exe'), 'utf8'), new RegExp(`MZ stand-in exe from ${path.join(rel, 'icathos', 'launcher', 'owner', 'IcathosLauncher.cs').replace(/[\\.]/g, (c) => `\\${c}`)}`));
+  assert.deepEqual(readdirSync(ld).sort(), ['Icathos.exe', 'launcher.json', 'main.js', 'stub.js'], 'no Icathos.new.exe left, no other file');
+  assert.deepEqual(kept(w), before, 'launcher.json (the data-s4 binding), current.json (the rollback), the releases, the store and the office: all as they were');
+  assert.ok(records(w).some((x) => x.step === 'refresh-launcher' && x.result === 'ok' && x.from === two && x.to === two));
+  assert.equal(w.npmCalls().length, 2, 'no npm');
+});
+
+test('-RefreshLauncher refuses, changing nothing: not installed, the office port answering, not confirmed closed, no built launcher, a missing csc', opts, async (t) => {
+  const bare = await world(t);
+  const nothing = run(bare, refresh(bare), ['-RefreshLauncher', '-IcathosClosed']);
+  assert.equal(nothing.code, 1, nothing.out);
+  assert.match(nothing.out, /nothing is installed yet \(no current\.json\)/);
+
+  const { w } = await updatedWorld(t);
+  const all = () => snapshot(w.icHome);
+  let before = all();
+
+  const server = net.createServer();
+  await new Promise<void>((resolve) => server.listen(w.port, '127.0.0.1', () => resolve()));
+  try {
+    const open = run(w, refresh(w), ['-RefreshLauncher', '-IcathosClosed']);
+    assert.equal(open.code, 1, open.out);
+    assert.ok(open.out.includes(`something is listening on port ${w.port}`), open.out);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+  assert.deepEqual(all(), before);
+
+  const unconfirmed = run(w, refresh(w), ['-RefreshLauncher'], 'yes\n');
+  assert.equal(unconfirmed.code, 1, unconfirmed.out);
+  assert.match(unconfirmed.out, /not confirmed closed/);
+  assert.deepEqual(all(), before);
+
+  const noCsc = run(w, { ...refresh(w), Csc: path.join(w.root, 'tools', 'csc.exe') }, ['-RefreshLauncher', '-IcathosClosed']);
+  assert.equal(noCsc.code, 1, noCsc.out);
+  assert.match(noCsc.out, /The C# compiler \(-Csc\) .* was not found/);
+  assert.deepEqual(all(), before);
+
+  const wi = run(w, refresh(w), ['-RefreshLauncher', '-WhatIf']);
+  assert.equal(wi.code, 0, wi.out);
+  assert.match(wi.out, /kept .*launcher\.json.*current\.json, the releases and the store: not written/);
+  assert.match(wi.out, /WhatIf: nothing was changed\./);
+  assert.deepEqual(all(), before);
+
+  const cur = current(w)!;
+  const built = path.join(w.icHome, 'releases', cur.sha, 'icathos', 'dist', 'launcher', 'main.js');
+  const text = readFileSync(built);
+  unlinkSync(built);
+  before = all();
+  const unbuilt = run(w, refresh(w), ['-RefreshLauncher', '-IcathosClosed']);
+  assert.equal(unbuilt.code, 1, unbuilt.out);
+  assert.match(unbuilt.out, /The current release's built launcher .* was not found/);
+  assert.deepEqual(all(), before);
+  writeFileSync(built, text);
+});
+
+test('-RefreshLauncher with a failing compiler: stopped and recorded, and the launcher folder is exactly as it was', opts, async (t) => {
+  const { w } = await updatedWorld(t);
+  const ld = path.join(w.icHome, 'launcher');
+  const before = snapshot(ld);
+  writeFileSync(path.join(w.root, 'csc-fail'), '');
+  const r = run(w, refresh(w), ['-RefreshLauncher', '-IcathosClosed']);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /the C# compiler could not build Icathos\.exe: error CS0000/);
+  assert.deepEqual(snapshot(ld), before, 'compiled first: nothing copied, nothing swapped');
+  assert.ok(records(w).some((x) => x.step === 'compile-launcher' && x.result === 'failed'));
 });

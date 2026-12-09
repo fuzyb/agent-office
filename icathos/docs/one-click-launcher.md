@@ -42,7 +42,7 @@ source: the one-click launcher design (Sky's path OK on fuzyb/ai-operations-hq#2
 
 ## 2. What the install script does
 
-`icathos/launcher/owner/install-icathos.ps1` has three modes. Every path is a **required parameter**, there are no defaults to real folders, and `-WhatIf` runs only the read-only checks and prints the plan. **It deletes no folder**: the only files it replaces are its own (in `launcher\`, and `current.json`), and `npm ci`, as always, clears `node_modules` inside the new release folder before installing. It never starts, stops or looks at a running program.
+`icathos/launcher/owner/install-icathos.ps1` has four modes: the first install, `-Update`, `-Rollback` and `-RefreshLauncher`. Every path is a **required parameter**, there are no defaults to real folders, and `-WhatIf` runs only the read-only checks and prints the plan. **It deletes no folder**: the only files it replaces are its own (in `launcher\`, and `current.json`), and `npm ci`, as always, clears `node_modules` inside the new release folder before installing. It never starts, stops or looks at a running program.
 
 **Everything it makes is under `%LOCALAPPDATA%\Icathos`:**
 
@@ -62,6 +62,8 @@ source: the one-click launcher design (Sky's path OK on fuzyb/ai-operations-hq#2
 2. **Fetch main** into the cache clone. **It stops unless main's tip is exactly `-Sha`,** so the first release is the exact commit Sky looked at.
 3. **Check the release out:** `git worktree add --detach releases\<sha>`. A folder already there is reused only if it's a clean checkout of `-Sha`; otherwise it's kept, and the script stops.
 4. **Packages.** If the store has no folder for this release's lockfiles yet, the **owner-run `npm ci`** runs in the release (root, then `icathos`), and the packages move into `modules\<key>\`. The release is then linked to the store with the release's own `linkModules`. The store's name is checked against the release's own `packageKey` first.
+   - **Electron's program.** `npm ci` doesn't fetch it: Electron 45's npm package has no install script, and fetches its program (`dist\electron.exe`, named by `path.txt`) only on first use, which a staged release never gives it. So, right after `npm ci` in `icathos`, the script runs **the electron package's own `install.js`** with `-Node` (owner-run, like `npm ci`; it downloads about 100 MB from Electron's own releases). Both files must be there before anything is stored, or the script stops, recorded.
+   - **A store made before this step** (it has the package set but not the program) gets the same download, in the store, before the release is linked. `-Update` does this too.
 5. **Build and test** with the release's own `defaultSteps` (`icathos/launcher/release.ts`). A failure is recorded and stops the install.
 6. **The launcher.** The release's built `icathos\dist\launcher\*.js` is copied to `launcher\`. `Icathos.exe` is compiled there from the release's `icathos\launcher\owner\IcathosLauncher.cs` with Windows' own C# compiler (`csc.exe /target:winexe`: a windowless program). Then `launcher.json` is written.
 7. **Last, `current.json`** `{sha, previous: null}`. Until it is written, nothing counts as installed, so a failed run can simply be run again once the cause is fixed.
@@ -69,6 +71,12 @@ source: the one-click launcher design (Sky's path OK on fuzyb/ai-operations-hq#2
 **`-Update`** (Icathos closed): steps 2 to 5 for the new `-Sha`, then `current.json` switches to it, with the old release as `previous`. **The next click is gated:** the launcher starts the new release, checks it, and goes back to the previous one by itself if it doesn't start. The launcher folder isn't changed.
 
 **`-Rollback`** (Icathos closed): `current.json` goes back to `previous`. The release left behind is recorded as rolled back, so it isn't offered again until main moves. Nothing is deleted.
+
+**`-RefreshLauncher`** (Icathos closed): the launcher folder from the release `current.json` names, the same way step 6 fills it:
+- `Icathos.exe` is compiled from that release's stub source **first**, so a compiler failure changes nothing;
+- then the release's built `icathos\dist\launcher\*.js` are copied in, and the new `Icathos.exe` replaces the old one.
+
+It **never writes** `launcher.json` (the `data-s4` binding stays), `current.json` (the rollback stays), a release or the store. It's how a launcher change reaches an installed PC, since the first install is the only other thing that fills the launcher folder.
 
 **"Icathos closed"** is checked twice: the script tries to connect to the office's port on 127.0.0.1 (from `launcher.json`) and stops if anything answers, then asks Sky to type `CLOSED`.
 
@@ -114,7 +122,8 @@ source: the one-click launcher design (Sky's path OK on fuzyb/ai-operations-hq#2
 - `npm ci` runs only if the new release's lockfiles or Electron pin differ from every package set already in the store.
 - A failed build or test stops before the switch: `current.json` is unchanged and Icathos runs the old release.
 - A release that was rolled back before is refused until main moves.
-- **Known limit:** `-Update` doesn't refresh the launcher folder (`main.js`, `Icathos.exe`). The launcher is installed once; a later change to it needs its own reviewed step.
+- If the store lacks Electron's program, it is fetched there (see section 2, step 4).
+- `-Update` doesn't change the launcher folder (`main.js`, `Icathos.exe`). For a launcher change, run `-RefreshLauncher` after it (below).
 
 **`-Rollback`**, with Icathos closed:
 
@@ -122,7 +131,36 @@ source: the one-click launcher design (Sky's path OK on fuzyb/ai-operations-hq#2
 .\icathos\launcher\owner\install-icathos.ps1 -Rollback -LocalAppData $env:LOCALAPPDATA
 ```
 
-Both accept `-WhatIf` first, and `-IcathosClosed` to skip typing `CLOSED`.
+**`-RefreshLauncher`**, with Icathos closed, after an `-Update` to a release with a launcher change:
+
+```powershell
+.\icathos\launcher\owner\install-icathos.ps1 -RefreshLauncher `
+  -Csc 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe' `
+  -LocalAppData $env:LOCALAPPDATA
+```
+
+All three accept `-WhatIf` first, and `-IcathosClosed` to skip typing `CLOSED`.
+
+## 4A. Repairing an install made before the Electron step (the owner's sequence)
+
+**Only for a PC that is already installed** (it has `current.json`), with an install made before the script fetched Electron's program. Sky's install of release `59bf767` is one: its one click opened nothing, because `dist\electron.exe` was never downloaded (fuzyb/ai-operations-hq#26, comment 7557133832). On a PC installed after this step, there is nothing to repair.
+
+**The order, with Icathos closed each time:**
+
+1. **Electron's program, into the existing store.** Sky has already done this by hand. With a script that has the Electron step, any later `-Update` makes the same repair by itself. The by-hand form, for reference (owner-run; it downloads Electron):
+
+   ```powershell
+   & 'C:\Program Files\nodejs\node.exe' "$env:LOCALAPPDATA\Icathos\modules\<key>\icathos\node_modules\electron\install.js"
+   ```
+
+   Afterwards the current release opens. Its launcher is still the one installed first: it works, but doesn't yet say *why* when the program is missing.
+2. **`-Update -Sha <main tip>`** (section 4), from a clone of main that has this script, to a main whose checks passed. That release carries the launcher change that says why the app can't start (fuzyb/agent-office#107). `current.json` switches, with the old release kept as `previous` for a rollback.
+3. **`-RefreshLauncher`** (section 4). The launcher folder becomes that release's, and `launcher.json` and `current.json` stay as they are.
+
+**What each step needs, honestly:**
+- Step 1 needs nothing from this repository.
+- Steps 2 and 3 need this script's `-RefreshLauncher` and Electron step merged to main, and Sky running the script from a clone that has them.
+- `data-s4` is never read, copied or moved by any of them.
 
 ---
 
@@ -154,7 +192,7 @@ $L = Join-Path $env:LOCALAPPDATA 'Icathos\launcher'
 4. **Another program on 4610:** a message box, and nothing started.
 5. **Desktop-only commands still work after a repeat click** (the desktop proof file is unchanged).
 
-If something fails before any window opens, `Icathos.exe` shows a message box with the reason and the log path, `%LOCALAPPDATA%\Icathos\logs\launcher.log`.
+If something fails before any window opens, `Icathos.exe` shows a message box with the reason and the log path, `%LOCALAPPDATA%\Icathos\logs\launcher.log`. A launcher from fuzyb/agent-office#107 on (after `-RefreshLauncher`, section 4A) also says when the release has no Electron program, and logs a program that couldn't be started as `spawn failed (CODE, syscall)`. An older launcher logs only `the app closed (exit null)`.
 
 ---
 
@@ -162,7 +200,7 @@ If something fails before any window opens, `Icathos.exe` shows a message box wi
 
 - It never reads, copies, moves or deletes the office home or `icathos-trial\app`. Retiring that checkout is Sky's, after the switch.
 - It never changes a shortcut (that's `switch-shortcut.ps1`, run by Sky), Mission Control, or anything in `private/`.
-- It installs nothing but the owner-run `npm ci` of a release's own lockfiles, and it calls no paid service.
+- It installs nothing but the owner-run `npm ci` of a release's own lockfiles and Electron's program through that package's own `install.js`, and it calls no paid service.
 - It doesn't make Update & restart work in the app: that's planned (L6–L8).
 
 ## Sources
