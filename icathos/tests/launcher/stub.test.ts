@@ -17,7 +17,7 @@ import { launcherHome, readCurrent, readRecords, rolledBackShas, writeCurrent } 
 import { backendPidLine, createLifecycleInput } from '../../shell/lifecycle.js';
 import {
   backendPidOf, bannerFile, GATE_STEP, HANDED_OFF_STEP, launch, nodeShell, OFFICE_PORT, PORT_FREE_MS, PREVIOUS_CHECK_MS, ROLLBACK_START_STEP,
-  SHELL_FOCUS_LINE, SHELL_LINES, SHELL_QUIT_FOR_UPDATE_LINE, shellEnv, shellLine, type ShellLine, type Started, type StubDeps,
+  SHELL_FOCUS_LINE, SHELL_LINES, SHELL_QUIT_FOR_UPDATE_LINE, shellEnv, shellLine, electronExe, spawnFailureOf, type ShellLine, type SpawnFailure, type Started, type StubDeps,
 } from '../../launcher/stub.js';
 
 const OLD = 'a'.repeat(40);
@@ -629,6 +629,51 @@ test('the real starter, asked for its own backend while attaching: the release e
   const c = collect(shell);
   const env = JSON.parse((await c.until(/^ENV /)).slice(4)) as Record<string, string | null>;
   assert.equal(env.entry, path.join(releasesDir, NEW, 'bin', 'agent-office.js'));
+  shell.send(SHELL_QUIT_FOR_UPDATE_LINE);
+  assert.equal(await c.exited, 0);
+});
+
+// ── The one click opening nothing (fuzyb/ai-operations-hq#26 7557133832) ────────
+
+test("electronExe: the release's own icathos package's electron/dist program", () => {
+  assert.equal(electronExe(path.join('R'), NEW, 'win32'), path.join('R', NEW, 'icathos', 'node_modules', 'electron', 'dist', 'electron.exe'));
+  assert.equal(electronExe(path.join('R'), NEW, 'linux'), path.join('R', NEW, 'icathos', 'node_modules', 'electron', 'dist', 'electron'));
+});
+
+test('spawnFailureOf: fixed names only; never the path Node puts in the system call, nor the message', () => {
+  const planted = 'C:\\Users\\planted-user\\AppData\\Local\\Icathos\\releases\\x\\electron.exe';
+  const e = Object.assign(new Error(`spawn ${planted} ENOENT`), { code: 'ENOENT', syscall: `spawn ${planted}`, path: planted, errno: -4058 });
+  assert.deepEqual(spawnFailureOf(e), { code: 'ENOENT', syscall: 'spawn' });
+  assert.deepEqual(spawnFailureOf({ code: 'EACCES', syscall: 'spawn' }), { code: 'EACCES', syscall: 'spawn' });
+  for (const bad of [null, 'x', {}, { code: planted, syscall: planted }, { code: 'enoent', syscall: 'Spawn' }, { code: 'A'.repeat(40), syscall: 'x'.repeat(40) }]) {
+    const f = spawnFailureOf(bad);
+    assert.ok(/^[A-Z][A-Z0-9_]*$/.test(f.code) && /^[a-z][a-z_]*$/.test(f.syscall), JSON.stringify(bad));
+    assert.ok(!JSON.stringify(f).includes('planted'), JSON.stringify(bad));
+  }
+});
+
+test("the real starter, a release with no Electron program (Sky's install): it says ENOENT at spawn, in names only, and exits null", async (t) => {
+  const releasesDir = mkdtempSync(path.join(tmpdir(), 'icathos-noelectron-'));
+  t.after(() => rmSync(releasesDir, { recursive: true, force: true }));
+  // The release is there, its electron package linked, but electron/dist was never downloaded.
+  mkdirSync(path.join(releasesDir, NEW, 'icathos', 'node_modules', 'electron'), { recursive: true });
+  const shell = nodeShell({ releasesDir, officeHome: path.join('D', 'office-home'), env: process.env })(NEW);
+  const failure = await new Promise<SpawnFailure | null>((resolve) => shell.onSpawn!(resolve));
+  const exit = await new Promise<number | null>((resolve) => shell.onExit(resolve));
+  assert.deepEqual(failure, { code: 'ENOENT', syscall: 'spawn' });
+  assert.equal(exit, null, "the starter's exit for a program that never ran");
+  assert.ok(!JSON.stringify(failure).includes(releasesDir));
+  // Heard late: told at once, with the same answer.
+  assert.deepEqual(await new Promise((resolve) => shell.onSpawn!(resolve)), failure);
+});
+
+test('the real starter, a release with its program: it says the program started (null), once', async (t) => {
+  const releasesDir = fakeRelease(t);
+  if (!releasesDir) return;
+  const shell = nodeShell({ releasesDir, officeHome: path.join('D', 'office-home'), env: process.env })(NEW);
+  const c = collect(shell);
+  assert.equal(await new Promise((resolve) => shell.onSpawn!(resolve)), null);
+  await c.until(/^ENV /);
   shell.send(SHELL_QUIT_FOR_UPDATE_LINE);
   assert.equal(await c.exited, 0);
 });

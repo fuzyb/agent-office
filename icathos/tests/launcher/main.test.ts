@@ -15,7 +15,7 @@ import {
   SUPERVISOR_FILE, takeSupervisor, type MainDeps,
 } from '../../launcher/main.js';
 import type { LauncherHome } from '../../launcher/release.js';
-import { SHELL_FOCUS_LINE, type LaunchOutcome, type ShellLine, type ShellOptions, type Started, type StubDeps } from '../../launcher/stub.js';
+import { electronExe, SHELL_FOCUS_LINE, type LaunchOutcome, type ShellLine, type ShellOptions, type SpawnFailure, type Started, type StubDeps } from '../../launcher/stub.js';
 import { freePort } from './world.js';
 
 const SHA = 'e'.repeat(40);
@@ -59,6 +59,10 @@ function rig(t: { after(fn: () => void): void }, o: {
   runs?: (pid: number) => boolean;
   sleep?: (ms: number, r: Rig) => void;
   launcherDir?: (root: string) => string;
+  /** Whether a file is there (default: every release has its Electron). */
+  exists?: (file: string) => boolean;
+  /** The stand-in shell each start makes (default: one that can't tell whether it spawned). */
+  shell?: () => Started;
 } = {}): Rig {
   const root = mkdtempSync(path.join(tmpdir(), 'icathos-main-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -76,7 +80,7 @@ function rig(t: { after(fn: () => void): void }, o: {
     },
     stubDeps: (home: LauncherHome, opts) => {
       r.options.push(opts);
-      return { home, start: () => new Shell(), gate: { now: () => clock.now, sleep: async () => {}, get: async () => null }, now: () => clock.now };
+      return { home, start: () => (o.shell ? o.shell() : new Shell()), gate: { now: () => clock.now, sleep: async () => {}, get: async () => null }, now: () => clock.now };
     },
     launch: async (d) => {
       r.launched++;
@@ -96,6 +100,7 @@ function rig(t: { after(fn: () => void): void }, o: {
       r.ticks.push(fn);
       return () => void r.ticks.splice(r.ticks.indexOf(fn), 1);
     },
+    exists: o.exists ?? (() => true),
   };
   return r;
 }
@@ -215,6 +220,70 @@ test('the stub gets the launcher.json binding, the launcher home, and attach exa
   await runLauncher(attach.deps);
   assert.equal(attach.options[0]?.attach, true);
   assert.ok(attach.logs.some((l) => /attaching to the running office/.test(l)));
+});
+
+// ── The one click opening nothing (fuzyb/ai-operations-hq#26 7557133832) ────────
+
+/** A stand-in shell that says, a moment after it is made, whether its program started (as the real one does). */
+class SpawningShell extends Shell {
+  private heard: ((f: SpawnFailure | null) => void)[] = [];
+  constructor(private readonly failure: SpawnFailure | null) {
+    super();
+    queueMicrotask(() => {
+      for (const cb of this.heard.splice(0)) cb(this.failure);
+      if (this.failure) this.exit(null); // Node: `error`, then no `exit`; the starter reports it as exit null
+    });
+  }
+  onSpawn(cb: (f: SpawnFailure | null) => void) { this.heard.push(cb); }
+}
+
+test("a release without its Electron program: refused before anything starts, saying so; never a silent 'ok' and a 1 ms 'app closed'", async (t) => {
+  const asked: string[] = [];
+  let started = 0;
+  const r = rig(t, {
+    exists: (f) => (asked.push(f), false),
+    launch: async (d) => {
+      d.start(SHA);
+      started++;
+      return { kind: 'started', sha: SHA, child: new Shell() };
+    },
+  });
+  assert.equal(await runLauncher(r.deps), 1);
+  assert.deepEqual(r.lines, [errorLine(MESSAGES.noElectron)]);
+  assert.equal(started, 0, 'the start threw before the stub could start anything');
+  assert.deepEqual(asked, [electronExe(path.join(r.homeDir, 'releases'), SHA)], "it looks exactly where the starter would run it from");
+  assert.ok(r.logs.some((l) => l === 'release eeeeeee has no Electron program (electron/dist is missing); nothing was started'));
+  assert.ok(!r.logs.some((l) => /the app closed/.test(l)));
+  assert.ok(!r.logs.join('\n').includes(r.homeDir), 'no path in the log line');
+  assert.equal(existsSync(path.join(r.homeDir, SUPERVISOR_FILE)), false, 'the lock is released');
+});
+
+test('a program that could not be started: the error line names only the code, and the log only the code and the system call', async (t) => {
+  const r = rig(t, {
+    shell: () => new SpawningShell({ code: 'ENOENT', syscall: 'spawn' }),
+    launch: async (d) => ({ kind: 'started', sha: SHA, child: d.start(SHA) }),
+  });
+  assert.equal(await runLauncher(r.deps), 1);
+  assert.deepEqual(r.lines, [errorLine(MESSAGES.appNotStarted('ENOENT'))]);
+  assert.ok(r.logs.includes('the app could not be started: spawn failed (ENOENT, spawn)'));
+  assert.ok(!r.logs.some((l) => /the app closed/.test(l)), 'a program that never started is not "the app closed"');
+});
+
+test("a program that started: 'ok started' is said only once the program is really running", async (t) => {
+  let saidAtStart: string[] = [];
+  const r = rig(t, {
+    shell: () => new SpawningShell(null),
+    launch: async (d, rr) => {
+      const child = d.start(SHA);
+      saidAtStart = [...rr.lines];
+      await new Promise((res) => queueMicrotask(() => res(null)));
+      queueMicrotask(() => (child as Shell).exit(0));
+      return { kind: 'started', sha: SHA, child };
+    },
+  });
+  assert.equal(await runLauncher(r.deps), 0);
+  assert.deepEqual(saidAtStart, [], 'nothing said before the program started');
+  assert.deepEqual(r.lines, [okLine('started')]);
 });
 
 // ── A second click, and the supervisor lock ──────────────────────────────────────
