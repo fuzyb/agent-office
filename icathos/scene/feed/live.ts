@@ -18,12 +18,17 @@
 // The same frames also go to the Backend desk's LiveApprovalsAdapter (icathos/server/live-approvals.ts, S4-M5): the
 // API v2 approvals stream the panels' Approvals tray reads. Its cursor follows the same observer seq; a resync it
 // asks for reconnects the link for a fresh snapshot, as the v1 adapter's does.
+//
+// And to the LiveUpdateAdapter (icathos/server/live-update.ts, the one-click launcher's L7): Update & restart's state,
+// which the panels' Update screen reads. The same: same seq, and a resync it asks for reconnects the link.
 import { ClientStore, type SyncStatus } from '../../api/client.js';
 import type { ReadonlyEnvelope, ReadonlySnapshot } from '../../api/events.js';
 import type { ClientMessage, ServerMessage } from '../../api/protocol.js';
 import { handleClientMessage } from '../../server/adapter.js';
 import { LiveAdapter } from '../../server/live-adapter.js';
 import { LiveApprovalsAdapter } from '../../server/live-approvals.js';
+import { LiveUpdateAdapter } from '../../server/live-update.js';
+import type { ObsUpdate } from '../../server/observer-wire.js';
 import type { ReadonlyApprovalsSnapshot } from '../../api/approvals.js';
 import type { ChangeKind, FeedSource } from './source.js';
 import { createSseParser } from './sse.js';
@@ -50,6 +55,13 @@ export interface LiveFeedSource extends FeedSource {
   readonly adapter: LiveAdapter;
   /** The approvals stream's adapter, fed the same frames. */
   readonly approvalsAdapter: LiveApprovalsAdapter;
+  /** Update & restart's adapter, fed the same frames. */
+  readonly updateAdapter: LiveUpdateAdapter;
+  /**
+   * Update & restart's state: `known` once a snapshot has arrived; `update` null when this office has no update
+   * service (it wasn't started by the Icathos launcher). Only the live feed has this.
+   */
+  readonly update: { state(): { known: boolean; update: ObsUpdate | null }; subscribe(fn: () => void): () => void };
   readonly link: LinkState;
   /** Counters for tests and the evidence log: connections made, frames read, malformed frames, resyncs asked. */
   readonly stats: { connects: number; frames: number; invalid: number; resyncs: number };
@@ -76,6 +88,7 @@ export function createLiveFeedSource(opts: LiveFeedOptions = {}): LiveFeedSource
     for (const fn of [...approvalsListeners]) fn(s);
   };
   approvalsAdapter.subscribeApprovals(notifyApprovals, notifyApprovals);
+  const updateAdapter = new LiveUpdateAdapter();
   const stats = { connects: 0, frames: 0, invalid: 0, resyncs: 0 };
   const listeners = new Set<(s: ReadonlySnapshot | null, st: SyncStatus, k: ChangeKind) => void>();
   let link: LinkState = 'connecting';
@@ -166,6 +179,8 @@ export function createLiveFeedSource(opts: LiveFeedOptions = {}): LiveFeedSource
           if (result === 'resync') throw new Resync();
           // the approvals stream reads the same frame; a gap it sees asks for a fresh snapshot too
           if (approvalsAdapter.ingest(frame.event, data) === 'resync') throw new Resync();
+          // and so does Update & restart's
+          if (updateAdapter.ingest(frame.event, data) === 'resync') throw new Resync();
           setLink('open');
         }
       }
@@ -201,6 +216,15 @@ export function createLiveFeedSource(opts: LiveFeedOptions = {}): LiveFeedSource
       subscribe(fn) {
         approvalsListeners.add(fn);
         return () => void approvalsListeners.delete(fn);
+      },
+    },
+    updateAdapter,
+    update: {
+      state: () => ({ known: updateAdapter.known(), update: updateAdapter.state() }),
+      subscribe(fn) {
+        return updateAdapter.subscribe(() => {
+          if (!disposed) fn();
+        });
       },
     },
     stats,
@@ -245,6 +269,7 @@ export function createLiveFeedSource(opts: LiveFeedOptions = {}): LiveFeedSource
       ctl = null;
       listeners.clear();
       approvalsListeners.clear();
+      updateAdapter.clear();
     },
   };
   return source;

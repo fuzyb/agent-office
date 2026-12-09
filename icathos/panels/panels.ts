@@ -30,6 +30,7 @@ import { mountSites, type SitesPanel } from './sites/sites.js';
 import { siteChannel } from './sites/client.js';
 import type { ApprovalChannel } from './tray/client.js';
 import { mountTray, type Tray } from './tray/tray.js';
+import { buttonReason, buttonText, mountUpdate, updateChannel, type UpdateFacts, type UpdatePanel } from './update/update.js';
 import { createChatBar, type TalkChannel } from './chatbar.js';
 import { NO_OFFICE, sendControl, sendTalk, type ControlChannel, type FetchLike } from './talk-client.js';
 import type { SyncStatus } from '../api/client.js';
@@ -99,6 +100,19 @@ export interface PanelsOptions {
   ledger?: LedgerSource;
   /** The sites the host has read (icathos/sites), or null when none was read: the Sites tab opens them. Absent: no tab. */
   sites?: SitesSource;
+  /**
+   * The office's update service from the live feed (icathos/server/live-update.ts): Update & restart opens the
+   * Update screen once it is known to be there. Absent (the fixture feed, a preview): the button is off, with why.
+   */
+  update?: UpdateSource;
+}
+
+export interface UpdateSource {
+  /** `known` once a snapshot has arrived; `update` null when the office has no update service. */
+  state(): UpdateFacts;
+  subscribe(fn: () => void): () => void;
+  /** Only the live feed may be given a command channel. */
+  live?: boolean;
 }
 
 export interface ApprovalsSource {
@@ -121,7 +135,7 @@ export interface SitesSource {
 }
 
 /** The screens that open over the map. */
-export type Screen = 'board' | 'approvals' | 'ledger' | 'sites';
+export type Screen = 'board' | 'approvals' | 'ledger' | 'sites' | 'update';
 
 /** This page's way to the office's command route (a browser's, or the desktop shell's forward), or why there is none. */
 function officeFetch(): FetchLike | { unavailable: string } {
@@ -168,7 +182,8 @@ export interface Panels {
   destroy(): void;
 }
 
-export const UPDATE_UNAVAILABLE = 'Update & restart is not available yet: the API has no update command until Stage 4.';
+/** Without an update source (the fixture feed, a preview). The live app opened by the Icathos launcher has one. */
+export const UPDATE_UNAVAILABLE = 'Update & restart is not available here: this feed has no update command. It works in the live app that the Icathos launcher opened.';
 
 /** The top bar's Approvals counts from the stream: waiting (not held) and held; not in the feed when it has no list. */
 export function approvalCounts(s: ReadonlyApprovalsSnapshot | null): { inFeed: boolean; waiting: number; held: number } {
@@ -176,7 +191,11 @@ export function approvalCounts(s: ReadonlyApprovalsSnapshot | null): { inFeed: b
   const held = s.approvals.filter((a) => a.heldBy !== null).length;
   return { inFeed: true, waiting: s.approvals.length - held, held };
 }
-export const APPROVALS_UNAVAILABLE = "Approvals aren't in the feed yet, so there is no count and no tray to open.";
+/** The top bar's Update & restart from the update source: off with why until the service is known, and its text. */
+export function updateButton(f: UpdateFacts): { reason: string | null; text: string } {
+  return { reason: buttonReason(f), text: buttonText(f.update) };
+}
+export const APPROVALS_UNAVAILABLE ="Approvals aren't in the feed yet, so there is no count and no tray to open.";
 
 export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels {
   const now = opts.now ?? (() => Date.now());
@@ -202,6 +221,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
     onApprovals: opts.approvals ? () => showScreen('approvals') : undefined,
     onLedger: opts.ledger ? () => showScreen('ledger') : undefined,
     onSites: opts.sites ? () => showScreen('sites') : undefined,
+    onUpdate: opts.update ? () => showScreen('update') : undefined,
   });
 
   const send = opts.onCommand ? (c: Command) => opts.onCommand!(c) : undefined;
@@ -247,12 +267,16 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
     ledgerPanel = mountLedger(root, { onBack: () => showScreen(null), onPeriod: (p) => queueMicrotask(() => ledgerPanel?.update(p, ask(p))), reducedMotion: opts.reducedMotion });
   }
   const sitesPanel: SitesPanel | null = opts.sites ? mountSites(root, { onBack: () => showScreen(null), channel: opts.sites.live === true ? siteChannel(fetch) : undefined, reducedMotion: opts.reducedMotion }) : null;
+  // Update & restart (L7): the channel only with a live feed's source (the fuzyb/agent-office#93 rule, as Sites).
+  const updatePanel: UpdatePanel | null = opts.update
+    ? mountUpdate(root, { onBack: () => showScreen(null), channel: opts.update.live === true ? updateChannel(fetch) : undefined, midTurn: midTurnNames, timeZone: tz, reducedMotion: opts.reducedMotion })
+    : null;
   const screenRoot = (s: Screen): HTMLElement | null =>
-    s === 'board' ? board.root : s === 'approvals' ? (tray?.root ?? null) : s === 'ledger' ? (ledgerPanel?.root ?? null) : (sitesPanel?.root ?? null);
+    s === 'board' ? board.root : s === 'approvals' ? (tray?.root ?? null) : s === 'ledger' ? (ledgerPanel?.root ?? null) : s === 'sites' ? (sitesPanel?.root ?? null) : (updatePanel?.root ?? null);
   // Where each screen opens from (focus goes back there when it closes).
   const opener = (s: Screen): HTMLElement | null =>
-    s === 'board' ? topbar.boardTab : s === 'approvals' ? topbar.approvalsButton : s === 'ledger' ? topbar.ledgerEntry : topbar.sitesTab;
-  for (const s of ['board', 'approvals', 'ledger', 'sites'] as const) {
+    s === 'board' ? topbar.boardTab : s === 'approvals' ? topbar.approvalsButton : s === 'ledger' ? topbar.ledgerEntry : s === 'sites' ? topbar.sitesTab : topbar.updateButton;
+  for (const s of ['board', 'approvals', 'ledger', 'sites', 'update'] as const) {
     const r = screenRoot(s);
     if (!r) continue;
     r.hidden = true;
@@ -267,6 +291,15 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
     render();
     if (open === 'approvals') tray?.update(opts.approvals!.state(), status);
   });
+  const stopUpdate = opts.update?.subscribe(() => {
+    render();
+    if (open === 'update') updatePanel?.update(opts.update!.state());
+  });
+
+  /** The map's workers mid-turn now (working, or waiting on the owner), named in Update now's sheet. */
+  function midTurnNames(): string[] {
+    return state ? state.workers.filter((w) => w.state === 'working' || w.state === 'needs-you').map((w) => w.name) : [];
+  }
 
   /** The ledger's names: task titles and unit names from the v1 snapshot (no district names: they aren't in the feed). */
   function ledgerNames(): LedgerNames {
@@ -285,6 +318,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       ledgerPanel.setNames(ledgerNames());
       ledgerPanel.update(ledgerPanel.period, opts.ledger.ask(ledgerPanel.period));
     } else if (s === 'sites' && sitesPanel && opts.sites) sitesPanel.update(opts.sites.state());
+    else if (s === 'update' && updatePanel && opts.update) updatePanel.update(opts.update.state());
   }
 
   function showScreen(next: Screen | null): void {
@@ -333,6 +367,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       selectedDistrict: district,
       usage: state ? usageViews(state.usage, t, tz) : null,
       approvals: opts.approvals ? approvalCounts(opts.approvals.state()) : undefined,
+      update: opts.update ? updateButton(opts.update.state()) : undefined,
     });
     // The team channel and the Approvals count are "not in the feed yet" (feed-labels.ts).
     const shownKind = kind ?? defaultKind(t, tz);
@@ -419,10 +454,12 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       viewer.close();
       if (timer) clearInterval(timer);
       stopApprovals?.();
+      stopUpdate?.();
       board.destroy();
       tray?.destroy();
       ledgerPanel?.destroy();
       sitesPanel?.destroy();
+      updatePanel?.destroy();
       root.remove();
     },
   };

@@ -115,7 +115,8 @@ panels.select(workerId);
 - **A command known to be unavailable is disabled, with its reason, and can't be clicked.** It gets
   the native `disabled` attribute and its reason in the tooltip and a described-by note, and the side
   panels show that reason as text under the buttons. That covers Approvals (not in the feed yet),
-  Update & restart (no command until Stage 4), Assign (the office has no assign command), Send
+  Update & restart (off without the live feed's update source, or when the office has no update service: a
+  hand-run checkout), Assign (the office has no assign command), Send
   and the message box before there's a target, and Send home when there's no command channel. The media viewer's zoom buttons are disabled too, with their reason, when there's
   no screenshot file to zoom.
   Nothing here merges anything (merging is Stage 4).
@@ -263,7 +264,12 @@ adapted:
   until a district model exists.
 - **Approvals**: there is no approvals model (plain summary, review verdict, risk, media, head). The
   button says "not in the feed yet" until one exists.
-- **Update & restart**: no command (Stage 4, owner-gated).
+- **Update & restart** (the one-click launcher's L7, `update/update.ts`): the button opens the Update screen only
+  on the live feed, in the app the Icathos launcher opened, after its first staged release (the office's update
+  service is in the feed). The screen shows the installed version, What's new, and where an update is; "Update when
+  idle" (the default) and "Update now" each need the short SHA typed, and go to the office as `app.update`, which
+  decides (owner only, desktop only). With the fixture feed or a preview the button stays disabled ("no update
+  command"); in a hand-run checkout it stays disabled, saying exactly that.
 - **The rundown**: composed from the feeds by the contract's `composeRundown`. Reading it aloud is an
   open question for Sky.
 - **The team channel**: no worker-to-worker messages (from, to, text, time). The panel says "not in

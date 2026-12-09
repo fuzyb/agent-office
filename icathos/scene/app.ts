@@ -19,7 +19,10 @@
 //     says "not in the feed yet" and shows only the plan figures);
 //   - Sites: labelled fixture readings, or owner-only live readings from GET /api/icathos/sites.
 //     The source is disposed with the app. Only the live feed gets a command channel.
-import { approvalChannel, mountPanels, type ApprovalsSource, type LedgerSource, type LedgerState, type Panels, type SitesSource } from '../panels/index.js';
+//   - Update & restart (the one-click launcher's L7): the live feed's update stream (feed/live.ts `update`, from the
+//     observer, icathos/server/live-update.ts), with the office's command route for its buttons. The fixture feed
+//     has none, so the button stays off there. Only the live feed gets a command channel.
+import { approvalChannel, mountPanels, type ApprovalsSource, type LedgerSource, type LedgerState, type Panels, type PanelsOptions, type SitesSource } from '../panels/index.js';
 import { ledgerGet, type LedgerPeriod } from '../api/usage.js';
 import { handleLedgerMessage, type LedgerSource as LedgerFacts } from '../server/ledger.js';
 import { createFixtureLedgerSource } from '../server/ledger-fixtures.js';
@@ -28,6 +31,7 @@ import { connectSitesSource, createSitesSource } from './sites-source.js';
 import { FIXTURE_GALEXII } from '../sites/fixture.js';
 import { connectPanels } from './connect.js';
 import type { FeedSource } from './feed/source.js';
+import type { LiveFeedSource } from './feed/live.js';
 import { mountScene, type MountOptions, type SceneHandle } from './mount.js';
 import { requestSelection } from './selection.js';
 
@@ -80,6 +84,13 @@ export function sitesSource(feed: FeedSource): SitesSource {
   return feed.mode === 'live' ? { ...createSitesSource(), live: true } : { state: () => [FIXTURE_GALEXII] };
 }
 
+/** Update & restart: the live feed's update stream, with a command channel; none with any other feed. */
+export function updateSource(feed: FeedSource): NonNullable<PanelsOptions['update']> | undefined {
+  if (feed.mode !== 'live' || !('update' in feed)) return undefined;
+  const live = feed as LiveFeedSource;
+  return { state: () => live.update.state(), subscribe: (fn) => live.update.subscribe(fn), live: true };
+}
+
 /** Mount the whole page in `container`: the map, then the panels over it, wired together. */
 export function mountApp(container: HTMLElement, opts: Omit<MountOptions, 'fixtureTag'> = {}): AppHandle {
   // the panels show the feed's origin label under their top bar, so the scene's own copy stays off
@@ -93,6 +104,7 @@ export function mountApp(container: HTMLElement, opts: Omit<MountOptions, 'fixtu
     approvals: approvalsSource(scene.feed),
     ledger: ledgerSource(ledgerFacts(scene.feed)),
     sites,
+    update: updateSource(scene.feed),
   });
   const disconnect = connectPanels(container, scene, panels);
   const liveSites = 'start' in sites ? sites as ReturnType<typeof createSitesSource> : null;
