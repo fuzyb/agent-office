@@ -126,7 +126,7 @@ test('generated hooks execute through the native shell with spaced Unicode and a
 });
 
 test('Codex workers get the workspace preset unless the office or --agent-args says otherwise', () => {
-  const workspace = ['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'];
+  const workspace = ['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', '-c', 'sandbox_workspace_write.network_access=true'];
   assert.equal(codexPermissions(undefined), 'workspace');
   assert.equal(codexPermissions(''), 'workspace');
   assert.equal(codexPermissions(' Native '), 'native');
@@ -135,7 +135,8 @@ test('Codex workers get the workspace preset unless the office or --agent-args s
   assert.deepEqual(codexPermissionArgs([], 'workspace'), workspace);
   assert.deepEqual(codexPermissionArgs(['--model', 'gpt-5.5', '-c', 'model_reasoning_effort="high"'], 'workspace'), workspace);
   assert.deepEqual(codexPermissionArgs([], 'native'), []);
-  assert.equal(workspace.some((a) => a.includes('network_access')), false);
+  assert.equal(workspace.includes('danger-full-access'), false);
+  assert.equal(workspace.includes('never'), false);
   for (const own of [['--yolo'], ['--full-auto'], ['-s', 'read-only'], ['--sandbox=read-only'], ['-a', 'never'], ['--ask-for-approval', 'never'],
     ['--dangerously-bypass-approvals-and-sandbox'], ['-c', 'approval_policy="never"'], ['--config', 'sandbox_mode="read-only"'], ['-c', 'sandbox_workspace_write.network_access=false']]) {
     assert.deepEqual(codexPermissionArgs(own, 'workspace'), [], own.join(' '));

@@ -121,15 +121,15 @@ const PERMISSION_CONFIG = /^(?:approval_policy|sandbox_mode|sandbox_workspace_wr
 /**
  * Each worker runs in a fresh worktree, which Codex treats as a project nobody has trusted, so it
  * asks before every command. `workspace` gives it Codex's own Auto preset instead: it reads, edits and
- * runs commands inside its folder without asking, with the sandbox's network left off, and asks before
- * anything outside the folder or needing the network (git push, gh). `native` leaves Codex's own
+ * runs commands inside its folder without asking, with the sandbox's network on (the office's status hooks
+ * call it on 127.0.0.1, and git push and gh need it), and asks before anything outside the folder. `native` leaves Codex's own
  * settings alone. Whatever --agent-args already says about either wins.
  */
 export function codexPermissionArgs(args: string[], mode: CodexPermissions = codexPermissions()): string[] {
   if (mode === 'native') return [];
   const decided = args.some((arg, i) => PERMISSION_FLAG.test(arg) || ((args[i - 1] === '-c' || args[i - 1] === '--config') && PERMISSION_CONFIG.test(arg)));
   if (decided) return [];
-  return ['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'];
+  return ['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', '-c', 'sandbox_workspace_write.network_access=true'];
 }
 
 /**
