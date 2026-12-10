@@ -2,8 +2,8 @@
 // vite.config.ts on the dev and preview servers; never part of the built bundle.
 //   - The office (ICATHOS_OFFICE) must be a loopback origin: http(s) on 127.0.0.1, localhost or [::1], with an
 //     optional port and nothing else. Anything else is refused when the server starts.
-//   - Exactly three reads pass, matched on the raw request URL, GET only: /api/whoami (no query) and /api/observer
-//     (no query, or a single `resume`), plus /api/icathos/sites (no query). No prefix or suffix (/api/observerx, /api/observer/x, /api/whoami/..,
+//   - Exactly four reads pass, matched on the raw request URL, GET only: /api/whoami (no query) and /api/observer
+//     (no query, or a single `resume`), plus /api/icathos/sites and /api/icathos/hiring (no query). No prefix or suffix (/api/observerx, /api/observer/x, /api/whoami/..,
 //     encoded slashes), no other route, no other method: those never reach the office.
 //   - Nothing is added: the browser's own request (and its own sign-in to that office on the same host) is passed on
 //     as it is; no session value is set or read here.
@@ -33,6 +33,7 @@ export const OFFICE_PROXY_ROUTES = {
   observer: '^/api/observer(?:\\?resume=[A-Za-z0-9._~%:-]{1,200})?$',
   whoami: '^/api/whoami$',
   sites: '^/api/icathos/sites$',
+  hiring: '^/api/icathos/hiring$',
 } as const;
 
 /** Whether a raw request (method and URL) is one the proxy passes on. */
@@ -50,5 +51,5 @@ export function officeProxy(origin: string | null): Record<string, ProxyOptions>
     // GET only: anything else is answered here (404) and never forwarded
     bypass: (req) => (officeProxyAllows(req.method, req.url) ? undefined : false),
   };
-  return { [OFFICE_PROXY_ROUTES.observer]: route, [OFFICE_PROXY_ROUTES.whoami]: route, [OFFICE_PROXY_ROUTES.sites]: route };
+  return { [OFFICE_PROXY_ROUTES.observer]: route, [OFFICE_PROXY_ROUTES.whoami]: route, [OFFICE_PROXY_ROUTES.sites]: route, [OFFICE_PROXY_ROUTES.hiring]: route };
 }

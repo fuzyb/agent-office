@@ -6,8 +6,12 @@ import './side.css';
 import './tray/tray.css';
 import './ledger/ledger.css';
 import './sites/sites.css';
+import './hiring/hiring.css';
 
-export { mountPanels, type ApprovalsSource, type LedgerSource, type Panels, type PanelsOptions, type Screen, type SitesSource } from './panels.js';
+export { mountPanels, type ApprovalsSource, type HiringSource, type LedgerSource, type Panels, type PanelsOptions, type Screen, type SitesSource } from './panels.js';
+// Hiring and Send home (terminals and hiring PR-E): the live feed's hiring read and the unit card's command channel.
+export { commandChannel, HIRING_WAITING, readHiring, type HiringRead } from './worker-client.js';
+export { HIRE_FIXTURE } from './hiring/view.js';
 // What a host needs to give the Stage 4 screens their sources: the tray's command channel and the Ledger's answer type.
 export { approvalChannel } from './tray/client.js';
 export type { LedgerState } from './ledger/view.js';

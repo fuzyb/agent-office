@@ -18,7 +18,8 @@
 // no sites. It used to answer 418, which Chrome logs as a console error; whether the test saw that error depended on
 // whether it landed before or after the console listener was attached, a race that the release gate's parallel load
 // on Windows lost every time. Now nothing on the page logs an error at any moment, and the test checks that the Sites
-// read did reach the stub.
+// read did reach the stub. The Hire sheet's read (scene/hiring-source.ts: GET /api/icathos/hiring when it mounts) is
+// passed and answered the same way, as an office answers its owner when it has no floor to hire into.
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer, request, type Server, type ServerResponse } from 'node:http';
@@ -91,6 +92,8 @@ before(async () => {
     if (req.method === 'GET' && req.url === '/api/whoami') return void res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
     // The live app's Sites read: an office's answer to its owner when no site is set up (no error, nothing to show).
     if (req.method === 'GET' && req.url === '/api/icathos/sites') return void res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end('{"sites":[]}');
+    // The live app's hiring read: an office's answer to its owner with no floor to hire into (no error, nothing to send).
+    if (req.method === 'GET' && req.url === '/api/icathos/hiring') return void res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end('{"floors":[],"workers":{"active":0,"limit":null},"claudeSignIn":"ready","roles":[]}');
     if (req.method !== 'GET' || url.pathname !== '/api/observer') return void res.writeHead(418).end('the stub office got this');
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' });
     stub.streams.push(res);
@@ -235,10 +238,11 @@ test('live page: the label is green "live" only while live; connecting, dropped 
   await untilLive(true);
   s = await read(page);
   assert.deepEqual([s.label, s.green], [LIVE_LABEL, true]);
-  // The live app's Sites read reached the stub and was answered, and nothing but the three reads the proxy passes
-  // ever reached it while this page was open.
+  // The live app's Sites and hiring reads reached the stub and were answered, and nothing but the four reads the
+  // proxy passes ever reached it while this page was open.
   await untilRequest('GET /api/icathos/sites');
-  assert.deepEqual(stub.requests.filter((r) => !/^GET \/api\/(whoami|icathos\/sites|observer(\?resume=[^&]+)?)$/.test(r)), []);
+  await untilRequest('GET /api/icathos/hiring');
+  assert.deepEqual(stub.requests.filter((r) => !/^GET \/api\/(whoami|icathos\/(sites|hiring)|observer(\?resume=[^&]+)?)$/.test(r)), []);
   assert.deepEqual(errors, []);
   await page.close();
 });

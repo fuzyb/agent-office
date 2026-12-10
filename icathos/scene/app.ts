@@ -22,7 +22,14 @@
 //   - Update & restart (the one-click launcher's L7): the live feed's update stream (feed/live.ts `update`, from the
 //     observer, icathos/server/live-update.ts), with the office's command route for its buttons. The fixture feed
 //     has none, so the button stays off there. Only the live feed gets a command channel.
-import { approvalChannel, mountPanels, type ApprovalsSource, type LedgerSource, type LedgerState, type Panels, type PanelsOptions, type SitesSource } from '../panels/index.js';
+//   - Hire and Send home (terminals and hiring PR-E): the live office's hiring read (GET /api/icathos/hiring, owner
+//     only) and its command route for `worker.hire` and `worker.send-home`. The fixture feed gets a fixture source
+//     (`live: false`) and no `onCommand`, so Hire and Send home are off there and nothing is sent.
+import {
+  approvalChannel, commandChannel, HIRE_FIXTURE, HIRING_WAITING, mountPanels, readHiring, type ApprovalsSource, type HiringRead, type HiringSource, type LedgerSource, type LedgerState,
+  type Panels, type PanelsOptions, type SitesSource,
+} from '../panels/index.js';
+import { connectHiringSource, createHiringSource, fixtureHiringSource, type HiringSourceOf } from './hiring-source.js';
 import { ledgerGet, type LedgerPeriod } from '../api/usage.js';
 import { handleLedgerMessage, type LedgerSource as LedgerFacts } from '../server/ledger.js';
 import { createFixtureLedgerSource } from '../server/ledger-fixtures.js';
@@ -91,11 +98,23 @@ export function updateSource(feed: FeedSource): NonNullable<PanelsOptions['updat
   return { state: () => live.update.state(), subscribe: (fn) => live.update.subscribe(fn), live: true };
 }
 
+/** Hire: the live office's hiring read with the live feed; the labelled fixture's (nothing read, nothing sent) otherwise. */
+export function hiringSource(feed: FeedSource): HiringSource & HiringSourceOf<HiringRead> {
+  if (feed.mode !== 'live') return fixtureHiringSource<HiringRead>({ kind: 'unavailable', reason: HIRE_FIXTURE });
+  return createHiringSource<HiringRead>((signal) => readHiring((url, init) => fetch(url, init), signal), HIRING_WAITING);
+}
+
+/** Send home's channel: the office's command route, with the live feed only (PR-E, the fuzyb/agent-office#93 rule). */
+export function workerCommands(feed: FeedSource): PanelsOptions['onCommand'] {
+  return feed.mode === 'live' ? commandChannel((url, init) => fetch(url, init)) : undefined;
+}
+
 /** Mount the whole page in `container`: the map, then the panels over it, wired together. */
 export function mountApp(container: HTMLElement, opts: Omit<MountOptions, 'fixtureTag'> = {}): AppHandle {
   // the panels show the feed's origin label under their top bar, so the scene's own copy stays off
   const scene = mountScene(container, { ...opts, fixtureTag: false });
   const sites = sitesSource(scene.feed);
+  const hiring = hiringSource(scene.feed);
   const panels = mountPanels(container, {
     now: () => scene.feed.now(),
     tickMs: 0, // refreshed by the feed's clock instead (connect.ts)
@@ -105,7 +124,10 @@ export function mountApp(container: HTMLElement, opts: Omit<MountOptions, 'fixtu
     ledger: ledgerSource(ledgerFacts(scene.feed)),
     sites,
     update: updateSource(scene.feed),
+    hiring,
+    onCommand: workerCommands(scene.feed),
   });
+  const stopHiring = connectHiringSource(hiring);
   const disconnect = connectPanels(container, scene, panels);
   const liveSites = 'start' in sites ? sites as ReturnType<typeof createSitesSource> : null;
   const stopSites = connectSitesSource(liveSites, () => panels.update(scene.feed.state, scene.feed.status));
@@ -129,6 +151,7 @@ export function mountApp(container: HTMLElement, opts: Omit<MountOptions, 'fixtu
       if (disposed) return;
       disposed = true;
       stopSites();
+      stopHiring();
       disconnect();
       panels.destroy();
       scene.dispose();
