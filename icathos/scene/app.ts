@@ -25,9 +25,12 @@
 //   - Hire and Send home (terminals and hiring PR-E): the live office's hiring read (GET /api/icathos/hiring, owner
 //     only) and its command route for `worker.hire` and `worker.send-home`. The fixture feed gets a fixture source
 //     (`live: false`) and no `onCommand`, so Hire and Send home are off there and nothing is sent.
+//   - Open terminal (terminals and hiring PR-F): with the live feed, a terminal source whose reason says why the unit
+//     card's Open terminal is off (outside the desktop app; not the owner, by the same owner-only hiring read; no
+//     office). The fixture feed gets a fixture source (`live: false`): the button is off there and nothing is opened.
 import {
-  approvalChannel, commandChannel, HIRE_FIXTURE, HIRING_WAITING, mountPanels, readHiring, type ApprovalsSource, type HiringRead, type HiringSource, type LedgerSource, type LedgerState,
-  type Panels, type PanelsOptions, type SitesSource,
+  approvalChannel, commandChannel, HIRE_FIXTURE, HIRING_WAITING, inDesktopApp, mountPanels, readHiring, terminalReason, type ApprovalsSource, type HiringRead, type HiringSource, type LedgerSource,
+  type LedgerState, type Panels, type PanelsOptions, type SitesSource, type TerminalSource,
 } from '../panels/index.js';
 import { connectHiringSource, createHiringSource, fixtureHiringSource, type HiringSourceOf } from './hiring-source.js';
 import { ledgerGet, type LedgerPeriod } from '../api/usage.js';
@@ -109,6 +112,15 @@ export function workerCommands(feed: FeedSource): PanelsOptions['onCommand'] {
   return feed.mode === 'live' ? commandChannel((url, init) => fetch(url, init)) : undefined;
 }
 
+/**
+ * Open terminal: with the live feed, why it is off (not the desktop app; not the owner or no office, from the hiring
+ * read, which only the owner gets), heard with the hiring source. The fixture's source is never live: nothing opens.
+ */
+export function terminalSource(feed: FeedSource, hiring: HiringSource, desktop = inDesktopApp()): TerminalSource {
+  if (feed.mode !== 'live') return { live: false, reason: () => HIRE_FIXTURE };
+  return { live: true, reason: () => terminalReason(desktop, hiring.state()), subscribe: (fn) => hiring.subscribe(fn) };
+}
+
 /** Mount the whole page in `container`: the map, then the panels over it, wired together. */
 export function mountApp(container: HTMLElement, opts: Omit<MountOptions, 'fixtureTag'> = {}): AppHandle {
   // the panels show the feed's origin label under their top bar, so the scene's own copy stays off
@@ -126,6 +138,7 @@ export function mountApp(container: HTMLElement, opts: Omit<MountOptions, 'fixtu
     update: updateSource(scene.feed),
     hiring,
     onCommand: workerCommands(scene.feed),
+    terminal: terminalSource(scene.feed, hiring),
   });
   const stopHiring = connectHiringSource(hiring);
   const disconnect = connectPanels(container, scene, panels);

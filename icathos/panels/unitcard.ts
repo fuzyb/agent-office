@@ -17,6 +17,9 @@
 //   command channel (with `commandUnavailable` as the reason when the host gives one: the labelled fixture).
 //   Every result, including a refusal, is said in the card's status line. The confirm says the worktree and
 //   branch are kept (D4, terminals and hiring PR-E), and that its turn stops when the unit is mid-turn.
+// - Open terminal (terminals and hiring PR-F) opens the Terminal view on this unit through `onTerminal`. It is off,
+//   with its reason, for a non-owner, outside the desktop app, with no office, and with the labelled fixture
+//   (`setTerminal`, from panels.ts). The office checks all of that again when the view opens its stream.
 // Usage is labelled as the provider's, shared by all its workers (feed-labels.ts).
 import type { Command, CommandResult } from '../api/protocol.js';
 import { h, isUnavailable, markUnavailable, setAttrs, setText, uid } from './dom.js';
@@ -49,12 +52,18 @@ export interface UnitCardOptions {
   control?: ControlChannel;
   /** Why Send home is off when there is no `onCommand` (default: NO_CHANNEL). */
   commandUnavailable?: string;
+  /** Open terminal: open the Terminal view on this unit. Absent: the button is off (see `setTerminal`). */
+  onTerminal?(unit: { id: string; name: string }): void;
 }
 
 export interface UnitCard {
   el: HTMLElement;
   /** `media`: the unit's screenshots and recordings, or `null` when they aren't in the feed. */
   update(u: UnitView | null, media?: MediaItemView[] | null): void;
+  /** Why Open terminal is off right now, or null when it opens the view (panels.ts keeps it current). */
+  setTerminal(reason: string | null): void;
+  /** Open terminal (focus goes back to it when the Terminal view closes). */
+  readonly terminalButton: HTMLButtonElement;
 }
 
 /** Plain words for a command result. Refusals are always shown, never dropped. */
@@ -102,13 +111,16 @@ export function createUnitCard(opts: UnitCardOptions): UnitCard {
   const status = h('div', { class: 'icp-cmd-status', role: 'status' });
 
   // Reasons for the disabled buttons, shown as visible text under them (a disabled button takes no focus).
-  const notes = { assign: h('span', { class: 'icp-why-item', id: uid('icp-assign-why') }), pause: h('span', { class: 'icp-why-item', id: uid('icp-pause-why') }), home: h('span', { class: 'icp-why-item', id: uid('icp-home-why') }) };
+  const notes = { assign: h('span', { class: 'icp-why-item', id: uid('icp-assign-why') }), pause: h('span', { class: 'icp-why-item', id: uid('icp-pause-why') }), home: h('span', { class: 'icp-why-item', id: uid('icp-home-why') }), terminal: h('span', { class: 'icp-why-item', id: uid('icp-terminal-why') }) };
 
   const talk = h('button', { type: 'button', class: 'icp-btn icp-btn-primary', 'data-action': 'talk' }, 'Talk');
   const assign = h('button', { type: 'button', class: 'icp-btn', 'data-action': 'assign' }, 'Assign');
   const pause = h('button', { type: 'button', class: 'icp-btn', 'data-action': 'pause' }, 'Pause');
   const resume = h('button', { type: 'button', class: 'icp-btn', 'data-action': 'resume' }, 'Resume');
   const home = h('button', { type: 'button', class: 'icp-btn', 'data-action': 'home' }, 'Send home');
+  const terminal = h('button', { type: 'button', class: 'icp-btn', 'data-action': 'terminal', 'aria-haspopup': 'dialog' }, 'Open terminal');
+  let terminalWhy: string | null = opts.onTerminal ? null : NO_CHANNEL;
+  markUnavailable(terminal, terminalWhy, notes.terminal);
   markUnavailable(assign, ASSIGN_UNAVAILABLE, notes.assign);
   const control = opts.control;
   const controlWhy = !control ? PAUSE_UNAVAILABLE : 'unavailable' in control ? control.unavailable : null;
@@ -131,8 +143,8 @@ export function createUnitCard(opts: UnitCardOptions): UnitCard {
     usageLabel,
     usage,
     media.el,
-    h('div', { class: 'icp-actions' }, talk, assign, pause, resume, home),
-    h('div', { class: 'icp-why' }, notes.assign, notes.pause, notes.home),
+    h('div', { class: 'icp-actions' }, talk, assign, pause, resume, home, terminal),
+    h('div', { class: 'icp-why' }, notes.assign, notes.pause, notes.home, notes.terminal),
     status,
   );
   const empty = h('p', { class: 'icp-empty' }, 'No unit selected. Click a unit on the map to see its card.');
@@ -168,6 +180,10 @@ export function createUnitCard(opts: UnitCardOptions): UnitCard {
       setAttrs(btn, { 'aria-busy': null });
     }
   }
+  terminal.addEventListener('click', () => {
+    if (isUnavailable(terminal) || !current || !opts.onTerminal) return;
+    opts.onTerminal({ id: current.id, name: current.name });
+  });
   pause.addEventListener('click', () => void sendControl('worker.pause', pause));
   resume.addEventListener('click', () => void sendControl('worker.resume', resume));
   home.addEventListener('click', async () => {
@@ -198,6 +214,14 @@ export function createUnitCard(opts: UnitCardOptions): UnitCard {
 
   return {
     el,
+    terminalButton: terminal,
+    setTerminal(reason) {
+      const why = reason ?? (opts.onTerminal ? null : NO_CHANNEL);
+      if (why === terminalWhy) return;
+      terminalWhy = why;
+      markUnavailable(terminal, why, notes.terminal);
+      if (!why && current) setAttrs(terminal, { 'aria-label': `Open ${current.name}'s terminal` });
+    },
     update(u, m = null) {
       const changed = u?.id !== current?.id;
       media.update(u ? m : []);
@@ -239,6 +263,7 @@ export function createUnitCard(opts: UnitCardOptions): UnitCard {
       setAttrs(talk, { 'aria-label': `Talk to ${u.name}` });
       if (!isUnavailable(pause)) setAttrs(pause, { 'aria-label': `Pause ${u.name}` });
       if (!isUnavailable(resume)) setAttrs(resume, { 'aria-label': `Resume ${u.name}` });
+      if (!isUnavailable(terminal)) setAttrs(terminal, { 'aria-label': `Open ${u.name}'s terminal` });
       if (!isUnavailable(home)) setAttrs(home, { 'aria-label': confirming ? `Confirm: send ${u.name} home` : `Send ${u.name} home` });
     },
   };
