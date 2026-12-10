@@ -63,5 +63,5 @@ agent-office tunnel [office@address | url] [--port <n>] [--office-port <n>] [--n
   See docs/tunnel.md.
 ```
 
-**Codex workers' permissions** (`AGENT_OFFICE_CODEX_PERMISSIONS`): `workspace` (the default) starts Codex workers with `--sandbox workspace-write --ask-for-approval on-request` and the sandbox's network off, so they work inside their own folder without asking and ask before going outside it or using the network; `native` keeps your own Codex settings, which ask before every command in a fresh worktree. A sandbox or approval setting in `--agent-args` wins. See [Agents](agents.md).
+**Codex workers' permissions** (`AGENT_OFFICE_CODEX_PERMISSIONS`): `workspace` (the default) starts Codex workers with `--sandbox workspace-write --ask-for-approval on-request` and the sandbox's network on (status hooks and git push need it), so they work inside their own folder without asking and ask before going outside it; `native` keeps your own Codex settings, which ask before every command in a fresh worktree. A sandbox or approval setting in `--agent-args` wins. See [Agents](agents.md).
 
