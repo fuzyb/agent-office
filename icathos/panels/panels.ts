@@ -24,6 +24,10 @@
 // Terminals and hiring PR-E: the top bar's Hire opens the Hire sheet (./hiring/) from the `hiring` source. Like Sites
 // after fuzyb/agent-office#93, only a live source (`live: true`) gets the hire channel, and only then does Send home
 // use `onCommand`; with any other source both are off with "This is the labelled fixture: nothing is sent".
+//
+// Terminals and hiring PR-F: the unit card's Open terminal opens the Terminal view (./terminal/) on that unit, from the
+// `terminal` source. Only a live source (`live: true`) gets the terminal channel (the same rule); with any other the
+// button is off with the fixture's words, and nothing is opened or sent. Closing the view aborts its stream.
 import { mountBoard } from '../board/index.js';
 import type { ReadonlyApprovalsSnapshot } from '../api/approvals.js';
 import type { LedgerPeriod } from '../api/usage.js';
@@ -38,6 +42,7 @@ import { buttonReason, buttonText, mountUpdate, updateChannel, type UpdateFacts,
 import { mountHiring, type HiringPanel } from './hiring/hiring.js';
 import { HIRE_FIXTURE, HIRE_NO_SOURCE, hireButtonReason } from './hiring/view.js';
 import { hireChannel, type HiringRead } from './worker-client.js';
+import { mountTerminal, terminalButtonReason, terminalChannel, type TerminalPanel } from './terminal/terminal.js';
 import { createChatBar, type TalkChannel } from './chatbar.js';
 import { NO_OFFICE, sendControl, sendTalk, type ControlChannel, type FetchLike } from './talk-client.js';
 import type { SyncStatus } from '../api/client.js';
@@ -118,6 +123,20 @@ export interface PanelsOptions {
    * Absent: Hire is off, with why.
    */
   hiring?: HiringSource;
+  /**
+   * Whether Open terminal may open the Terminal view, and why not (not the owner, not the desktop app, no office): the
+   * host's terminal source. Only a live source gets the terminal channel (the fuzyb/agent-office#93 rule). Absent: off.
+   */
+  terminal?: TerminalSource;
+}
+
+export interface TerminalSource {
+  /** Why Open terminal is off right now, or null. Only a hint: the office gates the stream and every key again. */
+  reason(): string | null;
+  /** Hear changes to `reason`; returns a function that stops hearing them. */
+  subscribe?(fn: () => void): () => void;
+  /** Only the live feed's source may be given a terminal channel. */
+  live?: boolean;
 }
 
 export interface HiringSource {
@@ -157,7 +176,7 @@ export interface SitesSource {
 }
 
 /** The screens that open over the map. */
-export type Screen = 'board' | 'approvals' | 'ledger' | 'sites' | 'update' | 'hiring';
+export type Screen = 'board' | 'approvals' | 'ledger' | 'sites' | 'update' | 'hiring' | 'terminal';
 
 /** This page's way to the office's command route (a browser's, or the desktop shell's forward), or why there is none. */
 function officeFetch(): FetchLike | { unavailable: string } {
@@ -260,7 +279,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
   });
   const chat = createChatBar(opts.talk ?? defaultTalk());
   const viewer = createMediaViewer();
-  const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit'), onMedia: (items, i, opener) => viewer.open(items, i, opener), control: opts.control ?? defaultControl(), commandUnavailable: fixture ? HIRE_FIXTURE : undefined });
+  const card = createUnitCard({ onCommand: send, onTalk: () => chat.aim('unit'), onMedia: (items, i, opener) => viewer.open(items, i, opener), control: opts.control ?? defaultControl(), commandUnavailable: fixture ? HIRE_FIXTURE : undefined, onTerminal: opts.terminal ? (u) => openTerminal(u) : undefined });
 
   const origin = h('div', { class: 'icp-origin', role: 'note', hidden: true });
   const root = h('div', { class: 'icp-overlay', 'data-icathos-panels': '' }, topbar.el, origin, left.el, card.el, chat.el, viewer.el);
@@ -312,12 +331,16 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       onAnswered: () => opts.hiring?.refresh?.(),
     })
     : null;
+  // The Terminal view (PR-F): the terminal channel only with the live feed's source (the fuzyb/agent-office#93 rule).
+  const terminalPanel: TerminalPanel | null = opts.terminal
+    ? mountTerminal(root, { onClose: () => showScreen(null), channel: opts.terminal.live === true ? terminalChannel(fetch) : undefined })
+    : null;
   const screenRoot = (s: Screen): HTMLElement | null =>
-    s === 'hiring' ? (hiringPanel?.root ?? null) : s === 'board' ? board.root : s === 'approvals' ? (tray?.root ?? null) : s === 'ledger' ? (ledgerPanel?.root ?? null) : s === 'sites' ? (sitesPanel?.root ?? null) : (updatePanel?.root ?? null);
+    s === 'terminal' ? (terminalPanel?.root ?? null) : s === 'hiring' ? (hiringPanel?.root ?? null) : s === 'board' ? board.root : s === 'approvals' ? (tray?.root ?? null) : s === 'ledger' ? (ledgerPanel?.root ?? null) : s === 'sites' ? (sitesPanel?.root ?? null) : (updatePanel?.root ?? null);
   // Where each screen opens from (focus goes back there when it closes).
   const opener = (s: Screen): HTMLElement | null =>
-    s === 'hiring' ? topbar.hireButton : s === 'board' ? topbar.boardTab : s === 'approvals' ? topbar.approvalsButton : s === 'ledger' ? topbar.ledgerEntry : s === 'sites' ? topbar.sitesTab : topbar.updateButton;
-  for (const s of ['board', 'approvals', 'ledger', 'sites', 'update', 'hiring'] as const) {
+    s === 'terminal' ? card.terminalButton : s === 'hiring' ? topbar.hireButton : s === 'board' ? topbar.boardTab : s === 'approvals' ? topbar.approvalsButton : s === 'ledger' ? topbar.ledgerEntry : s === 'sites' ? topbar.sitesTab : topbar.updateButton;
+  for (const s of ['board', 'approvals', 'ledger', 'sites', 'update', 'hiring', 'terminal'] as const) {
     const r = screenRoot(s);
     if (!r) continue;
     r.hidden = true;
@@ -340,6 +363,15 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
     render();
     hiringPanel?.update(opts.hiring!.state(), district);
   });
+  const stopTerminal = opts.terminal?.subscribe?.(() => render());
+
+  /** Open terminal: the view on this unit, only when the card's button is on (a live source, its reason null). */
+  function openTerminal(u: { id: string; name: string }): void {
+    if (!terminalPanel || terminalButtonReason(opts.terminal) !== null) return;
+    if (open === 'terminal') showScreen(null);
+    terminalPanel.open(u);
+    showScreen('terminal');
+  }
 
   /**
    * Each accepted hire, once the feed shows it. When the sheet is still waiting for that very worker, it starts afresh,
@@ -388,9 +420,11 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
 
   function showScreen(next: Screen | null): void {
     if (next !== null && !screenRoot(next)) return; // no source: nothing to open
+    if (next === 'terminal' && !terminalPanel?.workerId) return; // only Open terminal opens it, on a unit
     if (next === open) return;
     const prev = open;
     if (prev) {
+      if (prev === 'terminal') terminalPanel?.stop(); // closing the view aborts its stream (and any typing)
       screenRoot(prev)!.hidden = true;
       opener(prev)?.setAttribute('aria-expanded', 'false');
     }
@@ -403,6 +437,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       screenRoot(next)!.hidden = false;
       opener(next)?.setAttribute('aria-expanded', 'true');
       if (next === 'board') board.focus();
+      else if (next === 'terminal') terminalPanel?.focus();
       else if (next === 'hiring') {
         opts.hiring?.refresh?.(); // the seats and worker count as they are now
         hiringPanel?.focus();
@@ -438,6 +473,7 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       update: opts.update ? updateButton(opts.update.state()) : undefined,
       hire: opts.hiring ? { reason: hireButtonReason(opts.hiring, opts.hiring.state()) } : undefined,
     });
+    card.setTerminal(terminalButtonReason(opts.terminal));
     // The team channel and the Approvals count are "not in the feed yet" (feed-labels.ts).
     const shownKind = kind ?? defaultKind(t, tz);
     // The contract's composed briefing, from the v1 snapshot and the track stream. What shipped comes
@@ -532,6 +568,8 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
       updatePanel?.destroy();
       stopHiring?.();
       hiringPanel?.destroy();
+      stopTerminal?.();
+      terminalPanel?.destroy();
       root.remove();
     },
   };

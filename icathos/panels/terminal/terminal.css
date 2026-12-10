@@ -1,0 +1,241 @@
+/* The Terminal view (terminals and hiring PR-F), in the Hire sheet's palette. Classes are prefixed icx- (the tray has ict-); the view's
+   root is .icx-terminal (the tray's root is .ict-tray, which these selectors never match). Loaded by panels/index.ts. */
+
+.icx-terminal {
+  --icx-text: #e7e9f3;
+  --icx-soft: #c9cde0;
+  --icx-dim: #9aa0b8;
+  --icx-gold: #f2c14e;
+  --icx-line: #343a55;
+  --icx-panel: #0f1324;
+  --icx-screen: #0a0d1a;
+
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(5, 7, 15, 0.62);
+  color: var(--icx-text);
+  font-family: Inter, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  pointer-events: auto;
+  box-sizing: border-box;
+}
+
+.icx-terminal[hidden] {
+  display: none;
+}
+
+/* panels.css hides everything in the overlay but the known screens while one is open: this view is one of them
+   (same specificity as that rule, loaded after it by index.ts). */
+.icp-overlay[data-screen] > .icx-terminal:not(.icb-board):not(.ict-tray):not(.icl-ledger) {
+  visibility: visible;
+}
+
+.icx-terminal *,
+.icx-terminal *::before,
+.icx-terminal *::after {
+  box-sizing: border-box;
+}
+
+.icx-terminal [hidden] {
+  display: none !important;
+}
+
+.icx-box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(1100px, 100%);
+  height: min(760px, 100%);
+  padding: 18px 20px 14px;
+  background: var(--icx-panel);
+  border: 1px solid var(--icx-gold);
+  border-radius: 16px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+
+/* Every modal has a top-right ✕ (AGENTS.md). */
+.icx-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--icx-line);
+  background: transparent;
+  color: var(--icx-soft);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.icx-close:hover {
+  color: var(--icx-text);
+  border-color: var(--icx-gold);
+}
+
+.icx-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-right: 44px;
+}
+
+.icx-title {
+  margin: 0;
+  font-family: 'Space Grotesk', 'Bahnschrift', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.icx-pill {
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--icx-line);
+  color: var(--icx-soft);
+  font-size: 12px;
+}
+
+.icx-terminal[data-status='working'] .icx-pill {
+  border-color: rgba(127, 209, 139, 0.6);
+  color: #a3e6ad;
+}
+
+.icx-terminal[data-status='needs_input'] .icx-pill {
+  border-color: rgba(242, 193, 78, 0.7);
+  color: #f6d98a;
+}
+
+.icx-terminal[data-ended] .icx-pill {
+  border-color: rgba(229, 100, 110, 0.6);
+  color: #ff8a92;
+}
+
+.icx-btn {
+  margin-left: auto;
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(229, 100, 110, 0.6);
+  background: transparent;
+  color: #ff8a92;
+  font: inherit;
+  cursor: pointer;
+}
+
+.icx-btn:disabled {
+  border-color: var(--icx-line);
+  color: #6f7590;
+  cursor: not-allowed;
+}
+
+.icx-hold {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(242, 193, 78, 0.1);
+  color: #f6d98a;
+  font-size: 12px;
+}
+
+.icx-frame {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The focus ring's label: where typing goes. */
+.icx-ring {
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-radius: 8px 8px 0 0;
+  background: #1a2038;
+  color: var(--icx-dim);
+  font-size: 12px;
+}
+
+.icx-terminal[data-focused] .icx-ring {
+  background: var(--icx-gold);
+  color: #1b1f33;
+  font-weight: 600;
+}
+
+.icx-term {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 8px;
+  border: 2px solid var(--icx-line);
+  border-radius: 0 10px 10px 10px;
+  background: var(--icx-screen);
+  outline: none;
+  cursor: text;
+}
+
+.icx-terminal[data-focused] .icx-term {
+  border-color: var(--icx-gold);
+  box-shadow: 0 0 0 3px rgba(242, 193, 78, 0.18);
+}
+
+.icx-grid {
+  --icx-font: 13px;
+  position: relative;
+  width: max-content;
+  font-family: 'Cascadia Mono', Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace;
+  font-size: var(--icx-font);
+  line-height: 1.2;
+  color: #e7e9f3;
+  white-space: pre;
+  user-select: text;
+}
+
+.icx-row {
+  height: 1.2em;
+  min-width: calc(var(--icx-cols, 80) * 1ch);
+}
+
+.icx-cursor {
+  position: absolute;
+  left: calc(var(--icx-x, 0) * 1ch);
+  top: calc(var(--icx-y, 0) * 1.2em);
+  width: 1ch;
+  height: 1.2em;
+  border: 1px solid rgba(242, 193, 78, 0.7);
+  pointer-events: none;
+}
+
+.icx-terminal[data-focused] .icx-cursor {
+  background: rgba(242, 193, 78, 0.55);
+}
+
+.icx-status {
+  min-height: 1.4em;
+  margin: 0;
+  color: var(--icx-soft);
+}
+
+.icx-terminal[data-ended] .icx-status {
+  color: #ff8a92;
+}
+
+.icx-foot {
+  margin: 0;
+  color: var(--icx-dim);
+  font-size: 11px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .icx-term {
+    transition: border-color 0.12s, box-shadow 0.12s;
+  }
+}
