@@ -105,6 +105,33 @@ export function codexHookArgs(hookPath: string, platform: NodeJS.Platform = proc
   return args;
 }
 
+/** How much a Codex worker may do without asking (AGENT_OFFICE_CODEX_PERMISSIONS). */
+export type CodexPermissions = 'workspace' | 'native';
+
+/** The office's setting: `workspace` unless it names `native`. */
+export function codexPermissions(value = process.env.AGENT_OFFICE_CODEX_PERMISSIONS): CodexPermissions {
+  const v = value?.trim().toLowerCase();
+  return v === 'native' ? v : 'workspace';
+}
+
+/** Flags and overrides that already decide Codex's sandbox or approvals, in --agent-args. */
+const PERMISSION_FLAG = /^(?:-s|-a|--sandbox|--ask-for-approval|--full-auto|--yolo|--dangerously-bypass-approvals-and-sandbox)(?:=|$)/;
+const PERMISSION_CONFIG = /^(?:approval_policy|sandbox_mode|sandbox_workspace_write\.network_access)\s*=/;
+
+/**
+ * Each worker runs in a fresh worktree, which Codex treats as a project nobody has trusted, so it
+ * asks before every command. `workspace` gives it Codex's own Auto preset instead: it reads, edits and
+ * runs commands inside its folder without asking, with the sandbox's network left off, and asks before
+ * anything outside the folder or needing the network (git push, gh). `native` leaves Codex's own
+ * settings alone. Whatever --agent-args already says about either wins.
+ */
+export function codexPermissionArgs(args: string[], mode: CodexPermissions = codexPermissions()): string[] {
+  if (mode === 'native') return [];
+  const decided = args.some((arg, i) => PERMISSION_FLAG.test(arg) || ((args[i - 1] === '-c' || args[i - 1] === '--config') && PERMISSION_CONFIG.test(arg)));
+  if (decided) return [];
+  return ['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'];
+}
+
 /**
  * A worker's own model and reasoning effort on Codex's command line. Codex takes --model only once,
  * so one the office's --agent-args set gives way to the worker's; the effort is a config override,
