@@ -80,7 +80,7 @@ test('typing: off before the screen, once ended, while not running, and while pa
   assert.equal(typingBlock({ ...STATE, status: 'idle', paused: false }, null), null);
   assert.equal(ringText('Ada', true), 'Typing goes to Ada · Esc goes to it too · Shift+Esc or ✕ closes');
   assert.equal(ringText('Ada', false), 'Click the screen to type to Ada');
-  assert.equal(ringText('Ada', true, true), 'Typing to Ada is off · Shift+Esc or ✕ closes');
+  assert.equal(ringText('Ada', true, true), 'Typing to Ada is off · Esc or ✕ closes');
 });
 
 test('the palette: colours are numbers looked up or computed, always #rrggbb; inverse swaps; nothing else gets through', () => {
@@ -317,23 +317,42 @@ test('mounted: Open terminal, the grid, typing, paste caps, Stop turn, D5, close
       key(term, 'Escape', { shiftKey: true });
       out.shiftEsc = { screen: panels.screen, focus: document.activeElement === btn, aborted: s1.aborted, rows: view.querySelectorAll('.icx-row').length };
 
-      // 11. Reopen; a closed reason is said. ✕ closes and returns focus.
+      // 11. Reopen; a closed reason is said. Typing is off now, so plain Escape in the grid is the modal's again: it
+      //     closes the view, focus goes straight back on Open terminal, and nothing is typed.
       btn.click();
       await wait(() => streams.length === 2);
       const s2 = streams[1];
       s2.push('state', ${JSON.stringify(STATE)});
       s2.push('closed', { code: 'replaced' });
       await wait(() => view.hasAttribute('data-ended'));
-      out.closed = { status: q('.icx-status').textContent, pill: q('.icx-pill').textContent, stopOff: q('.icx-stop').disabled };
+      out.closed = { status: q('.icx-status').textContent, pill: q('.icx-pill').textContent, stopOff: q('.icx-stop').disabled, ring: q('.icx-ring').textContent };
+      term.focus();
+      const sentBeforeEsc = await window.postedCount();
+      const closedEsc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      term.dispatchEvent(closedEsc);
+      out.escAfterClosed = { screen: panels.screen, focus: document.activeElement === btn, aborted: s2.aborted, typed: (await window.postedCount()) - sentBeforeEsc };
+
+      // 11b. The same for a paused idle agent (D5): typing is off, so plain Escape closes rather than being swallowed.
+      btn.click();
+      await wait(() => streams.length === 3);
+      streams[2].push('state', ${JSON.stringify({ ...STATE, status: 'idle', paused: true })});
+      await wait(() => !q('.icx-hold').hidden);
+      key(term, 'Escape');
+      await pause(60);
+      out.escPausedIdle = { screen: panels.screen, focus: document.activeElement === btn, aborted: streams[2].aborted, typed: (await window.postedCount()) - sentBeforeEsc };
+
+      // 11c. ✕ closes and returns focus.
+      btn.click();
+      await wait(() => streams.length === 4);
       q('.icx-close').click();
-      out.closeX = { screen: panels.screen, focus: document.activeElement === btn, aborted: s2.aborted };
+      out.closeX = { screen: panels.screen, focus: document.activeElement === btn, aborted: streams[3].aborted };
 
       // 12. Escape from the header (not the grid) closes too.
       btn.click();
-      await wait(() => streams.length === 3);
+      await wait(() => streams.length === 5);
       q('.icx-close').focus();
       key(q('.icx-close'), 'Escape');
-      out.escHeader = { screen: panels.screen, focus: document.activeElement === btn, aborted: streams[2].aborted };
+      out.escHeader = { screen: panels.screen, focus: document.activeElement === btn, aborted: streams[4].aborted };
       panels.showScreen('terminal');
       out.noEmptyView = panels.screen;
       panels.destroy();
@@ -349,7 +368,7 @@ test('mounted: Open terminal, the grid, typing, paste caps, Stop turn, D5, close
     notDesktop: TERMINAL_DESKTOP_ONLY,
     reasons: [TERMINAL_CHECKING, TERMINAL_NOT_OWNER, TERMINAL_NO_OFFICE],
     ready: { disabled: false, label: "Open Builder 2's terminal" },
-    opened: { screen: 'terminal', hidden: false, focus: true, url: '/api/icathos/terminal?worker=fx-builder', headers: { accept: 'text/event-stream', 'x-icathos': '1' }, pill: 'Connecting', ring: 'Typing goes to Builder 2 · Esc goes to it too · Shift+Esc or ✕ closes' },
+    opened: { screen: 'terminal', hidden: false, focus: true, url: '/api/icathos/terminal?worker=fx-builder', headers: { accept: 'text/event-stream', 'x-icathos': '1' }, pill: 'Connecting', ring: 'Typing to Builder 2 is off · Esc or ✕ closes' },
     drawn: {
       title: 'Builder 2', pill: 'Working', rows: 4,
       text: ['Builder 2 ready', '<img src=x onerror="window.__pwned=1"><a href="https://example.com">link</a>', '$ ls -la', 'NORMAL'],
@@ -365,7 +384,9 @@ test('mounted: Open terminal, the grid, typing, paste caps, Stop turn, D5, close
     paused: { note: PAUSED_IDLE('Builder 2'), stopOff: true, status: PAUSED_IDLE('Builder 2'), sent: 0 },
     escInGrid: { prevented: true, screen: 'terminal' },
     shiftEsc: { screen: null, focus: true, aborted: true, rows: 0 },
-    closed: { status: "Builder 2's terminal was opened again elsewhere, so this view closed.", pill: 'Closed', stopOff: true },
+    closed: { status: "Builder 2's terminal was opened again elsewhere, so this view closed.", pill: 'Closed', stopOff: true, ring: 'Typing to Builder 2 is off · Esc or ✕ closes' },
+    escAfterClosed: { screen: null, focus: true, aborted: true, typed: 0 },
+    escPausedIdle: { screen: null, focus: true, aborted: true, typed: 0 },
     closeX: { screen: null, focus: true, aborted: true },
     escHeader: { screen: null, focus: true, aborted: true },
     noEmptyView: null,

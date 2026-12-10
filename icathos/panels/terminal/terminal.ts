@@ -11,9 +11,10 @@
 // Pause holds). The office checks all of that again on every POST. Stop turn types Escape to an agent and Ctrl-C to a
 // shell (D2) through the same input path.
 //
-// It is a modal: ✕ closes it, and so does Escape anywhere but the grid. In the grid, plain Escape is the terminal's
-// (it is how an agent's turn is stopped), so Shift+Escape closes from there; the focus ring says so. Closing puts
-// focus straight back on Open terminal (panels.ts) and aborts the stream.
+// It is a modal: ✕ closes it, and so does Escape anywhere but the grid. In the grid, while typing is on, plain Escape is
+// the terminal's (it is how an agent's turn is stopped), so Shift+Escape closes from there; while typing is off (the
+// stream ended, before the screen, a paused idle agent, a worker not running) plain Escape closes as everywhere else.
+// The focus ring says which. Closing puts focus straight back on Open terminal (panels.ts) and aborts the stream.
 import type { TerminalClosed, TerminalState } from '../../api/terminal.js';
 import { h, setAttrs, setText, uid } from '../dom.js';
 import type { HiringRead } from '../worker-client.js';
@@ -87,7 +88,7 @@ export function typingBlock(state: TerminalState | null, ended: string | null): 
 
 /** The focus ring's label: where typing goes, or that it is off (the reason is said in the note under the screen). */
 export const ringText = (name: string, focused: boolean, off = false): string =>
-  off ? `Typing to ${name} is off · Shift+Esc or ✕ closes` : focused ? `Typing goes to ${name} · Esc goes to it too · Shift+Esc or ✕ closes` : `Click the screen to type to ${name}`;
+  off ? `Typing to ${name} is off · Esc or ✕ closes` : focused ? `Typing goes to ${name} · Esc goes to it too · Shift+Esc or ✕ closes` : `Click the screen to type to ${name}`;
 
 // ── The view ────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -174,7 +175,7 @@ export function mountTerminal(host: HTMLElement, opts: TerminalPanelOptions): Te
     const block = typingBlock(state, ended);
     stopBtn.disabled = block !== null;
     setAttrs(stopBtn, { title: block, 'aria-label': state ? `Stop ${n}'s turn: types ${state.kind === 'shell' ? 'Ctrl-C' : 'Esc'}` : 'Stop turn' });
-    setText(ring, ringText(n, focused, block !== null && state !== null));
+    setText(ring, ringText(n, focused, block !== null));
     setAttrs(term, { 'aria-label': `${n}'s terminal`, 'aria-disabled': block ? 'true' : null });
     fit();
   }
@@ -200,6 +201,7 @@ export function mountTerminal(host: HTMLElement, opts: TerminalPanelOptions): Te
     worker = null;
     state = null;
     ended = null;
+    reconnecting = false;
     grid.clear();
   }
 
@@ -226,6 +228,8 @@ export function mountTerminal(host: HTMLElement, opts: TerminalPanelOptions): Te
     }
     const data = encodeKey(e, { applicationCursor: state?.modes.applicationCursor ?? false });
     if (data === null) return; // the page's: Shift+Escape closes the view (panels.ts), copy, zoom, devtools…
+    // With typing off there is nothing for Escape to stop: it is the modal's again, and panels.ts closes the view.
+    if (e.key === 'Escape' && !e.altKey && !e.ctrlKey && typingBlock(state, ended) !== null) return;
     e.preventDefault();
     e.stopPropagation();
     if (blocked()) return;

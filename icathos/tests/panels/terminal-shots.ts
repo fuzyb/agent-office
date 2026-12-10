@@ -35,7 +35,7 @@ function sampleFrame() {
   const lines: Record<number, [string, number, number, number][]> = {};
   const put = (y: number, ...runs: [string, number, number, number][]) => (lines[y] = runs);
   put(0, ['╭' + '─'.repeat(60) + '╮', 8, -1, 0]);
-  put(1, ['│ ', 8, -1, 0], ['✻ ', 0x1000000 | 0xd97757, -1, 0], ['Welcome back!', -1, -1, 1], [' '.repeat(45) + '│', 8, -1, 0]);
+  put(1, ['│ ', 8, -1, 0], ['✻ ', 0x1000000 | 0xd97757, -1, 0], ['Welcome back!', -1, -1, 1], [' '.repeat(44) + '│', 8, -1, 0]);
   put(2, ['╰' + '─'.repeat(60) + '╯', 8, -1, 0]);
   put(4, ['> ', 8, -1, 0], ['Make the Ledger page load its usage bars from the feed', -1, -1, 0]);
   put(6, ['● ', 0x1000000 | 0x7fd18b, -1, 0], ['Read', -1, -1, 1], ['(icathos/panels/ledger/view.ts)', 8, -1, 0]);
@@ -218,6 +218,7 @@ export async function run(out: string, port: number, viewport = { width: 1366, h
       [r.hold !== null && r.hold.startsWith('Builder 2 is paused and not mid-turn, so typing is off'), 'the Paused note says typing is off and why'],
       [r.stopOff === true, 'Stop turn is off'],
       [r.status === r.hold, 'the refused key says why'],
+      [r.ring === 'Typing to Builder 2 is off · Esc or ✕ closes', 'the ring says typing is off and Esc closes'],
     ]);
 
     // 4. Typing too fast.
@@ -249,6 +250,7 @@ export async function run(out: string, port: number, viewport = { width: 1366, h
       await shoot(`6-closed-${code}`, (r) => [
         [r.status === text, `the ${code} reason is said`],
         [r.pill === 'Closed' && r.stopOff === true, 'closed: Stop turn is off'],
+        [r.ring === 'Typing to Builder 2 is off · Esc or ✕ closes', 'the ring says typing is off and Esc closes'],
       ]);
     }
 
