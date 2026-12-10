@@ -1,11 +1,12 @@
 // Deterministic headless screenshots of the Hire sheet and Send home (terminals and hiring PR-E):
 //
-//   node --import tsx icathos/tests/panels/hiring-shots.ts <out-dir> [port]
+//   node --import tsx icathos/tests/panels/hiring-shots.ts <out-dir> [port] [width×height]
 //
 // Serves the real panel modules from this checkout with Vite on a loopback port, mounts the panels in headless Chrome
-// over a plain page (no map), and shoots, at 1366×768:
+// over a plain page (no map), and shoots, at 1366×768 unless a size is given (1920x1080 or 1920×1080):
 //   1. the labelled fixture: Hire and Send home off, "This is the labelled fixture: nothing is sent";
-//   2. the Hire sheet, empty (Hire & start off: "Write the brief");
+//   2. the Hire sheet, empty (Hire & start off: "Write the brief"); the office's real provider list, of which the
+//      picker offers only Claude and Codex (the ones the map draws) and a note names the rest;
 //   3. invalid: a brief over 4000 characters (the count in red, the reason under the button);
 //   4. refused: the office's refusal, word for word;
 //   5. accepted and waiting for the feed (never "hired" before the feed shows the worker);
@@ -20,21 +21,30 @@ import { chromium, type Page } from 'playwright-core';
 import { createServer } from 'vite';
 import { launchForCapture, openAppPage } from '../scene/capture-guard.js';
 import { CaptureRefused, guardedScreenshot, type CaptureTarget } from './capture-guard.js';
+import { agentProviders } from '../../../src/server/agents.js';
+import { AGENT_EFFORTS, PROVIDER_META, type AgentProvider } from '../../../src/shared/providers.js';
+import { WORKER_ROLES } from '../../../src/shared/worker-identity.js';
 
 const CHROME = process.env.ICATHOS_CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 
+/** A floor as the office's hiring read answers it: each provider from the office's own table, mapped exactly as
+ *  src/server/http/routes/icathos-hiring.ts does (that module isn't imported: it would pull the whole server in). */
+const officeFloor = (id: string, name: string, providers: readonly AgentProvider[], seatsFree: number, branch?: string) => ({
+  id, name, worktreeDefault: !!branch, seatsFree,
+  providers: providers.map((p) => {
+    const meta = PROVIDER_META[p];
+    const fixed = meta.models?.fixed;
+    return { id: p, label: meta.label, isDefault: p === 'claude', efforts: meta.takesEffort ? [...AGENT_EFFORTS] : [], models: fixed ? fixed.map((m) => ({ id: m.id, name: m.name ?? null })) : null };
+  }),
+});
+/** The office's answer: every provider an office started with Claude knows (agents.ts agentProviders), its roles. */
 const ANSWER = {
-  floors: [
-    { id: 'icathos', name: 'Icathos', worktreeDefault: true, seatsFree: 3, providers: [
-      { id: 'claude', label: 'Claude', isDefault: true, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], models: null },
-      { id: 'codex', label: 'Codex', isDefault: false, efforts: ['low', 'medium', 'high'], models: null },
-    ] },
-    { id: 'galexii', name: 'Galexii', worktreeDefault: false, seatsFree: 0, providers: [{ id: 'codex', label: 'Codex', isDefault: true, efforts: [], models: null }] },
-  ],
+  floors: [officeFloor('icathos', 'Icathos', agentProviders('claude'), 3, 'main'), officeFloor('galexii', 'Galexii', ['codex', 'opencode'], 0)],
   workers: { active: 6, limit: 12 },
   claudeSignIn: 'needed',
-  roles: [{ id: 'developer', label: 'Software Developer' }, { id: 'reviewer', label: 'PR Reviewer' }, { id: 'qa-engineer', label: 'QA Engineer' }],
+  roles: WORKER_ROLES.map((r) => ({ id: r.id, label: r.label })),
 };
+const OTHERS_NOTE = "Icathos's map shows Claude and Codex agents only, so OpenCode, Grok, Muse Code, DeepSeek Harness, Pi, Cursor are hired from the classic office.";
 const REFUSAL = "You aren't signed in to Claude. Icathos has no sign-ins yet: sign in from the classic office's Your sign-ins. Nobody was hired.";
 
 // Plain JavaScript strings, so no bundler helper names reach the page.
@@ -82,6 +92,8 @@ const READ = `(() => {
     go: go ? { disabled: go.disabled, title: go.title, text: go.textContent } : null,
     result: t(q('.ich-result')),
     count: t(q('.ich-count')),
+    providers: [...document.querySelectorAll('[data-icathos-hiring] [data-field="provider"] option')].map((o) => o.textContent),
+    notes: [...document.querySelectorAll('[data-icathos-hiring] [data-role="notes"] li')].map((li) => li.textContent),
     close: !!q('.ich-close'),
     text: document.body.innerText,
   };
@@ -96,6 +108,8 @@ interface Read {
   go: { disabled: boolean; title: string; text: string } | null;
   result: string | null;
   count: string | null;
+  providers: string[];
+  notes: string[];
   close: boolean;
   text: string;
 }
@@ -103,7 +117,7 @@ interface Read {
 /** Secret-shaped text that must never be on the page. */
 const SECRETS = [/gh[pousr]_[A-Za-z0-9]{16,}/, /github_pat_/i, /[?&](token|key|password|secret)=/i, /\b[0-9a-f]{32}\b/i, /Bearer\s+\S{8,}/, /[A-Za-z]:\\/, /\/home\//, /[\w.+-]+@[\w-]+\.[\w.]+/];
 
-export async function run(out: string, port: number): Promise<{ failures: string[] }> {
+export async function run(out: string, port: number, viewport = { width: 1366, height: 768 }): Promise<{ failures: string[] }> {
   mkdirSync(out, { recursive: true });
   const server = await createServer({ root: resolve(import.meta.dirname, '../../..'), configFile: false, appType: 'custom', logLevel: 'error', server: { host: '127.0.0.1', port, strictPort: true } });
   server.middlewares.use((req, res, next) => {
@@ -146,7 +160,7 @@ export async function run(out: string, port: number): Promise<{ failures: string
       check(Object.values(refusals).every((r) => r === 'refused'), `the recorder guard refuses every non-app target: ${JSON.stringify(refusals)}`);
     }
 
-    const page = await openAppPage(browser, origin, '/', { viewport: { width: 1366, height: 768 } });
+    const page = await openAppPage(browser, origin, '/', { viewport });
     check((await page.evaluate(SETUP)) === true, 'the page set up');
     const read = () => page.evaluate(READ) as Promise<Read>;
     const shoot = async (name: string, what: (r: Read) => [boolean, string][]) => {
@@ -174,6 +188,8 @@ export async function run(out: string, port: number): Promise<{ failures: string
       [!r.hire.disabled, 'Hire is on'],
       [r.sheetOpen && r.close, 'the sheet is open, with its ✕'],
       [r.go?.disabled === true && r.go.title === 'Write the brief: the new agent starts on it.', 'Hire & start is off until there is a brief'],
+      [JSON.stringify(r.providers) === JSON.stringify(['Claude Code (office default)', 'Codex']), `the picker offers only what the map draws: ${JSON.stringify(r.providers)}`],
+      [r.notes.includes(OTHERS_NOTE), 'the note names the providers hired from the classic office'],
     ]);
 
     // 3. Invalid: a brief over 4000 characters.
@@ -238,10 +254,15 @@ export async function run(out: string, port: number): Promise<{ failures: string
 if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}` || process.argv[1]?.endsWith('hiring-shots.ts')) {
   const out = process.argv[2];
   if (!out) {
-    console.error('usage: node --import tsx icathos/tests/panels/hiring-shots.ts <out-dir> [port]');
+    console.error('usage: node --import tsx icathos/tests/panels/hiring-shots.ts <out-dir> [port] [width×height]');
     process.exit(2);
   }
-  const { failures } = await run(resolve(out), Number(process.argv[3] ?? 4831));
+  const size = process.argv[4]?.match(/^(\d{3,4})[x×](\d{3,4})$/);
+  if (process.argv[4] && !size) {
+    console.error(`not a size: ${process.argv[4]} (use e.g. 1920x1080)`);
+    process.exit(2);
+  }
+  const { failures } = await run(resolve(out), Number(process.argv[3] ?? 4831), size ? { width: Number(size[1]), height: Number(size[2]) } : undefined);
   for (const f of failures) console.error(`FAIL ${f}`);
   console.log(failures.length ? `${failures.length} check(s) failed` : 'all checks passed; shots in ' + resolve(out));
   process.exit(failures.length ? 1 : 0);

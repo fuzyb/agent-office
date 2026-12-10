@@ -1,7 +1,8 @@
 // The Hire sheet (terminals and hiring PR-E), opened over the map from the top bar's Hire button (panels.ts).
 //
-// Fields (design §2.1): floor, provider, model and effort (blank: the office default), role, name, the brief (1–4000
-// characters, the first prompt) and Own worktree; the sheet also shows the free seats, the office's worker limit and
+// Fields (design §2.1): floor, provider (only the ones the map draws, Claude and Codex: a hire of any other provider
+// would never appear, so the notes say those are hired from the classic office), model and effort (blank: the office
+// default), role, name, the brief (1–4000 characters, the first prompt) and Own worktree; the sheet also shows the free seats, the office's worker limit and
 // the Claude sign-in. Hire & start sends `worker.hire` through the channel it was given (only a live feed gets one:
 // the fuzyb/agent-office#93 rule) and says *Hiring…*. The office answers with the new worker's id and name, or with a
 // refusal, which the sheet keeps on screen word for word. NOTHING IS SHOWN AS HIRED until the feed reports the
@@ -14,7 +15,7 @@
 import { h, markUnavailable, setAttrs, setText, uid } from '../dom.js';
 import type { HireChannel, HiringAnswer, HiringRead } from '../worker-client.js';
 import {
-  AGENTS_ONLY, BRIEF_MAX, FIELD_MAX, HIRE_FIXTURE, HIRE_NO_FLOORS, HIRE_WAITING, changeForm, defaultForm, floorOf, hireCommand, notesView, phaseAfter, providerOf,
+  AGENTS_ONLY, BRIEF_MAX, FIELD_MAX, HIRE_FIXTURE, HIRE_NO_FLOORS, HIRE_WAITING, changeForm, defaultForm, floorOf, hireCommand, mapProviders, notesView, phaseAfter, providerOf,
   resultView, submitView, type HireForm, type HirePhase,
 } from './view.js';
 
@@ -33,8 +34,9 @@ export interface HiringPanel {
   readonly root: HTMLElement;
   /** The latest hiring read, and the district selected on the map (the floor a new form starts on). */
   update(read: HiringRead, district: string | null): void;
-  /** The feed shows the accepted worker: start a fresh form. */
-  arrived(workerId: string): void;
+  /** The feed shows an accepted worker. If the sheet is still waiting for that very worker it starts a fresh form and
+   *  answers true (panels.ts then closes it); otherwise (New hire pressed, another hire waiting) it is left alone. */
+  arrived(workerId: string): boolean;
   /** Put focus on the first field (or ✕ when there is none). */
   focus(): void;
   destroy(): void;
@@ -124,14 +126,14 @@ export function mountHiring(host: HTMLElement, opts: HiringPanelOptions): Hiring
   function fillOptions(a: HiringAnswer, f: HireForm): void {
     const fl = floorOf(a, f.floorId);
     const p = providerOf(fl, f.provider);
-    const key = JSON.stringify([a.floors.map((x) => [x.id, x.name]), fl?.providers.map((x) => [x.id, x.label, x.isDefault]), p?.efforts, p?.models, a.roles]);
+    const key = JSON.stringify([a.floors.map((x) => [x.id, x.name]), mapProviders(fl).map((x) => [x.id, x.label, x.isDefault]), p?.efforts, p?.models, a.roles]);
     if (key === optionsKey) return;
     optionsKey = key;
     floor.replaceChildren(...a.floors.map((x) => option(x.id, x.name)));
-    provider.replaceChildren(...(fl?.providers ?? []).map((x) => option(x.id, x.isDefault ? `${x.label} (office default)` : x.label)));
+    provider.replaceChildren(...mapProviders(fl).map((x) => option(x.id, x.isDefault ? `${x.label} (office default)` : x.label)));
     effort.replaceChildren(option('', 'office default'), ...(p?.efforts ?? []).map((e) => option(e, e)));
     modelPick.replaceChildren(option('', 'office default'), ...(p?.models ?? []).map((m) => option(m.id, m.name ?? m.id)));
-    roles.replaceChildren(...a.roles.map((r) => option(r.label, r.id)));
+    roles.replaceChildren(...a.roles.map((r) => h('option', { value: r.label })));
   }
 
   /** Put the form's values into the fields (only where they differ, so the caret stays put). */
@@ -237,7 +239,9 @@ export function mountHiring(host: HTMLElement, opts: HiringPanelOptions): Hiring
       render();
     },
     arrived(workerId) {
-      if (phase.kind === 'waiting-feed' && phase.worker.id === workerId) reset();
+      if (phase.kind !== 'waiting-feed' || phase.worker.id !== workerId) return false;
+      reset();
+      return true;
     },
     focus() {
       if (!fields.hidden && !floor.disabled) floor.focus();

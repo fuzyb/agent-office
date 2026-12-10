@@ -2,6 +2,7 @@
 // form's checks and the `worker.hire` it builds. The checks mirror the office's (icathos/api/protocol.ts parseHire,
 // src/server/office-workers.ts readHireRequest) so an obvious mistake is caught before anything is sent. The office
 // still checks everything again, and its refusal is what the sheet shows, word for word.
+import type { Provider } from '../../api/model.js';
 import type { HireCommand, HireEffort, HireProvider } from '../../api/protocol.js';
 import type { HireOutcome, HiringAnswer, HiringFloorView, HiringProviderView, HiringRead } from '../worker-client.js';
 
@@ -38,8 +39,26 @@ export interface HireForm {
 }
 
 export const floorOf = (a: HiringAnswer, id: string): HiringFloorView | undefined => a.floors.find((f) => f.id === id);
-export const providerOf = (f: HiringFloorView | undefined, id: string): HiringProviderView | undefined => f?.providers.find((p) => p.id === id);
-const defaultProvider = (f: HiringFloorView | undefined): string => f?.providers.find((p) => p.isDefault)?.id ?? f?.providers[0]?.id ?? '';
+/**
+ * The providers Icathos's map draws: the v1 model's Provider (icathos/api/model.ts), which the live adapter keeps
+ * (icathos/server/live-adapter.ts putWorker drops every other provider's worker). A hire of any other provider would
+ * never appear on the map, so the sheet offers only these and says the rest are hired from the classic office.
+ */
+const MAP_PROVIDERS: Record<Provider, true> = { claude: true, codex: true };
+export const onMap = (id: string): boolean => Object.hasOwn(MAP_PROVIDERS, id);
+/** The floor's providers the sheet offers: the ones the map draws, in the office's order. */
+export const mapProviders = (f: HiringFloorView | undefined): HiringProviderView[] => (f?.providers ?? []).filter((p) => onMap(p.id));
+export const providerOf = (f: HiringFloorView | undefined, id: string): HiringProviderView | undefined => mapProviders(f).find((p) => p.id === id);
+const defaultProvider = (f: HiringFloorView | undefined): string => {
+  const shown = mapProviders(f);
+  return shown.find((p) => p.isDefault)?.id ?? shown[0]?.id ?? '';
+};
+/** The note naming the floor's providers the map doesn't draw (hired from the classic office), or null. */
+export function otherProvidersNote(f: HiringFloorView | undefined): string | null {
+  const others = (f?.providers ?? []).filter((p) => !onMap(p.id)).map((p) => p.label);
+  if (!others.length) return null;
+  return `Icathos's map shows Claude and Codex agents only, so ${others.join(', ')} ${others.length === 1 ? 'is' : 'are'} hired from the classic office.`;
+}
 
 /** A new form: the selected district's floor (else the first), its default provider, its worktree default. */
 export function defaultForm(a: HiringAnswer, district: string | null): HireForm {
@@ -78,7 +97,10 @@ export function formProblem(a: HiringAnswer, form: HireForm): string | null {
   if (f.seatsFree === 0) return `Every desk and bean bag on ${f.name} is taken: send someone home first.`;
   if (a.workers.limit !== null && a.workers.active >= a.workers.limit) return `The office is at its worker limit (${a.workers.active} of ${a.workers.limit}): send someone home first.`;
   const p = providerOf(f, form.provider);
-  if (!p) return f.providers.length ? `Pick a provider: ${f.name} runs ${f.providers.map((x) => x.label).join(', ')}.` : `${f.name} has no agent provider to hire.`;
+  if (!p) {
+    const shown = mapProviders(f);
+    return shown.length ? `Pick a provider: ${f.name} runs ${shown.map((x) => x.label).join(', ')}.` : `${f.name} has no Claude or Codex provider, so Icathos can't hire there: hire from the classic office.`;
+  }
   if (form.effort && !p.efforts.includes(form.effort as HireEffort)) return `${p.label} doesn't take that effort.`;
   if (form.model && p.models && !p.models.some((m) => m.id === form.model)) return `Pick one of ${p.label}'s models.`;
   for (const [what, v] of [['Model', form.model], ['Role', form.role], ['Name', form.name]] as const) {
@@ -119,13 +141,15 @@ export function phaseAfter(o: HireOutcome): HirePhase {
   return o.kind === 'hired' ? { kind: 'waiting-feed', worker: o.worker } : { kind: 'refused', code: o.code, message: o.message };
 }
 
-/** The sheet's notes: free seats, the office's worker limit, the floor's worktree, the Claude sign-in. */
+/** The sheet's notes: free seats, the office's worker limit, the floor's worktree, the providers hired elsewhere, the Claude sign-in. */
 export function notesView(a: HiringAnswer, form: HireForm): string[] {
   const f = floorOf(a, form.floorId);
   const notes: string[] = [];
   if (f) notes.push(`${f.seatsFree} free seat${f.seatsFree === 1 ? '' : 's'} on ${f.name}.`);
   notes.push(a.workers.limit === null ? `${a.workers.active} worker${a.workers.active === 1 ? '' : 's'} in the office; no worker limit set.` : `${a.workers.active} of ${a.workers.limit} workers in the office.`);
   if (f && !f.worktreeDefault) notes.push(`${f.name} has no branch, so a hire there doesn't get a worktree of its own.`);
+  const others = otherProvidersNote(f);
+  if (others) notes.push(others);
   const p = providerOf(f, form.provider);
   if (p?.id === 'claude' && a.claudeSignIn === 'needed') notes.push(SIGN_IN_NEEDED);
   return notes;

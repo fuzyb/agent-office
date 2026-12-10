@@ -16,10 +16,13 @@ import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import {
   AGENTS_ONLY, BRIEF_MAX, HIRE_FIXTURE, HIRE_NO_FLOORS, HIRE_NO_SOURCE, HIRE_WAITING, SIGN_IN_NEEDED, changeForm, cleanBrief, defaultForm, formProblem, hireButtonReason, hireCommand,
-  notesView, phaseAfter, resultView, submitView, type HireForm,
+  mapProviders, notesView, onMap, phaseAfter, resultView, submitView, type HireForm,
 } from '../../panels/hiring/view.js';
 import { HOME_KEEPS, TURN_STOPS, sendHomeConfirmText } from '../../panels/unitcard.js';
-import type { HiringAnswer, HiringRead } from '../../panels/worker-client.js';
+import { parseHiring, type HiringAnswer, type HiringRead } from '../../panels/worker-client.js';
+import { LiveAdapter } from '../../server/live-adapter.js';
+import { agentProviders } from '../../../src/server/agents.js';
+import { AGENT_EFFORTS, AGENT_PROVIDERS, PROVIDER_META, type AgentProvider } from '../../../src/shared/providers.js';
 import { connectHiringSource, createHiringSource, fixtureHiringSource } from '../../scene/hiring-source.js';
 import type { FetchLike } from '../../panels/talk-client.js';
 import { createAppHandler } from '../../shell/app-protocol.js';
@@ -41,6 +44,50 @@ const ANSWER: HiringAnswer = {
 };
 const READ: HiringRead = { kind: 'read', answer: ANSWER };
 const filled = (over: Partial<HireForm> = {}): HireForm => ({ ...defaultForm(ANSWER, 'icathos'), brief: 'Fix the flaky test', ...over });
+
+/**
+ * A floor as the office's hiring read answers it, from the office's own provider table (src/shared/providers.ts): each
+ * provider exactly as src/server/http/routes/icathos-hiring.ts maps it. (The route module itself isn't imported: it
+ * would pull the whole server into the panels' typecheck.)
+ */
+const officeFloor = (id: string, name: string, providers: readonly AgentProvider[], preferred: AgentProvider, branch?: string) => ({
+  id, name, worktreeDefault: !!branch, seatsFree: 3,
+  providers: providers.map((p) => {
+    const meta = PROVIDER_META[p];
+    const fixed = meta.models?.fixed;
+    return { id: p, label: meta.label, isDefault: p === preferred, efforts: meta.takesEffort ? [...AGENT_EFFORTS] : [], models: fixed ? fixed.map((m) => ({ id: m.id, name: m.name ?? null })) : null };
+  }),
+});
+/** The office's answer for these floors, over the wire and through the panels' parser. */
+const officeRead = (...floors: ReturnType<typeof officeFloor>[]): HiringAnswer =>
+  parseHiring(JSON.parse(JSON.stringify({ floors, workers: { active: 1, limit: null }, claudeSignIn: 'ready', roles: [] })))!;
+
+test("the office's real provider list: the sheet offers only what the map draws, and says the rest are the classic office's", () => {
+  // An office started with Claude can hire every provider it knows (agents.ts agentProviders): eight on this floor.
+  const a = officeRead(officeFloor('icathos', 'Icathos', agentProviders('claude'), 'opencode', 'main'), officeFloor('lab', 'Lab', ['opencode', 'cursor'], 'opencode'));
+  const f = a.floors[0];
+  assert.deepEqual(f.providers.map((p) => p.id), ['claude', 'opencode', 'codex', 'grok', 'muse', 'dsh', 'pi', 'cursor'], 'the read keeps the office\'s list as it is');
+  assert.deepEqual(mapProviders(f).map((p) => p.id), ['claude', 'codex']);
+  // The office default (OpenCode) isn't drawn on the map: a new form starts on the first provider that is.
+  const form: HireForm = { ...defaultForm(a, 'icathos'), brief: 'Fix the flaky test' };
+  assert.equal(form.provider, 'claude');
+  assert.equal(formProblem(a, form), null);
+  for (const p of ['opencode', 'grok', 'muse', 'dsh', 'pi', 'cursor']) {
+    assert.equal(formProblem(a, { ...form, provider: p }), 'Pick a provider: Icathos runs Claude Code, Codex.', p);
+    assert.equal(hireCommand(a, { ...form, provider: p }), null, `${p}: never sent, so a hire can't wait for a unit the map won't draw`);
+  }
+  assert.ok(notesView(a, form).includes("Icathos's map shows Claude and Codex agents only, so OpenCode, Grok, Muse Code, DeepSeek Harness, Pi, Cursor are hired from the classic office."));
+  // A floor with none the map draws can't hire from Icathos, and says where to go instead.
+  const lab: HireForm = { ...defaultForm(a, 'lab'), brief: 'Fix the flaky test' };
+  assert.equal(lab.provider, '');
+  assert.equal(formProblem(a, lab), "Lab has no Claude or Codex provider, so Icathos can't hire there: hire from the classic office.");
+  assert.ok(notesView(a, lab).includes("Icathos's map shows Claude and Codex agents only, so OpenCode, Cursor are hired from the classic office."));
+  // The map really draws exactly these: the live adapter keeps a worker of each provider the sheet offers, drops the rest.
+  const live = new LiveAdapter({ now: () => Date.parse('2026-12-09T10:00:00Z'), timeZone: 'UTC' });
+  const w = { floor: 'icathos', name: 'A', role: null, status: 'working', waitingSince: null, workingSince: null, exitCode: null, createdAt: 1 };
+  assert.equal(live.ingest('snapshot', { epoch: 'o', seq: 0, workers: AGENT_PROVIDERS.map((p) => ({ ...w, id: p, provider: p })), tasks: [], limits: { claude: null, codex: null } }), 'ok');
+  assert.deepEqual(live.snapshot().workers.map((x) => x.id).sort(), AGENT_PROVIDERS.filter(onMap).sort());
+});
 
 test('the Hire button: off with why for no source, the fixture, a pending read, a refusal, no floors; on with a live read', () => {
   assert.equal(hireButtonReason(undefined, READ), HIRE_NO_SOURCE);
@@ -174,6 +221,11 @@ const CHROME = [process.env.ICATHOS_CHROME, 'C:/Program Files/Google/Chrome/Appl
   (p): p is string => Boolean(p && existsSync(p)),
 );
 const OFFICE = 'http://127.0.0.1:4615';
+// The mounted sheet's read: Icathos also runs providers the map doesn't draw, which the picker must leave out.
+const MOUNTED: HiringAnswer = {
+  ...ANSWER,
+  floors: [{ ...ANSWER.floors[0], providers: [...ANSWER.floors[0].providers, { id: 'opencode', label: 'OpenCode', isDefault: false, efforts: [], models: null }, { id: 'grok', label: 'Grok', isDefault: false, efforts: [], models: null }] }, ANSWER.floors[1]],
+};
 const PROOF = 'placeholder-proof-not-a-real-key_0123456789';
 
 test('mounted: the fixture sends nothing; live, the Hire sheet and Send home go only through the guarded shell forward', { skip: CHROME ? false : 'no Chrome found (set ICATHOS_CHROME)', timeout: 120_000 }, async (t) => {
@@ -182,6 +234,7 @@ test('mounted: the fixture sends nothing; live, the Hire sheet and Send home go 
     { status: 200, body: { ok: false, code: 'refused', message: "You aren't signed in to Claude. Icathos has no sign-ins yet: sign in from the classic office's Your sign-ins. Nobody was hired." } },
     { status: 200, body: { ok: true, worker: { id: 'w-new', name: 'Ada' } } },
     { status: 200, body: { ok: true, delivered: ['fx-builder'], refused: [] } },
+    ...['w-a', 'w-b', 'w-c'].map((id) => ({ status: 200, body: { ok: true, worker: { id, name: id } } })),
   ];
   const handler = createAppHandler({
     office: OFFICE, appOrigin: APP_ORIGIN, rendererRoot: '/bundle', csp: "default-src 'none'",
@@ -216,7 +269,7 @@ test('mounted: the fixture sends nothing; live, the Hire sheet and Send home go 
     const { mountPanels } = await import('/icathos/panels/panels.ts');
     const { hiringSource, workerCommands } = await import('/icathos/scene/app.ts');
     const { FIXTURE_SNAPSHOT } = await import('/icathos/panels/fixture-snapshot.ts');
-    const answer = ${JSON.stringify(ANSWER)};
+    const answer = ${JSON.stringify(MOUNTED)};
     const host = document.getElementById('app');
     let sends = 0;
     const original = globalThis.fetch;
@@ -307,6 +360,28 @@ test('mounted: the fixture sends nothing; live, the Hire sheet and Send home go 
       home.click();
       await wait(() => /going home/.test(status.textContent));
       out.sentHome = { status: status.textContent, sent: sends - homeBefore };
+
+      // Two hires in a row. The first arriving while the owner fills in the next form never closes the sheet under
+      // them; every accepted id is kept, so with the sheet closed each still selects its unit when the feed shows it.
+      const feedWith = (...ids) => panels.update({ ...FIXTURE_SNAPSHOT, workers: [...FIXTURE_SNAPSHOT.workers, ...['w-new', ...ids].map((id) => ({ ...w, id, name: id }))] }, 'live');
+      const hireOne = async (brief) => { type(q('[data-field="brief"]'), brief); go.click(); await wait(() => sheet.dataset.phase === 'waiting-feed'); };
+      const again = q('[data-action="new"]');
+      const picked = selected.length;
+      out.notes = [...q('[data-role="notes"]').children].map((li) => li.textContent);
+      hire.click();
+      await hireOne('Task A');
+      again.click();
+      type(q('[data-field="brief"]'), 'Task B, half written');
+      feedWith('w-a');
+      out.midForm = { screen: panels.screen, phase: sheet.dataset.phase, brief: q('[data-field="brief"]').value, selected: selected.slice(picked) };
+      await hireOne('Task B');
+      again.click();
+      await hireOne('Task C');
+      q('.ich-close').click();
+      feedWith('w-a', 'w-b');
+      out.firstOfTwo = { screen: panels.screen, phase: sheet.dataset.phase, selected: selected.slice(picked) };
+      feedWith('w-a', 'w-b', 'w-c');
+      out.secondOfTwo = { screen: panels.screen, phase: sheet.dataset.phase, selected: selected.slice(picked) };
       panels.destroy();
       out.afterDestroy = listeners.size;
       return out;
@@ -331,10 +406,15 @@ test('mounted: the fixture sends nothing; live, the Hire sheet and Send home go 
     arrived: { screen: null, selected: ['w-new'], panelsSelected: 'w-new', phase: 'editing', brief: '' },
     confirm: { text: 'Confirm', status: `Press Confirm to send Builder 2 home. ${HOME_KEEPS} ${TURN_STOPS}`, sent: 0 },
     sentHome: { status: `Builder 2 is going home. ${HOME_KEEPS}`, sent: 1 },
+    notes: ['3 free seats on Icathos.', '6 of 12 workers in the office.', "Icathos's map shows Claude and Codex agents only, so OpenCode, Grok are hired from the classic office.", SIGN_IN_NEEDED],
+    midForm: { screen: 'hiring', phase: 'editing', brief: 'Task B, half written', selected: [] },
+    firstOfTwo: { screen: null, phase: 'waiting-feed', selected: ['w-b'] },
+    secondOfTwo: { screen: null, phase: 'editing', selected: ['w-b', 'w-c'] },
     afterDestroy: 0,
   });
   const hireBody = { type: 'worker.hire', floorId: 'icathos', brief: 'Fix the flaky test', provider: 'claude', name: 'Ada', worktree: true };
-  assert.deepEqual(posted, [hireBody, hireBody, { type: 'worker.send-home', workerId: 'fx-builder' }].map((body) => ({
+  const task = (brief: string) => ({ type: 'worker.hire', floorId: 'icathos', brief, provider: 'claude', worktree: true });
+  assert.deepEqual(posted, [hireBody, hireBody, { type: 'worker.send-home', workerId: 'fx-builder' }, task('Task A'), task('Task B'), task('Task C')].map((body) => ({
     url: OFFICE + '/api/icathos/command',
     headers: { accept: 'application/json', 'content-type': 'application/json', 'x-icathos': '1', origin: OFFICE, 'x-icathos-desktop-proof': PROOF },
     body: JSON.stringify(body),

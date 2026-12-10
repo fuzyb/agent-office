@@ -72,7 +72,7 @@ test('exactly GET /api/whoami and GET /api/observer (optionally ?resume=): no pr
 test('the proxy table: the two anchored routes to the office, refusing (404, not forwarded) anything not allowed', () => {
   assert.equal(officeProxy(null), undefined, 'no office: no proxy at all');
   const table = officeProxy('http://127.0.0.1:4613')!;
-  assert.deepEqual(Object.keys(table).sort(), [OFFICE_PROXY_ROUTES.observer, OFFICE_PROXY_ROUTES.whoami, OFFICE_PROXY_ROUTES.sites].sort());
+  assert.deepEqual(Object.keys(table).sort(), [OFFICE_PROXY_ROUTES.observer, OFFICE_PROXY_ROUTES.whoami, OFFICE_PROXY_ROUTES.sites, OFFICE_PROXY_ROUTES.hiring].sort());
   for (const route of Object.values(table)) {
     assert.equal(route.target, 'http://127.0.0.1:4613');
     const bypass = route.bypass as (req: { method?: string; url?: string }) => unknown;

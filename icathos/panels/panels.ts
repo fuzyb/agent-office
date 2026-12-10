@@ -299,13 +299,14 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
     : null;
   // Hire (PR-E): the hire channel only with the live feed's source (the fuzyb/agent-office#93 rule, as Sites).
   // An accepted hire is NOT hired on screen until the feed shows the worker: then the sheet closes and selects it.
-  let accepted: string | null = null;
+  // Every accepted id is kept until the feed shows it, so a second hire never drops the first.
+  const accepted = new Set<string>();
   const hiringPanel: HiringPanel | null = opts.hiring
     ? mountHiring(root, {
       onClose: () => showScreen(null),
       channel: opts.hiring.live === true ? hireChannel(fetch) : undefined,
       onAccepted: (w) => {
-        accepted = w.id;
+        accepted.add(w.id);
         arrivals();
       },
       onAnswered: () => opts.hiring?.refresh?.(),
@@ -340,15 +341,23 @@ export function mountPanels(host: HTMLElement, opts: PanelsOptions = {}): Panels
     hiringPanel?.update(opts.hiring!.state(), district);
   });
 
-  /** The accepted hire, once the feed shows it: the sheet starts afresh, closes if open, and the map selects it. */
+  /**
+   * Each accepted hire, once the feed shows it. When the sheet is still waiting for that very worker, it starts afresh,
+   * closes if open, and the map selects the unit. When the owner has moved on (New hire, another hire waiting) and the
+   * sheet is open, it is left alone: nothing closes under them. With the sheet closed, the map still selects the unit.
+   */
   function arrivals(): void {
-    if (!accepted || !state?.workers.some((w) => w.id === accepted)) return;
-    const id = accepted;
-    accepted = null;
-    hiringPanel?.arrived(id);
-    if (open === 'hiring') showScreen(null);
-    if (opts.onSelectWorker) opts.onSelectWorker(id);
-    else select(id);
+    for (const id of [...accepted]) {
+      if (!state?.workers.some((w) => w.id === id)) continue;
+      accepted.delete(id);
+      const waitingForIt = hiringPanel?.arrived(id) ?? false;
+      if (open === 'hiring') {
+        if (!waitingForIt) continue;
+        showScreen(null);
+      }
+      if (opts.onSelectWorker) opts.onSelectWorker(id);
+      else select(id);
+    }
   }
 
   /** The map's workers mid-turn now (working, or waiting on the owner), named in Update now's sheet. */
