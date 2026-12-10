@@ -20,7 +20,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { createAppHandler } from './app-protocol.js';
 import { planBackend } from './backend.js';
-import { backendPidLine, consumeBanner, createLifecycleInput, createOfficeLog } from './lifecycle.js';
+import { backendPidLine, consumeBanner, createLifecycleInput, createOfficeLog, openLifecycleInput } from './lifecycle.js';
 import { APP_READY_CHANNEL, COMMAND_CHANNEL, createAppReady, handleCommand } from './ipc.js';
 import { desktopProofFile, officeConfig, parseDesktopProof, signInNavigationAllowed, signInUrl, signInWebPreferences } from './office.js';
 import { APP_ENTRY, APP_ORIGIN, APP_SCHEME, CSP, SCHEME_PRIVILEGES, isAppUrl, webPreferences } from './security.js';
@@ -221,7 +221,8 @@ function startShell(): void {
   }
 
   app.on('second-instance', focusWindow);
-  if (launcherHome && !process.stdin.isTTY && !process.stdin.destroyed && !process.stdin.readableEnded) {
+  const lifecycleInput = launcherHome ? openLifecycleInput(process.stdin) : null; // fd 0, even where process.stdin isn't it
+  if (lifecycleInput) {
     const input = createLifecycleInput((command) => {
       if (command === 'ICATHOS_FOCUS') focusWindow();
       else {
@@ -229,8 +230,8 @@ function startShell(): void {
         app.quit(); // will-quit stops only our backend
       }
     });
-    process.stdin.on('data', input);
-    process.stdin.on('error', () => {});
+    lifecycleInput.on('data', input);
+    lifecycleInput.on('error', () => {});
   }
 
   app.on('window-all-closed', () => app.quit());

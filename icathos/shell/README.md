@@ -159,6 +159,8 @@ Overlong lines are discarded; private-key blocks are suppressed across lines. Wi
 home the developer backend keeps inherited output. The private parent stdin accepts only
 `ICATHOS_FOCUS` and `ICATHOS_QUIT_FOR_UPDATE` as exact LF or CRLF lines, at most 64 bytes;
 partial, oversized and decorated lines do nothing. Quit closes windows and stops only the shell's own backend.
+The shell reads these lines from fd 0 itself (`openLifecycleInput`): in Electron's main process on Windows,
+`process.stdin` is a placeholder with no fd that ends at once, so the lines never reached it.
 No IPC or network route reaches these commands.
 
 A regular, non-symlink `banner.json` of at most 2 KiB with `{text, at}` is read with a bounded

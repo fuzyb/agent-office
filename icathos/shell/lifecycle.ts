@@ -1,6 +1,8 @@
 // The shell's private parent channel and bounded local files. No Electron or renderer access.
 import { constants, closeSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, renameSync, writeSync } from 'node:fs';
+import { Socket } from 'node:net';
 import path from 'node:path';
+import type { Readable } from 'node:stream';
 
 export function backendPidLine(pid: number | undefined): string | null {
   return Number.isSafeInteger(pid) && pid! > 0 && pid! <= 9_999_999_999 ? `ICATHOS_BACKEND_PID ${pid}` : null;
@@ -27,6 +29,21 @@ export function createLifecycleInput(accept: (command: LifecycleCommand) => void
       }
     }
   };
+}
+
+/**
+ * The launcher's private channel: the shell's fd 0, read as a stream. Electron's main process on Windows doesn't give
+ * fd 0 to `process.stdin`: there it is a placeholder stream with no fd that ends at once, so no line ever arrived
+ * (focus and quit-for-update alike). Then fd 0 is opened as a pipe socket of its own, which reads the launcher's lines
+ * and doesn't hold the app open when it quits. Null when there is no channel (a terminal, or fd 0 isn't a pipe).
+ */
+export function openLifecycleInput(
+  stdin: Readable & { isTTY?: boolean; fd?: number },
+  openFd0: () => Readable = () => new Socket({ fd: 0, readable: true, writable: false }),
+): Readable | null {
+  if (stdin.isTTY) return null;
+  if (typeof stdin.fd === 'number') return stdin.destroyed || stdin.readableEnded ? null : stdin;
+  try { return openFd0(); } catch { return null; }
 }
 
 // Copied from launcher/process.ts: the shell bundle must not import launcher code.
