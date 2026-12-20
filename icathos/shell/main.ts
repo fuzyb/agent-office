@@ -20,7 +20,20 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { createAppHandler } from './app-protocol.js';
 import { planBackend } from './backend.js';
-import { BACKGROUND_NOTICE, TRAY_OPEN_LABEL, TRAY_QUIT_LABEL, TRAY_TOOLTIP, createBackgroundNotice, trayIconFile, whenAllWindowsClosed } from './background.js';
+import {
+  BACKGROUND_NOTICE,
+  RESTART_DELAY_MS,
+  TRAY_OPEN_LABEL,
+  TRAY_QUIT_LABEL,
+  TRAY_TOOLTIP,
+  createBackgroundNotice,
+  createOfficeWatch,
+  officeDownText,
+  officeLogLine,
+  restartNotice,
+  trayIconFile,
+  whenAllWindowsClosed,
+} from './background.js';
 import { backendPidLine, consumeBanner, createLifecycleInput, createOfficeLog, openLifecycleInput } from './lifecycle.js';
 import { APP_READY_CHANNEL, COMMAND_CHANNEL, createAppReady, handleCommand } from './ipc.js';
 import { desktopProofFile, officeConfig, parseDesktopProof, signInNavigationAllowed, signInUrl, signInWebPreferences } from './office.js';
@@ -78,6 +91,9 @@ function startShell(): void {
   let quitting = false;
   let tray: Tray | null = null;
   const noticeDue = createBackgroundNotice();
+  // An office that stops by itself is started again a few times, else reported in a window (background.ts).
+  const officeWatch = createOfficeWatch();
+  let restartTimer: NodeJS.Timeout | null = null;
 
   function startBackend(): void {
     const plan = planBackend(process.env, process.execPath, appRoot);
@@ -86,7 +102,8 @@ function startShell(): void {
       return;
     }
     const { command, args, env, cwd } = plan.launch;
-    backend = spawn(command, args, { env, cwd, stdio: launcherHome ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'inherit', 'inherit'], windowsHide: true });
+    const child = spawn(command, args, { env, cwd, stdio: launcherHome ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'inherit', 'inherit'], windowsHide: true });
+    backend = child;
     const pidLine = backendPidLine(backend.pid);
     if (pidLine) process.stdout.write(`${pidLine}\n`);
     if (officeLog) {
@@ -96,16 +113,56 @@ function startShell(): void {
         stream?.on('end', sink.end);
       }
     }
-    backend.on('error', () => console.error('[icathos] backend could not start'));
-    backend.on('exit', (code) => {
-      console.error(`[icathos] backend exited (${code})`);
-      backend = null;
-      // Kept open only for the office: with no office and no window left, there is nothing to stay for.
-      if (!quitting && BrowserWindow.getAllWindows().length === 0) {
-        quitting = true;
-        app.quit();
-      }
+    // A program that can't start says `error` and never `exit`; one that ran says `exit`. Either is handled once.
+    let started = false;
+    let ended = false;
+    const ends = (code: number | null) => {
+      if (ended) return;
+      ended = true;
+      if (backend === child) backend = null;
+      officeStopped(code, started);
+    };
+    child.on('spawn', () => {
+      started = true;
     });
+    child.on('error', () => {
+      if (started) return; // a failed kill or signal on a running office: its `exit` still comes
+      console.error('[icathos] backend could not start');
+      ends(null);
+    });
+    child.on('exit', (code) => {
+      console.error(`[icathos] backend exited (${code})`);
+      ends(code);
+    });
+  }
+
+  /** The office ended by itself (or never started): start it again, or say it's down (background.ts). */
+  function officeStopped(code: number | null, started: boolean): void {
+    const next = officeWatch({ quitting, code, started }, Date.now());
+    if (next.action === 'none') return;
+    officeLog?.stream().write(Buffer.from(`${officeLogLine(next, code)}\n`));
+    if (next.action === 'restart') {
+      const notice = restartNotice(next.attempt);
+      notify(notice.title, notice.text);
+      restartTimer = setTimeout(() => {
+        restartTimer = null;
+        if (!quitting) startBackend();
+      }, RESTART_DELAY_MS);
+      return;
+    }
+    // Down for good: the tray promised a running office, so it goes, and a window says so. Closing that window
+    // quits, since there is no office left to keep (whenAllWindowsClosed).
+    tray?.destroy();
+    tray = null;
+    const win = BrowserWindow.getAllWindows()[0] ?? (app.isReady() ? createWindow() : null);
+    if (!win) {
+      quitting = true;
+      app.quit();
+      return;
+    }
+    if (win.isMinimized()) win.restore();
+    win.focus();
+    void dialog.showMessageBox(win, { type: 'warning', title: 'Icathos', message: officeDownText(next.reason) });
   }
 
   /**
@@ -138,11 +195,15 @@ function startShell(): void {
     }
   }
 
+  /** A notice by the tray icon on Windows, else a system notification. */
+  function notify(title: string, text: string): void {
+    if (process.platform === 'win32' && tray) tray.displayBalloon({ title, content: text, iconType: 'info' });
+    else if (Notification.isSupported()) new Notification({ title, body: text }).show();
+  }
+
   /** Once per run, the first time the window closes while the office keeps working. */
   function sayStillRunning(): void {
-    if (!noticeDue()) return;
-    if (process.platform === 'win32' && tray) tray.displayBalloon({ title: BACKGROUND_NOTICE.title, content: BACKGROUND_NOTICE.text, iconType: 'info' });
-    else if (Notification.isSupported()) new Notification({ title: BACKGROUND_NOTICE.title, body: BACKGROUND_NOTICE.text }).show();
+    if (noticeDue()) notify(BACKGROUND_NOTICE.title, BACKGROUND_NOTICE.text);
   }
 
   function createWindow(): BrowserWindow {
@@ -296,13 +357,16 @@ function startShell(): void {
   // Closing the window no longer stops the office and its workers: the app stays behind its tray icon while it
   // runs the office, and only an explicit quit (the tray's Quit, quit-for-update) stops it (background.ts).
   app.on('window-all-closed', () => {
-    if (whenAllWindowsClosed({ quitting, keepsOffice: backend !== null, trayShown: tray !== null }) === 'quit') app.quit();
+    // An office being started again after a crash still counts: closing the window mustn't cancel that.
+    const keepsOffice = backend !== null || restartTimer !== null;
+    if (whenAllWindowsClosed({ quitting, keepsOffice, trayShown: tray !== null }) === 'quit') app.quit();
     else sayStillRunning();
   });
   app.on('before-quit', () => {
     quitting = true;
   });
   app.on('will-quit', () => {
+    if (restartTimer) clearTimeout(restartTimer);
     tray?.destroy();
     backend?.kill(); // the shell's own child only
   });
