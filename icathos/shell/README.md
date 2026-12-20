@@ -168,3 +168,20 @@ descriptor read, shown in a native message box, then renamed to `banner.consumed
 Invalid banners are ignored. A consumed banner is not shown on the next start.
 
 Checks: `node --import tsx --test icathos/tests/shell/lifecycle.test.ts`.
+
+## Closing the window keeps the office running (`background.ts`)
+
+The office is this shell's own child, and on Windows every worker's terminal runs inside it. Closing the window
+used to quit the app, which stopped the office, and with it the Chief and every worker, until Icathos was opened
+again. Now, while the shell runs an office of its own, closing the window leaves the app running behind a **tray
+icon** (the office's own Icathos icon), and the office and its workers keep working. The first close of a run says
+so in a notification.
+
+- **Open Icathos** (the tray's menu, a click on the icon, or opening Icathos again) opens a new window on the
+  running office. The launcher's `ICATHOS_FOCUS` does the same.
+- **Quit Icathos (stops the office and its workers)** in the tray's menu is the way to stop it. `ICATHOS_QUIT_FOR_UPDATE`
+  still quits at once, so *Update & restart* works as before.
+- Closing the window quits as it always did when there is nothing to keep: the app attached to an office that runs
+  elsewhere, its own office has exited, or the tray icon couldn't be shown (no way back or out).
+
+Nothing new is written to stdout or stderr. Checks: `node --import tsx --test icathos/tests/shell/background.test.ts`.

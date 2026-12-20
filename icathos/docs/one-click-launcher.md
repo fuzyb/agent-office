@@ -80,6 +80,8 @@ It **never writes** `launcher.json` (the `data-s4` binding stays), `current.json
 
 **"Icathos closed"** is checked twice: the script tries to connect to the office's port on 127.0.0.1 (from `launcher.json`) and stops if anything answers, then asks Sky to type `CLOSED`.
 
+**Closing the window doesn't close Icathos.** Icathos keeps running behind its tray icon so the office and its workers keep working (`icathos/shell/README.md`, "Closing the window keeps the office running"). To close it, use the tray icon's **Quit Icathos (stops the office and its workers)**, when no worker is mid-turn. *Update & restart* in the app doesn't need this: it quits Icathos by itself.
+
 ---
 
 ## 3. First install (Sky, once)
