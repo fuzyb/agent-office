@@ -170,6 +170,12 @@ export interface LeaveOnMergeState {
   at?: number;
 }
 
+/**
+ * Whether the office wakes an idle Chief (⚙️ Settings), for every floor: a chief of staff or engineering
+ * chief at rest for 12 minutes while its floor has work open is sent "Read issue #26 and continue".
+ */
+export type ChiefWakeState = LeaveOnMergeState;
+
 export type SettingsClientMsg =
   /** Set the office's Slack / Discord webhook; '' removes it. */
   | { t: 'notify.webhook'; url: string }
@@ -187,6 +193,8 @@ export type SettingsClientMsg =
   | { t: 'map.set'; map?: string }
   /** Workers whose pull request merged go home by themselves (true), or wait to be sent home. */
   | { t: 'leaveOnMerge.set'; on: boolean }
+  /** Wake an idle Chief while work is open (true), or leave it until someone types to it. */
+  | { t: 'chiefWake.set'; on: boolean }
   /** Rewrite one of the office's prompts (admins only); null puts the default back. */
   | { t: 'prompts.set'; id: PromptId; text: string | null }
   /** Pick the worker everyone starts on (admins only); null goes back to the office's --agent. */
@@ -201,4 +209,5 @@ export type SettingsServerMsg =
   | { t: 'theme'; state: ThemeState }
   | { t: 'map'; state: MapState }
   | { t: 'prompts'; state: PromptsState }
-  | { t: 'leaveOnMerge'; state: LeaveOnMergeState };
+  | { t: 'leaveOnMerge'; state: LeaveOnMergeState }
+  | { t: 'chiefWake'; state: ChiefWakeState };

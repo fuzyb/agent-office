@@ -13,6 +13,7 @@ import { agentFields, choiceLabel, officeChoice } from './provider';
 import { openPromptEditor, rewrittenPrompts } from './prompts';
 import { outsideSetting } from './settings-sky';
 import { choiceRow } from './settings-rows';
+import { chiefWakeSetting } from './settings-chief-wake';
 
 const VIEWS: [ViewMode, string, string][] = [
   ['first', '👀 First person', 'See through your own eyes. Click the office to look around with the mouse and click things to use them. Esc frees the mouse.'],
@@ -416,6 +417,8 @@ export function openSettings(net: Net, settings: Settings, onChange: (s: Setting
     leaveNote.textContent = `${now} It’s the same for everyone in the building${by ? `, set by ${by}${at ? ` ${timeAgo(at)}` : ''}` : ''}.`;
   };
   paintLeave();
+  // Whether the office wakes an idle Chief while its floor has work open, for everyone.
+  const chiefWake = chiefWakeSetting(net);
 
   // Where the elevator clones new projects on the office's machine. Admins move it.
   const dirInput = h('input', { type: 'text', placeholder: '~/Workspace', 'aria-label': 'Workspace folder', spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement;
@@ -484,6 +487,7 @@ export function openSettings(net: Net, settings: Settings, onChange: (s: Setting
       setting('Default worker', 'office', agentNow, agent.element, agentActions, agentNote),
       setting('Worker limit', 'office', limitRow, limitNote),
       setting('Workers whose pull request merged', 'office', leaveRow, leaveNote),
+      setting('Wake an idle Chief', 'office', chiefWake.row, chiefWake.note),
       setting('Prompts', 'office', promptsOpen, promptsNote),
     ],
   };
@@ -539,6 +543,7 @@ export function openSettings(net: Net, settings: Settings, onChange: (s: Setting
       sky?.off();
       offMap();
       offLeave();
+      chiefWake.off();
       offLimit.forEach((off) => off());
       offDir.forEach((off) => off());
       offPrompts.forEach((off) => off());

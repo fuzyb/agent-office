@@ -20,6 +20,8 @@ const HOOK_TRIES = 6;
 /** First-run screens Claude shows before it can take a prompt. */
 const SETUP_PROMPT = /trust this folder|Do you trust the files|Select login method|Choose the text style|Press Enter to continue|Bypass Permissions mode/i;
 const NOT_LOGGED_IN = /Not logged in\s*·\s*Run \/login|Invalid API key|Please run \/login/i;
+/** What a desk says while Claude seems stuck on one of those screens (the boot timer's bootHint, and the screen check's). */
+export const BOOT_HINT = 'Waiting on a setup prompt (trust / login) — open the terminal';
 
 interface ClaudeSetup {
   /** Its --settings: the office's hooks. */
@@ -136,6 +138,9 @@ function claudeHook(h: WorkerHandle, event: string, payload: any): boolean {
         h.failStreak = 0;
       }
       if (info.status === 'starting' || (h.bootBlocked && info.status === 'needs_input')) {
+        // It can take input, so whatever said it was stuck on a setup screen (the boot timer after 12 s
+        // of silence, or the screen) was wrong or is over: that line must not stay on an idle desk.
+        if (h.bootBlocked || info.activity === BOOT_HINT) info.activity = undefined;
         h.bootBlocked = false;
         h.setStatus('idle');
       }
@@ -186,7 +191,7 @@ function claudeHook(h: WorkerHandle, event: string, payload: any): boolean {
  */
 export function claudeBlocked(text: string, early: boolean): string | undefined {
   if (NOT_LOGGED_IN.test(text)) return "Claude isn't signed in on this machine — open the terminal and type /login";
-  if (SETUP_PROMPT.test(text) && early) return 'Waiting on a setup prompt (trust / login) — open the terminal';
+  if (SETUP_PROMPT.test(text) && early) return BOOT_HINT;
   return undefined;
 }
 
@@ -215,7 +220,7 @@ export const claude: ProviderAdapter<undefined, ClaudeSetup> = {
   },
   signIn: 'claude',
   // SessionStart fires as soon as Claude can take input: still silent, it's blocked on a human.
-  bootHint: 'Waiting on a setup prompt (trust / login) — open the terminal',
+  bootHint: BOOT_HINT,
   titleNoise: /^claude( code)?$/i,
   // Resuming a conversation Claude no longer has ("No conversation found") exits before Claude ever starts.
   freshIfResumeFails: true,

@@ -19,6 +19,7 @@ import { scoreText } from '../../shared/cabinet.js';
 import { cabinetChanged } from '../ws/handlers/cabinet.js';
 import type { Core, Ctx } from './context.js';
 import type { Client } from './client.js';
+import { usageHeld } from './usage-held.js';
 
 /** The first of the office: accounts and sign-in, the people in it, chat, the arcade, and the building's floors. */
 export function createCore(ctx: Ctx, cfg: Config, publicDir: string): Core {
@@ -69,13 +70,7 @@ export function createCore(ctx: Ctx, cfg: Config, publicDir: string): Core {
   registerOwnerInbox(ctx, {
     dataDir: cfg.dataDir, gh: args => gh(args, cfg.dataDir),
     floor: id => { const f = ctx.floors.get(id); return f && { repo: f.def.repo, workers: f.workers.list() }; },
-    limited: (worker, floorId) => {
-      // Reuse the desk's existing reading; unknown or exhausted usage holds delivery. No new provider calls.
-      const owner = ctx.floors.get(floorId)?.workers.ownerOf(worker.id);
-      const limits = owner ? (worker.provider === 'claude' ? ctx.accountLimits.get(owner)?.reader.state : null) :
-        worker.provider === 'claude' ? ctx.limits.state : worker.provider === 'codex' ? ctx.codexLimits.state : null;
-      return !limits?.at || !limits.windows.length || limits.windows.some(w => w.pct >= 100);
-    },
+    limited: (worker, floorId) => usageHeld(ctx, worker, floorId),
     prompt: (id, worker, text, stillMay) => ctx.floors.get(id)?.workers.prompt(worker, text, undefined, stillMay) ??
       (ctx.floors.has(id) ? undefined : 'floor-unavailable'),
     alert: (id, text) => ctx.toastFloor(ctx.floors.get(id), text),

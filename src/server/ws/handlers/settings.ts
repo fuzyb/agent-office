@@ -107,6 +107,13 @@ export const settingsHandlers = {
     // The ones already merged go now.
     if (on) for (const f of ctx.floors.values()) f.sendLandedHome();
   },
+  'chiefWake.set'(ctx, c, msg) {
+    const who = c.peer.name;
+    const on = msg.on === true;
+    if (on === ctx.chiefWake.on) return;
+    ctx.chiefWake.set(on, who);
+    ctx.toastAll(on ? `⏰ ${who} set the office to wake an idle Chief while work is open` : `💤 ${who} set an idle Chief to wait until someone types to it`);
+  },
   'prompts.set'(ctx, c, msg) {
     const who = c.peer.name;
     if (!ctx.meOf(c.accountId).admin) return ctx.warn(c, 'Only admins can change the office’s prompts');

@@ -26,6 +26,7 @@ import type { Themes } from '../theme.js';
 import type { Maps } from '../maps.js';
 import type { OfficePrompts } from '../prompts.js';
 import type { LeaveOnMerge } from '../leave-on-merge.js';
+import type { ChiefWake } from '../chief-wake.js';
 import type { ChatLog } from '../history.js';
 import type { Arcade, HighScores } from '../cabinet.js';
 import type { DesktopProof } from '../desktop-proof.js';
@@ -73,6 +74,8 @@ export interface BuildingServices {
   maps: Maps;
   prompts: OfficePrompts;
   leaveOnMerge: LeaveOnMerge;
+  /** ⚙️ Settings: wake an idle Chief while its floor has work open (chief-wake.ts). */
+  chiefWake: ChiefWake;
   ledger: Ledger;
   signins: SignIns;
   /** The office's own Claude plan limits. */

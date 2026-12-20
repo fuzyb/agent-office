@@ -56,9 +56,11 @@ const NOT_A_WORKERS_ROLE: Record<string, string> = {
   'workers/last-message.ts': "a transcript message's author ('assistant'), for a worker's last reply (Icathos)",
 };
 
-// Decision 21 permits only this exact reviewed recipient selector, not general role authority.
+// Decision 21 permits only these exact reviewed recipient selectors, not general role authority: the owner
+// inbox's, and the chief wake-up's (who is sent "Read issue #26 and continue"; chief-wake.ts).
 const INBOX_ROLE_LINES: Readonly<Record<string, readonly string[]>> = {
   'owner-inbox.ts': ["const chiefs = floor.workers.filter(w => w.kind === 'agent' && w.role === 'chief-of-staff');"],
+  'chief-wake.ts': ["return workers.filter((w) => w.kind === 'agent' && (w.role === 'chief-of-staff' || w.role === 'engineering-chief'));"],
 };
 function assertLabelOnly(file: string, lines: readonly string[]) {
   if (Object.hasOwn(INBOX_ROLE_LINES, file)) {
