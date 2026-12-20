@@ -13,13 +13,14 @@
 //
 // Build:  npm run build   (in icathos/: the renderer with Vite, this shell with tsc)
 // Run:    npm start       (in icathos/, after the owner-run install of electron 45.5.0)
-import { app, BrowserWindow, dialog, ipcMain, protocol, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, protocol, session, Tray } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { open, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { createAppHandler } from './app-protocol.js';
 import { planBackend } from './backend.js';
+import { BACKGROUND_NOTICE, TRAY_OPEN_LABEL, TRAY_QUIT_LABEL, TRAY_TOOLTIP, createBackgroundNotice, trayIconFile, whenAllWindowsClosed } from './background.js';
 import { backendPidLine, consumeBanner, createLifecycleInput, createOfficeLog, openLifecycleInput } from './lifecycle.js';
 import { APP_READY_CHANNEL, COMMAND_CHANNEL, createAppReady, handleCommand } from './ipc.js';
 import { desktopProofFile, officeConfig, parseDesktopProof, signInNavigationAllowed, signInUrl, signInWebPreferences } from './office.js';
@@ -73,6 +74,10 @@ function startShell(): void {
   const officeLog = launcherHome ? createOfficeLog(launcherHome) : null;
 
   let backend: ChildProcess | null = null;
+  // Closing the window keeps the office running behind a tray icon (background.ts): only an explicit quit stops it.
+  let quitting = false;
+  let tray: Tray | null = null;
+  const noticeDue = createBackgroundNotice();
 
   function startBackend(): void {
     const plan = planBackend(process.env, process.execPath, appRoot);
@@ -95,7 +100,49 @@ function startShell(): void {
     backend.on('exit', (code) => {
       console.error(`[icathos] backend exited (${code})`);
       backend = null;
+      // Kept open only for the office: with no office and no window left, there is nothing to stay for.
+      if (!quitting && BrowserWindow.getAllWindows().length === 0) {
+        quitting = true;
+        app.quit();
+      }
     });
+  }
+
+  /**
+   * The tray icon that keeps a way back to the window, and the one way to quit, while the office runs with no window.
+   * Null if it can't be shown (no icon file, or the platform refuses): then closing the window quits, as before.
+   */
+  function createTray(): Tray | null {
+    try {
+      const icon = nativeImage.createFromPath(trayIconFile(appRoot));
+      if (icon.isEmpty()) return null; // no icon file: closing the window quits, as before (nothing extra is logged)
+      const t = new Tray(icon);
+      t.setToolTip(TRAY_TOOLTIP);
+      t.setContextMenu(
+        Menu.buildFromTemplate([
+          { label: TRAY_OPEN_LABEL, click: () => focusWindow() },
+          { type: 'separator' },
+          {
+            label: TRAY_QUIT_LABEL,
+            click: () => {
+              quitting = true;
+              app.quit();
+            },
+          },
+        ]),
+      );
+      t.on('click', () => focusWindow());
+      return t;
+    } catch {
+      return null; // the platform refused a tray: closing the window quits, as before
+    }
+  }
+
+  /** Once per run, the first time the window closes while the office keeps working. */
+  function sayStillRunning(): void {
+    if (!noticeDue()) return;
+    if (process.platform === 'win32' && tray) tray.displayBalloon({ title: BACKGROUND_NOTICE.title, content: BACKGROUND_NOTICE.text, iconType: 'info' });
+    else if (Notification.isSupported()) new Notification({ title: BACKGROUND_NOTICE.title, body: BACKGROUND_NOTICE.text }).show();
   }
 
   function createWindow(): BrowserWindow {
@@ -200,6 +247,8 @@ function startShell(): void {
     ipcMain.handle(APP_READY_CHANNEL, (event) => appReady(event.senderFrame?.url));
 
     startBackend();
+    // Only an office of our own needs keeping alive behind the tray (an attached one runs on its own).
+    if (backend) tray = createTray();
     const appWindow = createWindow();
     if (launcherHome) consumeBanner(launcherHome, (banner) => {
       void dialog.showMessageBox(appWindow, { type: 'info', title: 'Icathos', message: banner.text });
@@ -217,6 +266,15 @@ function startShell(): void {
     if (win) {
       if (win.isMinimized()) win.restore();
       win.focus();
+      return;
+    }
+    // The window was closed while the office kept running (background.ts): open a new one on it.
+    if (quitting || !app.isReady()) return;
+    const fresh = createWindow();
+    if (office) {
+      void officeSignedIn().then((ok) => {
+        if (!ok) openSignIn(fresh);
+      });
     }
   }
 
@@ -226,6 +284,7 @@ function startShell(): void {
     const input = createLifecycleInput((command) => {
       if (command === 'ICATHOS_FOCUS') focusWindow();
       else {
+        quitting = true; // quit-for-update: closing the windows must quit, not leave the office running
         for (const win of BrowserWindow.getAllWindows()) win.destroy();
         app.quit(); // will-quit stops only our backend
       }
@@ -234,8 +293,17 @@ function startShell(): void {
     lifecycleInput.on('error', () => {});
   }
 
-  app.on('window-all-closed', () => app.quit());
+  // Closing the window no longer stops the office and its workers: the app stays behind its tray icon while it
+  // runs the office, and only an explicit quit (the tray's Quit, quit-for-update) stops it (background.ts).
+  app.on('window-all-closed', () => {
+    if (whenAllWindowsClosed({ quitting, keepsOffice: backend !== null, trayShown: tray !== null }) === 'quit') app.quit();
+    else sayStillRunning();
+  });
+  app.on('before-quit', () => {
+    quitting = true;
+  });
   app.on('will-quit', () => {
+    tray?.destroy();
     backend?.kill(); // the shell's own child only
   });
 
