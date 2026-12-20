@@ -82,6 +82,8 @@ It **never writes** `launcher.json` (the `data-s4` binding stays), `current.json
 
 **Closing the window doesn't close Icathos.** Icathos keeps running behind its tray icon so the office and its workers keep working (`icathos/shell/README.md`, "Closing the window keeps the office running"). To close it, use the tray icon's **Quit Icathos (stops the office and its workers)**, when no worker is mid-turn. *Update & restart* in the app doesn't need this: it quits Icathos by itself.
 
+**If the office stops by itself, Icathos starts it again.** A crashed office is restarted after 3 seconds, with a notice by the tray icon, up to 3 times in 10 minutes. Its workers come back with it; a turn that was under way was cut off. If the office can't start, closed itself, or keeps crashing, Icathos stops trying, removes its tray icon and opens a window saying so: close it, then open Icathos again. Each of these leaves one `[icathos]` line in `logs\office.log`.
+
 ---
 
 ## 3. First install (Sky, once)

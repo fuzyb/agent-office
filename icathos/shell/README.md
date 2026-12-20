@@ -182,6 +182,16 @@ so in a notification.
 - **Quit Icathos (stops the office and its workers)** in the tray's menu is the way to stop it. `ICATHOS_QUIT_FOR_UPDATE`
   still quits at once, so *Update & restart* works as before.
 - Closing the window quits as it always did when there is nothing to keep: the app attached to an office that runs
-  elsewhere, its own office has exited, or the tray icon couldn't be shown (no way back or out).
+  elsewhere, its own office is down for good (below), or the tray icon couldn't be shown (no way back or out).
+
+**When the office stops by itself** (`createOfficeWatch`), the window is usually closed, so it can't end silently:
+
+- **A crash** (any exit but 0, after it started): the shell starts the office again after 3 seconds, with a notice by
+  the tray icon. Its workers come back with it, but a turn that was under way was cut off. At most 3 restarts in
+  10 minutes: a fourth stop in that time is down for good. Closing the window while a restart waits doesn't cancel it.
+- **Down for good**: the office couldn't start at all (a spawn `error` with no `exit`), it closed itself (exit 0),
+  or it kept crashing. The tray icon goes, since it promised a running office, and a window (a new one if none is
+  open) says what happened. Closing that window quits. Open Icathos again to start the office.
+- Each restart and each down-for-good writes one fixed `[icathos] …` line to the launcher's `logs/office.log`.
 
 Nothing new is written to stdout or stderr. Checks: `node --import tsx --test icathos/tests/shell/background.test.ts`.
