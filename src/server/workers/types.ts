@@ -103,6 +103,8 @@ export interface Worker {
   fresh?: { readonly line: number };
   /** Its lost worktree is being put back (see rebuild): the folder coming back mustn't wake it before that's done. */
   rebuilding?: boolean;
+  /** A new hire's worktree files, still being checked out (Worktrees.createStarted): it starts once they're there, and nothing else starts it meanwhile. */
+  checkout?: Promise<void>;
 }
 
 export interface WorkerEvents {
