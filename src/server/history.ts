@@ -1,4 +1,5 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type headless from '@xterm/headless';
 import type serialize from '@xterm/addon-serialize';
@@ -93,15 +94,50 @@ export class ScrollbackStore {
     this.dir = path.join(dataDir, 'scrollback');
   }
 
+  /** Per worker: bumped by every save and remove, so a write still in flight never lands over a newer one (see saveAsync). */
+  private gen = new Map<string, number>();
+
+  private bump(workerId: string): number {
+    const n = (this.gen.get(workerId) ?? 0) + 1;
+    this.gen.set(workerId, n);
+    return n;
+  }
+
+  /** At shutdown, or when a worker's terminal is replaced: written before this returns. */
   save(workerId: string, data: string) {
     const file = this.file(workerId);
     if (!file) return;
+    this.bump(workerId);
     try {
       mkdirSync(this.dir, { recursive: true, mode: 0o700 });
       if (data) writeFileSync(file, data, { mode: 0o600 });
       else rmSync(file, { force: true });
     } catch {
       // disk issues shouldn't take the office down
+    }
+  }
+
+  /**
+   * The periodic save, without blocking the office: written to a file of its own, then renamed into
+   * place only if no save or remove for this worker came after it started (a slow write never puts
+   * older output over newer, or brings back a worker sent home). Rejects when the disk refuses.
+   */
+  async saveAsync(workerId: string, data: string): Promise<void> {
+    const file = this.file(workerId);
+    if (!file) return;
+    const mine = this.bump(workerId);
+    const current = () => this.gen.get(workerId) === mine;
+    await mkdir(this.dir, { recursive: true, mode: 0o700 });
+    if (!data) {
+      if (current()) await rm(file, { force: true });
+      return;
+    }
+    const temp = `${file}.${mine}.tmp`;
+    try {
+      await writeFile(temp, data, { mode: 0o600 });
+      if (current()) await rename(temp, file);
+    } finally {
+      await rm(temp, { force: true }).catch(() => undefined);
     }
   }
 
@@ -116,6 +152,7 @@ export class ScrollbackStore {
 
   remove(workerId: string) {
     const file = this.file(workerId);
+    this.bump(workerId);
     try {
       if (file) rmSync(file, { force: true });
     } catch {
@@ -127,7 +164,8 @@ export class ScrollbackStore {
   prune(keep: Set<string>) {
     try {
       for (const f of readdirSync(this.dir)) {
-        if (f.endsWith('.ansi') && !keep.has(f.slice(0, -'.ansi'.length))) rmSync(path.join(this.dir, f), { force: true });
+        // At startup, before any save: a saveAsync temp file left by an office that stopped mid-write goes too.
+        if ((f.endsWith('.ansi') && !keep.has(f.slice(0, -'.ansi'.length))) || /\.ansi\.\d+\.tmp$/.test(f)) rmSync(path.join(this.dir, f), { force: true });
       }
     } catch {
       // no folder yet

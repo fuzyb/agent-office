@@ -16,6 +16,8 @@ export const BRANCH_PREFIX = 'office/';
 /** A fetch this recent is fresh enough for the next worktree: a burst of hires shares one. */
 const FETCH_FRESH_MS = 15_000;
 const FETCH_TIMEOUT_MS = 15_000;
+/** How long a new worktree's files may take to check out (createStarted): a big repository on a busy disk takes a while. */
+export const CHECKOUT_TIMEOUT_MS = 10 * 60_000;
 /** What the office writes into a worker's workspace (see WorkerInfo.repos), besides the worktrees. */
 export const WORKSPACE_FILES = new Set(['AGENTS.md', 'CLAUDE.md']);
 
@@ -66,6 +68,44 @@ export class Worktrees {
       const branch = `${BRANCH_PREFIX}${slug}`;
       this.gitSync(['worktree', 'add', '-b', branch, path.resolve(root, rel), base]);
       return { path: rel, branch, base, from, note };
+    } catch (err) {
+      return `Could not create a git worktree: ${gitError(err)}`;
+    }
+  }
+
+  /**
+   * create(), for a hire, without holding the office up for the checkout. The branch and the worktree are
+   * made at once (git's own bookkeeping: `--no-checkout`, quick), and the files are checked out with an
+   * async git, so the office keeps answering meanwhile; `ready` settles once they're all there.
+   *
+   * create()'s one blocking `git worktree add` checked the whole project out on the office's only thread,
+   * with a 20 s limit: on a busy disk the office answered nothing for up to 20 s per hire, and a checkout
+   * cut off at 20 s failed the hire with git's own "Updating files: …" progress as the error and left the
+   * worktree and its branch behind. Now a checkout that fails takes its worktree and branch with it (both
+   * were made just here), and says why; `--quiet` keeps git's progress out of what it says.
+   */
+  createStarted(slug: string): (Required<Omit<WorktreeRef, 'made'>> & { from?: string; note?: string; ready: Promise<void> }) | string {
+    try {
+      const from = this.currentBranch();
+      const { base, note } = this.startPoint(from);
+      const rel = path.join(WORKTREES_DIR, slug);
+      const branch = `${BRANCH_PREFIX}${slug}`;
+      const abs = path.resolve(this.dir, rel);
+      this.gitSync(['worktree', 'add', '--quiet', '--no-checkout', '-b', branch, abs, base]);
+      const ready = this.checkout(abs).then(
+        () => undefined,
+        async (err: { killed?: boolean }) => {
+          // Its folder already gone: it was sent home meanwhile, and what to keep of it was decided there.
+          if (existsSync(abs)) {
+            await this.git(['worktree', 'remove', '--force', '--force', abs]).catch(() => undefined);
+            await this.git(['worktree', 'prune']).catch(() => undefined);
+            await this.git(['branch', '-D', branch]).catch(() => undefined);
+          }
+          const why = err?.killed ? `the checkout took longer than ${CHECKOUT_TIMEOUT_MS / 60_000} minutes` : gitError(err);
+          throw new Error(`Could not check out the git worktree: ${why}`);
+        },
+      );
+      return { path: rel, branch, base, from, note, ready };
     } catch (err) {
       return `Could not create a git worktree: ${gitError(err)}`;
     }
@@ -346,8 +386,13 @@ export class Worktrees {
     return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000 }).trim();
   }
 
-  private async git(args: string[], cwd = this.dir): Promise<string> {
-    const { stdout } = await execFileP('git', args, { cwd, encoding: 'utf8', timeout: 60_000, maxBuffer: 16 * 1024 * 1024 });
+  /** Checks a worktree made with `--no-checkout` out: its index and files, from its HEAD (see createStarted). */
+  protected checkout(abs: string): Promise<unknown> {
+    return this.git(['reset', '--hard', '--quiet'], abs, CHECKOUT_TIMEOUT_MS);
+  }
+
+  private async git(args: string[], cwd = this.dir, timeout = 60_000): Promise<string> {
+    const { stdout } = await execFileP('git', args, { cwd, encoding: 'utf8', timeout, maxBuffer: 16 * 1024 * 1024 });
     return stdout.trim();
   }
 }
@@ -377,9 +422,14 @@ export function describeWork(s: WorktreeState): string {
 }
 
 /** The last line git printed, which is the one that says what's wrong. */
+/** git's progress, which it writes to stderr too (a checkout of a big project): never the reason something failed. */
+const GIT_PROGRESS = /^(Updating files|Preparing worktree|Checking out files|Counting objects|Enumerating objects|Receiving objects|Resolving deltas|HEAD is now at)\b/;
+
+/** Why git failed, in one line: its `fatal:` or `error:` line, else its last line that isn't progress, else the error's own message. */
 export function gitError(err: unknown): string {
   const e = err as { stderr?: string; message?: string };
-  return String(e.stderr || e.message || err).trim().split('\n').filter(Boolean).pop() ?? 'git failed';
+  const lines = String(e.stderr ?? '').split(/[\r\n]+/).map((l) => l.trim()).filter((l) => l && !GIT_PROGRESS.test(l));
+  return lines.find((l) => /^(fatal|error):/.test(l)) ?? lines.pop() ?? String(e.message || err).trim().split('\n').filter(Boolean).pop() ?? 'git failed';
 }
 
 function real(p: string): string {

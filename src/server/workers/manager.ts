@@ -33,6 +33,7 @@ import { WorkerIdentity } from './identity.js';
 import { COLORS, NAMES, newWorker, syncViewers } from './worker.js';
 import { WorkerTrees, lostMessage } from './worktree.js';
 import { IcathosReads } from './icathos-reads.js';
+import { ScrollbackSaver } from './scrollback-saver.js';
 
 const SCREEN_INTERVAL_MS = 250;
 /** How often a steady typist's "last typed" time is refreshed for everyone. */
@@ -77,6 +78,7 @@ export class WorkerManager {
   private scrollback: ScrollbackStore;
   private drops: DropStore;
   private saveTimer: NodeJS.Timeout;
+  private saver = new ScrollbackSaver<Worker>({ tail: (w) => (w.term && w.ser && this.workers.get(w.info.id) === w ? terminalTail(w.term, w.ser, SCROLLBACK) : undefined), write: (id, data) => this.scrollback.saveAsync(id, data) });
   /** How many rows the floor's back office is built out: its desks past that aren't there to hire at (see WING). */
   wing: () => number = () => 0;
 
@@ -146,9 +148,8 @@ export class WorkerManager {
         this.worktrees.watchFolder(w);
       }
     }, USAGE_SCAN_MS);
-    this.saveTimer = setInterval(() => {
-      for (const w of this.workers.values()) if (w.unsaved) this.saveScrollback(w);
-    }, SAVE_SCROLLBACK_MS);
+    // One worker per turn of the event loop, written without blocking, so the office keeps answering (scrollback-saver.ts).
+    this.saveTimer = setInterval(() => void this.saver.pass(this.workers.values()), SAVE_SCROLLBACK_MS);
   }
 
   /**
@@ -194,6 +195,8 @@ export class WorkerManager {
   get(id: string): WorkerInfo | undefined {
     return this.workers.get(id)?.info;
   }
+  /** Settles once a new hire's worktree files are checked out (or that failed, which its desk says): at once for anyone else. */
+  checkedOut(id: string): Promise<void> { return this.workers.get(id)?.checkout?.catch(() => undefined) ?? Promise.resolve(); }
 
   /** For Icathos's terminal view (icathos-terminal.ts), read only: the screen's rows changed since `last` and its input modes; null with no screen. */
   screenFrame(id: string, last: string[]) { const t = this.workers.get(id)?.term; return t ? { frame: snapshotScreen(t, last), modes: { applicationCursor: t.modes.applicationCursorKeysMode, bracketedPaste: t.modes.bracketedPasteMode } } : null; }
@@ -268,16 +271,17 @@ export class WorkerManager {
     const id = randomBytes(6).toString('hex');
     let wt: WorkerInfo['worktree'] = meeting?.worktree;
     let others: WorkerRepo[] | undefined;
+    let checkedOut: Promise<void> | undefined; // its files, still being checked out (Worktrees.createStarted)
     if (worktree) {
       const slug = `${workerSlug(name)}-${id.slice(0, 4)}`; // plain letters and digits, whatever it's called
-      const made = repos.length ? this.makeWorkspace(slug, repos) : this.trees.create(slug);
+      const made = repos.length ? this.worktrees.makeWorkspace(slug, repos) : this.trees.createStarted(slug);
       if (typeof made === 'string') return made;
       if ('repos' in made) {
         ({ worktree: wt, repos: others } = made);
         for (const note of made.notes) this.events.toast(`🌿 ${name}'s worktree of ${note}`, 'info');
       } else {
-        const { note, ...ref } = made;
-        wt = ref;
+        const { note, ready, ...ref } = made;
+        [wt, checkedOut] = [ref, ready];
         if (note) this.events.toast(`🌿 ${name}'s worktree ${note}`, 'info');
       }
     }
@@ -310,15 +314,12 @@ export class WorkerManager {
     w.owner = owner;
     this.workers.set(id, w);
     if (info.prompt) this.tasks.notePrompt(w, info.prompt);
-    // A board agent is told what it's there for ahead of its first request (which is what shows).
-    this.launch(w, seat.station && info.prompt ? `${stationBrief(seat.station, this.prompts)}\n\n${info.prompt}` : info.prompt, undefined);
+    // A board agent is told what it's there for ahead of its first request (which is what shows). It starts once its worktree's files are there.
+    const start = () => this.workers.get(id) === w && this.launch(w, seat.station && info.prompt ? `${stationBrief(seat.station, this.prompts)}\n\n${info.prompt}` : info.prompt, undefined);
+    if (checkedOut) void (w.checkout = checkedOut.finally(() => (w.checkout = undefined))).then(start, (err: Error) => this.workers.get(id) === w && this.startFailed(w, err.message));
+    else start();
     this.persist();
     return info;
-  }
-
-  /** The workspace of a worker across repositories (see WorkerTrees.makeWorkspace). */
-  private makeWorkspace(slug: string, repos: RepoSource[]): { worktree: NonNullable<WorkerInfo['worktree']>; repos: WorkerRepo[]; notes: string[] } | string {
-    return this.worktrees.makeWorkspace(slug, repos);
   }
 
   /** Starts a worker that isn't running again, carrying on its session, with `prompt` as its next message. */
@@ -326,6 +327,7 @@ export class WorkerManager {
     const w = this.workers.get(id);
     if (!w) return 'No such worker';
     if (w.pty || w.dsh) return 'Worker is already running';
+    if (w.checkout) return `${w.info.name}'s worktree is still being checked out: it starts by itself once it's there, so try again in a moment`;
     if (prompt && held(w.info)) return held(w.info); // paused: it may start (no turn without a prompt), never with one
     if (this.worktrees.checkLost(w, true)) return lostMessage(w.info);
     clockWork(w.info, 'starting');
@@ -523,6 +525,7 @@ export class WorkerManager {
     const w = this.workers.get(id);
     if (!w) return 'No such worker';
     if (held(w.info)) return held(w.info);
+    if (w.checkout) return void w.checkout.then(() => this.prompt(id, text, by, stillMay), () => undefined); // a new hire still checking out: typed once it has started, as before
     if (!w.dsh && !w.pty) return 'Worker is not running';
     const clean = text.replace(/\r\n?/g, '\n').trim();
     if (!clean) return 'Empty prompt';

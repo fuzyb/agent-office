@@ -308,10 +308,11 @@ test('renaming an idle worker changes only its name: same id, worktree, branch a
   assert.ok(!w.list().some((i) => i.name === was));
 });
 
-test('renaming a worker in the middle of a turn does not interrupt it', (t) => {
+test('renaming a worker in the middle of a turn does not interrupt it', async (t) => {
   const f = fixture(t);
   const w = f.manager();
   const info = hire(w);
+  await w.checkedOut(info.id); // its worktree's files are checked out without blocking the office, then it starts
   const live = (w as unknown as { workers: Map<string, { pty?: { pid: number }; info: WorkerInfo }> }).workers.get(info.id)!;
   assert.ok(live.pty, 'it has a process');
   const pid = live.pty!.pid;
