@@ -104,16 +104,25 @@ export class ScrollbackStore {
   }
 
   /**
-   * Per worker: the last synchronous save ('' for a remove) and its generation, while an async write may
-   * still be on its way to the disk. A rename or rm that lands after it is followed by it again (reapply).
+   * Per worker: the last synchronous save ('' for a remove) and its generation, kept only while an async
+   * write of that worker's is in flight (`inFlight`), the one time a rename or rm could land after it; it's
+   * then done again (reapply). Dropped when the last such write ends, so nothing is held for idle workers.
    */
   private settled = new Map<string, { gen: number; data: string }>();
+  /** Per worker: how many of its async writes are under way. */
+  private inFlight = new Map<string, number>();
+
+  /** A synchronous save or remove: its generation, and its outcome kept while an async write could still land after it. */
+  private settle(workerId: string, data: string) {
+    const gen = this.bump(workerId);
+    if (this.inFlight.has(workerId)) this.settled.set(workerId, { gen, data });
+  }
 
   /** At shutdown, or when a worker's terminal is replaced: written before this returns. */
   save(workerId: string, data: string) {
     const file = this.file(workerId);
     if (!file) return;
-    this.settled.set(workerId, { gen: this.bump(workerId), data });
+    this.settle(workerId, data);
     try {
       mkdirSync(this.dir, { recursive: true, mode: 0o700 });
       if (data) writeFileSync(file, data, { mode: 0o600 });
@@ -135,23 +144,33 @@ export class ScrollbackStore {
     if (!file) return;
     const mine = this.bump(workerId);
     const current = () => this.gen.get(workerId) === mine;
-    await mkdir(this.dir, { recursive: true, mode: 0o700 });
-    if (!data) {
-      if (current()) {
-        await rm(file, { force: true });
-        this.reapply(workerId, mine);
-      }
-      return;
-    }
-    const temp = `${file}.${mine}.tmp`;
+    this.inFlight.set(workerId, (this.inFlight.get(workerId) ?? 0) + 1);
     try {
-      await writeFile(temp, data, { mode: 0o600 });
-      if (current()) {
-        await rename(temp, file);
-        this.reapply(workerId, mine);
+      await mkdir(this.dir, { recursive: true, mode: 0o700 });
+      if (!data) {
+        if (current()) {
+          await rm(file, { force: true });
+          this.reapply(workerId, mine);
+        }
+        return;
+      }
+      const temp = `${file}.${mine}.tmp`;
+      try {
+        await writeFile(temp, data, { mode: 0o600 });
+        if (current()) {
+          await rename(temp, file);
+          this.reapply(workerId, mine);
+        }
+      } finally {
+        await rm(temp, { force: true }).catch(() => undefined);
       }
     } finally {
-      await rm(temp, { force: true }).catch(() => undefined);
+      const left = (this.inFlight.get(workerId) ?? 1) - 1;
+      if (left > 0) this.inFlight.set(workerId, left);
+      else {
+        this.inFlight.delete(workerId);
+        this.settled.delete(workerId);
+      }
     }
   }
 
@@ -159,11 +178,7 @@ export class ScrollbackStore {
   private reapply(workerId: string, mine: number) {
     const now = this.gen.get(workerId);
     const last = this.settled.get(workerId);
-    if (now === mine) {
-      this.settled.delete(workerId); // nothing came since: it's no longer needed
-      return;
-    }
-    if (!last || last.gen !== now) return; // a newer async write, which lands (and checks) for itself
+    if (now === mine || !last || last.gen !== now) return; // nothing came since, or a newer async write, which lands (and checks) for itself
     const file = this.file(workerId)!;
     try {
       if (last.data) writeFileSync(file, last.data, { mode: 0o600 });
@@ -184,7 +199,7 @@ export class ScrollbackStore {
 
   remove(workerId: string) {
     const file = this.file(workerId);
-    this.settled.set(workerId, { gen: this.bump(workerId), data: '' });
+    this.settle(workerId, '');
     try {
       if (file) rmSync(file, { force: true });
     } catch {

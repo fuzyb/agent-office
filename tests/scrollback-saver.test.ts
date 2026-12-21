@@ -163,6 +163,25 @@ test('a save or remove that runs while the rename is still on its way to the dis
   assert.equal(store.load('w1'), 'newest');
 });
 
+test('the store keeps a synchronous save only while an async write could still land after it: nothing is held for idle workers', async (t) => {
+  const data = mkdtempSync(path.join(tmpdir(), 'scrollback-'));
+  t.after(() => rmSync(data, { recursive: true, force: true }));
+  const store = new ScrollbackStore(data);
+  const held = () => (store as unknown as { settled: Map<string, unknown>; inFlight: Map<string, number> });
+  // No write in flight: a shutdown save, a terminal replaced, a worker sent home hold nothing.
+  store.save('idle', 'x'.repeat(100_000));
+  store.remove('gone');
+  assert.equal(held().settled.size, 0);
+  // One in flight: the save that comes meanwhile is held until that write has landed, then let go.
+  const slow = store.saveAsync('busy', 'older');
+  store.save('busy', 'newer');
+  assert.equal(held().settled.size, 1);
+  await slow;
+  assert.equal(store.load('busy'), 'newer');
+  assert.equal(held().settled.size, 0);
+  assert.equal(held().inFlight.size, 0);
+});
+
 test("the saver says whose write is in flight, so shutdown saves it synchronously too", async () => {
   let release!: () => void;
   const saver = new ScrollbackSaver<Savable>({ tail: () => 'x', write: () => new Promise<void>((r) => (release = r)) });

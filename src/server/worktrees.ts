@@ -408,6 +408,12 @@ export class Worktrees {
    * Finishes an unfinished checkout (see unfinished), without blocking the office: a stale index.lock from
    * a git that was killed is cleared first (nothing else runs in a worktree whose worker hasn't started).
    * Nothing is removed if it fails: the worker just doesn't start, and says why.
+   *
+   * The one other git that could be there is the old office's own checkout, still running after that office
+   * stopped. On Windows it holds the lock open, so clearing it fails and the worker says why (safe). On Linux
+   * the lock goes and the two `reset --hard` runs overlap; both write the same tree from the same HEAD, and
+   * each takes git's own lock for the index it writes, so the worktree ends the same either way, and if
+   * either git refuses the other's lock, this one fails and the worker says why rather than starting.
    */
   finishCheckout(abs: string): Promise<void> {
     const index = worktreeIndex(abs);

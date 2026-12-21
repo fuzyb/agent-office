@@ -265,13 +265,15 @@ export class WorkerTrees {
    * running (w.checkout), or one that never finished: the office stopped during it, or git was killed
    * (Worktrees.unfinished, read off the disk, so a restart can't lose it). A worker is never started in a
    * worktree git would take as "delete every file". Whoever starts it first waits; anyone else then
-   * finds it running (or failed) and doesn't start it twice.
+   * finds it running (or failed) and doesn't start it twice. Nor does it start once the office has begun
+   * shutting down (an Update & restart during a checkout): an agent started then would outlive the office
+   * in the terminal host, unowned, beside the one the next office resumes for the same worker.
    */
   deferUntilCheckedOut(w: Worker, start: () => void, fail: (why: string) => void): boolean {
     const abs = w.info.worktree ? path.join(this.ctx.dir, w.info.worktree.path) : undefined;
     if (!w.checkout && abs && this.ctx.trees.unfinished(abs)) w.checkout = this.ctx.trees.finishCheckout(abs).finally(() => (w.checkout = undefined));
     if (!w.checkout) return false;
-    const here = () => this.ctx.workers.get(w.info.id) === w && !w.pty && !w.dsh;
+    const here = () => !this.ctx.closing && this.ctx.workers.get(w.info.id) === w && !w.pty && !w.dsh;
     void w.checkout.then(
       () => here() && start(),
       (err: Error) => here() && fail(err.message),
@@ -289,6 +291,7 @@ export class WorkerTrees {
     const lost = (why: string) => warn(`${w.info.name} didn't get a message sent while its worktree was being checked out: ${why}`);
     void w.checkout?.then(
       () => {
+        if (this.ctx.closing) return; // the office is going down: it didn't start, and nobody is left to tell
         if (this.ctx.workers.get(w.info.id) !== w) return lost('it was sent home');
         const err = deliver();
         if (err) lost(err);

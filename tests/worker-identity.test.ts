@@ -332,7 +332,7 @@ test('a message for a worker reaches it by id before and after a rename, and the
   const w = f.manager();
   const info = hire(w);
   const other = hire(w);
-  await w.checkedOut(info.id); // started (a message during the checkout has its own test below)
+  await Promise.all([w.checkedOut(info.id), w.checkedOut(other.id)]); // both started (a message during the checkout has its own test below)
   assert.equal(w.prompt(info.id, 'before-rename', 'Ada'), undefined);
   await waitFor(f.typed, (s) => s.includes('before-rename'), 30_000); // a just-started agent under a loaded full run
   assert.ok(typeof w.identity.update(info.id, { name: 'Lead Bee' }) === 'object');
@@ -349,6 +349,20 @@ test('a message for a worker reaches it by id before and after a rename, and the
   const legacy = { ...list[0], id: 'aaaaaaaaaaaa', name: 'bbbbbbbbbbbb' } as WorkerInfo;
   const real = { ...list[1], id: 'bbbbbbbbbbbb', name: 'Real' } as WorkerInfo;
   assert.equal((findWorker([legacy, real], 'bbbbbbbbbbbb') as WorkerInfo).id, 'bbbbbbbbbbbb');
+});
+
+test('a start waiting for its checkout never fires once the office has begun shutting down', async (t) => {
+  const f = fixture(t);
+  const w = f.manager();
+  const info = hire(w);
+  const live = (w as unknown as { workers: Map<string, { pty?: unknown }> }).workers.get(info.id)!;
+  assert.equal(live.pty, undefined, 'still checking out');
+  // An Update & restart during the checkout: the old office must not start an agent it no longer owns.
+  w.shutdown();
+  await w.checkedOut(info.id);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(live.pty, undefined, 'no agent process started after the manager shut down');
+  assert.equal(f.typed(), '', 'and nothing typed to one');
 });
 
 test('a message sent while a new hire is still checking out is typed once it starts, exactly once', async (t) => {
