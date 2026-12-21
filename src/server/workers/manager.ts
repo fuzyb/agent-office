@@ -314,10 +314,9 @@ export class WorkerManager {
     w.owner = owner;
     this.workers.set(id, w);
     if (info.prompt) this.tasks.notePrompt(w, info.prompt);
-    // A board agent is told what it's there for ahead of its first request (which is what shows). It starts once its worktree's files are there.
-    const start = () => this.workers.get(id) === w && this.launch(w, seat.station && info.prompt ? `${stationBrief(seat.station, this.prompts)}\n\n${info.prompt}` : info.prompt, undefined);
-    if (checkedOut) void (w.checkout = checkedOut.finally(() => (w.checkout = undefined))).then(start, (err: Error) => this.workers.get(id) === w && this.startFailed(w, err.message));
-    else start();
+    // A board agent is told what it's there for ahead of its first request (which is what shows). It starts once its worktree's files are there (launch).
+    if (checkedOut) w.checkout = checkedOut.finally(() => (w.checkout = undefined));
+    this.launch(w, seat.station && info.prompt ? `${stationBrief(seat.station, this.prompts)}\n\n${info.prompt}` : info.prompt, undefined);
     this.persist();
     return info;
   }
@@ -525,7 +524,7 @@ export class WorkerManager {
     const w = this.workers.get(id);
     if (!w) return 'No such worker';
     if (held(w.info)) return held(w.info);
-    if (w.checkout) return void w.checkout.then(() => this.prompt(id, text, by, stillMay), () => undefined); // a new hire still checking out: typed once it has started, as before
+    if (w.checkout) return this.worktrees.holdPrompt(w, () => this.prompt(id, text, by, stillMay), (note) => this.events.toast(note, 'warn')); // still checking out: typed once it has started
     if (!w.dsh && !w.pty) return 'Worker is not running';
     const clean = text.replace(/\r\n?/g, '\n').trim();
     if (!clean) return 'Empty prompt';
@@ -624,7 +623,7 @@ export class WorkerManager {
       clearTimeout(w.scanTimer);
       this.scanUsage(w);
       // Before the process goes, so the next office shows what it was doing, not how it was stopped.
-      if (w.unsaved) this.saveScrollback(w);
+      if (w.unsaved || this.saver.writing(w.info.id)) this.saveScrollback(w); // one whose periodic write is still in flight too
       // A DSH child cannot outlive the office the way a hosted PTY can: close its session quiescently,
       // and let the next office mark it offline and resume it (see docs/dsh-acp-integration.md).
       if (w.dsh) {
@@ -662,6 +661,7 @@ export class WorkerManager {
       this.emitUpdate(w);
       return;
     }
+    if (this.worktrees.deferUntilCheckedOut(w, () => this.launch(w, prompt, resumeSessionId), (why) => this.startFailed(w, why))) return; // its files aren't all there yet
     // The new terminal starts with what the last one showed (on a resume), or with what was saved
     // when the office last stopped, so earlier output is still there to scroll back to and search.
     const restarted = !w.term;

@@ -10,6 +10,7 @@ import { TaskQueue, type QueueEvents } from '../src/server/queue.js';
 import { Ledger } from '../src/server/usage.js';
 import { workerHandlers } from '../src/server/ws/handlers/workers.js';
 import { WorkerManager, type WorkerEvents } from '../src/server/workers.js';
+import { worktreeIndex } from '../src/server/worktrees.js';
 import { DESK_BY_ID, nextFreeSeat } from '../src/shared/layout.js';
 import type { WorkerInfo } from '../src/shared/protocol.js';
 import { DEFAULT_ROLE, NAME_MAX, WORKER_ROLES, given, nameKey, parseWorkerName, parseWorkerRole, roleLabel, savedRole, shownRole, workerRole, workerSlug } from '../src/shared/worker-identity.js';
@@ -331,11 +332,12 @@ test('a message for a worker reaches it by id before and after a rename, and the
   const w = f.manager();
   const info = hire(w);
   const other = hire(w);
+  await w.checkedOut(info.id); // started (a message during the checkout has its own test below)
   assert.equal(w.prompt(info.id, 'before-rename', 'Ada'), undefined);
-  await waitFor(f.typed, (s) => s.includes('before-rename'));
+  await waitFor(f.typed, (s) => s.includes('before-rename'), 30_000); // a just-started agent under a loaded full run
   assert.ok(typeof w.identity.update(info.id, { name: 'Lead Bee' }) === 'object');
   assert.equal(w.prompt(info.id, 'after-rename', 'Ada'), undefined);
-  await waitFor(f.typed, (s) => s.includes('after-rename'));
+  await waitFor(f.typed, (s) => s.includes('after-rename'), 30_000);
   // How an agent finds a worker: the id always, and the name it has now (in any case or spacing), never the old one.
   const list = w.list();
   assert.equal((findWorker(list, info.id) as WorkerInfo).id, info.id);
@@ -347,6 +349,44 @@ test('a message for a worker reaches it by id before and after a rename, and the
   const legacy = { ...list[0], id: 'aaaaaaaaaaaa', name: 'bbbbbbbbbbbb' } as WorkerInfo;
   const real = { ...list[1], id: 'bbbbbbbbbbbb', name: 'Real' } as WorkerInfo;
   assert.equal((findWorker([legacy, real], 'bbbbbbbbbbbb') as WorkerInfo).id, 'bbbbbbbbbbbb');
+});
+
+test('a message sent while a new hire is still checking out is typed once it starts, exactly once', async (t) => {
+  const f = fixture(t);
+  const w = f.manager();
+  const info = hire(w);
+  // Taken at once, like any delivery (tell right after hire), though the worker has no process yet.
+  assert.equal(w.prompt(info.id, 'held-for-checkout', 'Ada'), undefined);
+  await w.checkedOut(info.id);
+  // Generous: under a loaded full run the checkout and the start take a while.
+  await waitFor(f.typed, (s) => s.includes('held-for-checkout'), 30_000);
+  assert.equal(f.typed().split('held-for-checkout').length - 1, 1);
+});
+
+test('an office that stopped mid-checkout never starts the worker in the half-made worktree: the next office finishes the checkout first', async (t) => {
+  const f = fixture(t);
+  const before = f.manager();
+  const info = hire(before);
+  await before.checkedOut(info.id);
+  before.shutdown();
+  // What the worktree looks like when the office stopped (an update, a crash) before the checkout was done:
+  // made `--no-checkout`, no index, no files. git would take every file as deleted.
+  const abs = path.join(f.root, info.worktree!.path);
+  rmSync(worktreeIndex(abs)!, { force: true });
+  rmSync(path.join(abs, 'a.txt'), { force: true });
+  assert.match(git(abs, 'status', '--porcelain'), /^D {2}a\.txt$/m);
+  const after = f.manager();
+  await after.start();
+  const live = (after as unknown as { workers: Map<string, { pty?: unknown }> }).workers.get(info.id)!;
+  // Started again (or woken by the office's own start): either way it waits for its files.
+  const r = after.resume(info.id);
+  assert.ok(r === undefined || /still being checked out|already running/.test(r), String(r));
+  assert.equal(live.pty, undefined, 'not started in a worktree with no files');
+  await after.checkedOut(info.id);
+  assert.equal(readFileSync(path.join(abs, 'a.txt'), 'utf8'), 'a');
+  assert.equal(git(abs, 'status', '--porcelain'), '', 'every file is back, nothing staged for deletion');
+  await waitFor(() => live.pty, (p) => p !== undefined, 30_000);
+  assert.ok(live.pty, 'started once they were there');
 });
 
 test('a task stays with its worker through a rename: the queue shows the new name for it while it is at its desk, and the old one once it has gone', async (t) => {

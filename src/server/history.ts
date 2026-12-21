@@ -103,11 +103,17 @@ export class ScrollbackStore {
     return n;
   }
 
+  /**
+   * Per worker: the last synchronous save ('' for a remove) and its generation, while an async write may
+   * still be on its way to the disk. A rename or rm that lands after it is followed by it again (reapply).
+   */
+  private settled = new Map<string, { gen: number; data: string }>();
+
   /** At shutdown, or when a worker's terminal is replaced: written before this returns. */
   save(workerId: string, data: string) {
     const file = this.file(workerId);
     if (!file) return;
-    this.bump(workerId);
+    this.settled.set(workerId, { gen: this.bump(workerId), data });
     try {
       mkdirSync(this.dir, { recursive: true, mode: 0o700 });
       if (data) writeFileSync(file, data, { mode: 0o600 });
@@ -119,8 +125,10 @@ export class ScrollbackStore {
 
   /**
    * The periodic save, without blocking the office: written to a file of its own, then renamed into
-   * place only if no save or remove for this worker came after it started (a slow write never puts
-   * older output over newer, or brings back a worker sent home). Rejects when the disk refuses.
+   * place only if no save or remove for this worker came after it started. A synchronous save or remove
+   * that runs while the rename is still on its way to the disk (it's issued before them but done after)
+   * is done again once it has landed (reapply). Either way a slow write never leaves older output over
+   * newer, or brings back a worker sent home. Rejects when the disk refuses.
    */
   async saveAsync(workerId: string, data: string): Promise<void> {
     const file = this.file(workerId);
@@ -129,15 +137,39 @@ export class ScrollbackStore {
     const current = () => this.gen.get(workerId) === mine;
     await mkdir(this.dir, { recursive: true, mode: 0o700 });
     if (!data) {
-      if (current()) await rm(file, { force: true });
+      if (current()) {
+        await rm(file, { force: true });
+        this.reapply(workerId, mine);
+      }
       return;
     }
     const temp = `${file}.${mine}.tmp`;
     try {
       await writeFile(temp, data, { mode: 0o600 });
-      if (current()) await rename(temp, file);
+      if (current()) {
+        await rename(temp, file);
+        this.reapply(workerId, mine);
+      }
     } finally {
       await rm(temp, { force: true }).catch(() => undefined);
+    }
+  }
+
+  /** After write `mine` landed: a synchronous save or remove that came since is done again, so it's what stays. */
+  private reapply(workerId: string, mine: number) {
+    const now = this.gen.get(workerId);
+    const last = this.settled.get(workerId);
+    if (now === mine) {
+      this.settled.delete(workerId); // nothing came since: it's no longer needed
+      return;
+    }
+    if (!last || last.gen !== now) return; // a newer async write, which lands (and checks) for itself
+    const file = this.file(workerId)!;
+    try {
+      if (last.data) writeFileSync(file, last.data, { mode: 0o600 });
+      else rmSync(file, { force: true });
+    } catch {
+      // disk issues shouldn't take the office down
     }
   }
 
@@ -152,7 +184,7 @@ export class ScrollbackStore {
 
   remove(workerId: string) {
     const file = this.file(workerId);
-    this.bump(workerId);
+    this.settled.set(workerId, { gen: this.bump(workerId), data: '' });
     try {
       if (file) rmSync(file, { force: true });
     } catch {

@@ -1,6 +1,8 @@
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import fsp from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ScrollbackSaver, type Savable } from '../src/server/workers/scrollback-saver.js';
@@ -119,6 +121,59 @@ test('saveAsync writes the scrollback, and a newer save or a remove always wins 
   } finally {
     rmSync(data, { recursive: true, force: true });
   }
+});
+
+test('a save or remove that runs while the rename is still on its way to the disk wins all the same (a busy disk)', async (t) => {
+  const data = mkdtempSync(path.join(tmpdir(), 'scrollback-'));
+  t.after(() => rmSync(data, { recursive: true, force: true }));
+  // The rename is issued, then takes 50 ms in the pool: long enough for the office's own thread to run a save or remove.
+  const real = fsp.rename;
+  let issued!: () => void;
+  const renaming = () => new Promise<void>((r) => (issued = r));
+  mock.method(fsp, 'rename', async (from: string, to: string) => {
+    issued();
+    await new Promise((r) => setTimeout(r, 50));
+    return real(from, to);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  const store = new ScrollbackStore(data);
+
+  // Shutdown's synchronous save, between the rename being issued and it landing: the newer output stays.
+  let started = renaming();
+  const slow = store.saveAsync('w1', 'older');
+  await started;
+  store.save('w1', 'newer');
+  await slow;
+  assert.equal(store.load('w1'), 'newer');
+
+  // A worker sent home in that gap doesn't come back.
+  started = renaming();
+  const late = store.saveAsync('w2', 'late');
+  await started;
+  store.remove('w2');
+  await late;
+  assert.equal(store.load('w2'), undefined);
+
+  // And with nothing in between, the async write is what stays.
+  await store.saveAsync('w1', 'newest');
+  assert.equal(store.load('w1'), 'newest');
+});
+
+test("the saver says whose write is in flight, so shutdown saves it synchronously too", async () => {
+  let release!: () => void;
+  const saver = new ScrollbackSaver<Savable>({ tail: () => 'x', write: () => new Promise<void>((r) => (release = r)) });
+  const w = desk('a');
+  const pass = saver.pass([w]);
+  assert.equal(w.unsaved, false, 'cleared as its write starts');
+  assert.equal(saver.writing('a'), true);
+  assert.equal(saver.writing('b'), false);
+  release();
+  await pass;
+  assert.equal(saver.writing('a'), false);
 });
 
 test('prune at startup also clears temp files an office that stopped mid-write left', () => {

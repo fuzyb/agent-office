@@ -28,12 +28,23 @@ export const nextTurn = (): Promise<void> => new Promise((resolve) => setImmedia
 
 export class ScrollbackSaver<W extends Savable> {
   private running = false;
+  /** The worker whose write is in flight right now, if any. */
+  private inFlight?: string;
 
   constructor(private d: SaverDeps<W>) {}
 
   /** Whether a pass is under way (the next timer tick then skips, rather than starting a second one). */
   get busy(): boolean {
     return this.running;
+  }
+
+  /**
+   * Whether this worker's write is in flight. Its `unsaved` was cleared when the write started, so the
+   * office's shutdown asks this too and saves it synchronously: the write might not finish before the
+   * process exits (and the store makes the newer synchronous save win, see ScrollbackStore.saveAsync).
+   */
+  writing(id: string): boolean {
+    return this.inFlight === id;
   }
 
   /**
@@ -51,11 +62,14 @@ export class ScrollbackSaver<W extends Savable> {
         if (data === undefined) continue;
         // Cleared before the write: output that arrives while it's being written marks it again.
         w.unsaved = false;
+        this.inFlight = w.info.id;
         try {
           await this.d.write(w.info.id, data);
           saved++;
         } catch {
           w.unsaved = true;
+        } finally {
+          this.inFlight = undefined;
         }
         await (this.d.nextTurn ?? nextTurn)();
       }

@@ -260,6 +260,45 @@ export class WorkerTrees {
   }
 
   /**
+   * Before a worker starts (launch): whether its worktree's files aren't all there yet, in which case
+   * `start` runs once they are and this says true; or `fail` with why. Either a hire's checkout still
+   * running (w.checkout), or one that never finished: the office stopped during it, or git was killed
+   * (Worktrees.unfinished, read off the disk, so a restart can't lose it). A worker is never started in a
+   * worktree git would take as "delete every file". Whoever starts it first waits; anyone else then
+   * finds it running (or failed) and doesn't start it twice.
+   */
+  deferUntilCheckedOut(w: Worker, start: () => void, fail: (why: string) => void): boolean {
+    const abs = w.info.worktree ? path.join(this.ctx.dir, w.info.worktree.path) : undefined;
+    if (!w.checkout && abs && this.ctx.trees.unfinished(abs)) w.checkout = this.ctx.trees.finishCheckout(abs).finally(() => (w.checkout = undefined));
+    if (!w.checkout) return false;
+    const here = () => this.ctx.workers.get(w.info.id) === w && !w.pty && !w.dsh;
+    void w.checkout.then(
+      () => here() && start(),
+      (err: Error) => here() && fail(err.message),
+    );
+    return true;
+  }
+
+  /**
+   * A message for a worker whose worktree is still being checked out (w.checkout): typed once it has
+   * started, after the start that's already waiting, as it was typed into a just-started worker before.
+   * Taken now (undefined, like a delivery); if it can't be typed after all (the checkout failed, or the
+   * worker was paused or sent home meanwhile), `warn` says so, so nobody thinks it arrived.
+   */
+  holdPrompt(w: Worker, deliver: () => string | undefined, warn: (note: string) => void): undefined {
+    const lost = (why: string) => warn(`${w.info.name} didn't get a message sent while its worktree was being checked out: ${why}`);
+    void w.checkout?.then(
+      () => {
+        if (this.ctx.workers.get(w.info.id) !== w) return lost('it was sent home');
+        const err = deliver();
+        if (err) lost(err);
+      },
+      () => lost('the checkout failed'),
+    );
+    return undefined;
+  }
+
+  /**
    * Every so often: a worktree deleted under a worker marks it lost, and one put back by hand
    * (`git worktree add` at the same place) sets an asleep worker back to work.
    */
