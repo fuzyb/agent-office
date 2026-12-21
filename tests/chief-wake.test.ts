@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { ChiefWake, ChiefWaker, WAKE_AFTER_MS, WAKE_PROMPT, WAKE_TICK_MS, chiefsOf, openWork, shouldWake, type WakeFloor } from '../src/server/chief-wake.js';
+import { ChiefWake, ChiefWaker, MAX_WAIT_MS, QUICK_TURN_MS, WAKE_AFTER_MS, WAKE_PROMPT, WAKE_TICK_MS, openWork, shouldWake, type WakeFloor, type WakeTarget } from '../src/server/chief-wake.js';
 import { BOOT_HINT, claude } from '../src/server/providers/claude.js';
 import type { WorkerHandle } from '../src/server/workers/types.js';
 import type { WorkerInfo, WorkerStatus } from '../src/shared/protocol.js';
@@ -15,79 +15,131 @@ function worker(id: string, status: WorkerStatus = 'done', more: Partial<WorkerI
 }
 const chief = (status: WorkerStatus = 'done', more: Partial<WorkerInfo> = {}) => worker('chief', status, { role: 'chief-of-staff', name: 'Galexii Chief', ...more });
 
+type TestFloor = WakeFloor & { list: WorkerInfo[]; open: boolean; held: boolean; refuse?: string; typed: { id: string; text: string; stillMay: () => boolean }[]; notes: string[] };
+
 /** A floor for the waker: its workers, whether work is open and usage holds, and what it typed and said. */
-function floor(workers: WorkerInfo[], open = true, limited = false) {
-  const typed: { id: string; text: string; stillMay: () => boolean }[] = [];
-  const notes: string[] = [];
-  const f: WakeFloor & { typed: typeof typed; notes: string[]; list: WorkerInfo[]; refuse?: string } = {
-    id: 'floor-1',
+function floor(workers: WorkerInfo[], open = true, held = false): TestFloor {
+  const f: TestFloor = {
     list: workers,
+    open,
+    held,
+    typed: [],
+    notes: [],
     workers: () => f.list,
-    openWork: () => open,
-    limited: () => limited,
+    openWork: () => f.open,
+    limited: () => f.held,
     prompt: (id, text, stillMay) => {
       if (f.refuse) return f.refuse;
-      typed.push({ id, text, stillMay });
+      f.typed.push({ id, text, stillMay });
       return undefined;
     },
-    note: (text) => notes.push(text),
-    typed,
-    notes,
+    note: (text) => f.notes.push(text),
   };
   return f;
 }
 
-/** A waker over one floor with a hand-turned clock. */
-function waker(f: WakeFloor, on = true) {
-  const clock = { now: 1_000_000, on };
-  const w = new ChiefWaker({ on: () => clock.on, floors: () => [f], now: () => clock.now });
+/** A waker over some floors, the named Chief `target` (null: off), and a hand-turned clock. */
+function waker(floors: Record<string, TestFloor>, target: WakeTarget | null = { floor: 'a', worker: 'chief', name: 'Galexii Chief' }) {
+  const clock = { now: 1_000_000, target };
+  const w = new ChiefWaker({ target: () => clock.target, floor: (id) => floors[id], now: () => clock.now });
   const run = (ms: number) => {
     const woke: string[] = [];
     for (let t = 0; t < ms; t += WAKE_TICK_MS) {
       clock.now += WAKE_TICK_MS;
-      woke.push(...w.tick());
+      const id = w.tick();
+      if (id) woke.push(id);
     }
     return woke;
   };
   return { w, clock, run };
 }
 
-test('a Chief at rest with work open is woken after 10 to 15 minutes, with the wake prompt, and told to the floor', () => {
+test('the named Chief, at rest with work open on its floor, is woken after 10 to 15 minutes with the wake prompt', () => {
   assert.equal(WAKE_PROMPT, 'Read issue #26 and continue');
   assert.ok(WAKE_AFTER_MS >= 10 * MIN && WAKE_AFTER_MS + WAKE_TICK_MS <= 15 * MIN);
-  const f = floor([chief(), worker('dev', 'working')]);
-  const { run } = waker(f);
+  const a = floor([chief(), worker('dev', 'working')]);
+  const { run } = waker({ a });
   assert.deepEqual(run(WAKE_AFTER_MS), []); // the first look starts the wait
   assert.deepEqual(run(WAKE_TICK_MS), ['chief']);
-  assert.deepEqual(f.typed.map((t) => [t.id, t.text]), [['chief', WAKE_PROMPT]]);
-  assert.match(f.notes[0], /Woke Galexii Chief/);
+  assert.deepEqual(a.typed.map((t) => [t.id, t.text]), [['chief', WAKE_PROMPT]]);
+  assert.match(a.notes[0], /Sent Galexii Chief/);
 });
 
-test('a Chief that stays at rest is woken again once per wait, not every tick', () => {
-  const f = floor([chief()]);
-  const { run } = waker(f);
-  const woke = run(40 * MIN);
-  assert.equal(woke.length, 3, `woken ${woke.length} times in 40 minutes`);
+test('two floors: only the named Chief is ever woken, and only for open work on its own floor', () => {
+  // Floor b has a chief of staff too, and open work; floor a, the named Chief's, has none yet.
+  const otherChief = worker('other', 'done', { role: 'chief-of-staff', name: 'Other Chief' });
+  const engineering = worker('eng', 'done', { role: 'engineering-chief' });
+  const a = floor([engineering, chief()], false);
+  const b = floor([otherChief, worker('dev', 'working')], true);
+  const { run } = waker({ a, b });
+  assert.deepEqual(run(60 * MIN), [], "another floor's open work wakes nobody");
+  assert.deepEqual(b.typed, []);
+  // Work opens on the named Chief's floor: it alone is woken; the engineering chief beside it isn't.
+  a.open = true;
+  const woke = run(WAKE_AFTER_MS + WAKE_TICK_MS);
+  assert.deepEqual(woke, ['chief']);
+  assert.deepEqual(a.typed.map((t) => t.id), ['chief']);
+  assert.deepEqual(b.typed, []);
 });
 
-test('a Chief that is busy, paused, at the meeting table or not a Chief is never woken', () => {
-  for (const w of [chief('working'), chief('needs_input'), chief('starting'), chief('exited'), chief('offline'), chief('done', { paused: { by: 'Sky', at: 0 } }), chief('done', { meeting: 'm1' }), worker('dev', 'done', { role: 'developer' }), worker('shell', 'done', { kind: 'shell', role: 'chief-of-staff' })]) {
-    const f = floor([w]);
-    assert.deepEqual(waker(f).run(30 * MIN), [], `${w.id} ${w.status} ${w.role}`);
+test('a Chief named on another floor is the one woken there, and nobody on this floor', () => {
+  const a = floor([chief()]);
+  const b = floor([worker('other', 'done', { name: 'Other Chief' })]);
+  const { run } = waker({ a, b }, { floor: 'b', worker: 'other', name: 'Other Chief' });
+  assert.deepEqual(run(WAKE_AFTER_MS + WAKE_TICK_MS), ['other']);
+  assert.deepEqual(a.typed, []);
+});
+
+test('off, nobody named, the named worker gone or not an agent: nothing is typed anywhere', () => {
+  const a = floor([chief(), worker('sh', 'done', { kind: 'shell' })]);
+  assert.deepEqual(waker({ a }, null).run(30 * MIN), []);
+  assert.deepEqual(waker({ a }, { floor: 'a', worker: 'nobody', name: 'x' }).run(30 * MIN), []);
+  assert.deepEqual(waker({ a }, { floor: 'a', worker: 'sh', name: 'sh' }).run(30 * MIN), []);
+  assert.deepEqual(waker({ a }, { floor: 'closed', worker: 'chief', name: 'x' }).run(30 * MIN), []);
+  assert.deepEqual(a.typed, []);
+});
+
+test('a Chief that is busy, paused or at the meeting table is never woken', () => {
+  for (const c of [chief('working'), chief('needs_input'), chief('starting'), chief('exited'), chief('offline'), chief('done', { paused: { by: 'Sky', at: 0 } }), chief('done', { meeting: 'm1' })]) {
+    assert.deepEqual(waker({ a: floor([c]) }).run(30 * MIN), [], `${c.status} ${c.paused ? 'paused' : ''}${c.meeting ? 'meeting' : ''}`);
   }
-  // An engineering chief counts too.
-  assert.deepEqual(chiefsOf([worker('e', 'done', { role: 'engineering-chief' }), worker('d', 'done', { role: 'developer' })]).map((w) => w.id), ['e']);
 });
 
 test('no open work, or usage that holds, keeps the Chief at rest', () => {
-  assert.deepEqual(waker(floor([chief()], false)).run(30 * MIN), []);
-  assert.deepEqual(waker(floor([chief()], true, true)).run(30 * MIN), []);
+  assert.deepEqual(waker({ a: floor([chief()], false) }).run(30 * MIN), []);
+  assert.deepEqual(waker({ a: floor([chief()], true, true) }).run(30 * MIN), []);
+});
+
+test('back-off: wake after wake that finds nothing to do doubles the wait, up to an hour', () => {
+  assert.ok(QUICK_TURN_MS >= MIN && MAX_WAIT_MS === 60 * MIN);
+  const c = chief('done', { workedMs: 0 });
+  const { run } = waker({ a: floor([c]) });
+  // Every wake ends with the Chief doing nothing (its worked time never grows): 12, 24, 48, 60, 60… minutes.
+  const woke = run(180 * MIN).length;
+  assert.ok(woke >= 3 && woke <= 5, `woken ${woke} times in 3 hours of nothing to do (15 without back-off)`);
+});
+
+test('back-off resets: a wake that leads to real work, or someone typing to the Chief, brings the wait back to 12 minutes', () => {
+  const c = chief('done', { workedMs: 0 });
+  const a = floor([c]);
+  const { run, clock } = waker({ a });
+  run(13 * MIN); // the first wake
+  run(30 * MIN); // nothing done: the next comes after a doubled wait, at about 25 minutes
+  assert.equal(a.typed.length, 2);
+  // The second wake leads to 10 minutes of work: the wait is 12 minutes again.
+  c.workedMs = 10 * MIN;
+  run(13 * MIN);
+  assert.equal(a.typed.length, 3, 'woken 12–13 minutes later, not 48');
+  // Someone types to it: the next wait is back at 12 minutes, counted from the typing.
+  c.lastInput = { by: 'Sky', at: clock.now };
+  run(14 * MIN);
+  assert.equal(a.typed.length, 4);
 });
 
 test('a turn restarts the wait: a Chief that worked is woken a whole wait after it came back to rest', () => {
   const c = chief();
-  const f = floor([c]);
-  const { run } = waker(f);
+  const a = floor([c]);
+  const { run } = waker({ a });
   run(8 * MIN);
   c.status = 'working';
   run(5 * MIN);
@@ -96,38 +148,54 @@ test('a turn restarts the wait: a Chief that worked is woken a whole wait after 
   assert.deepEqual(run(WAKE_TICK_MS), ['chief']);
 });
 
-test('someone typing to the Chief restarts the wait, and typing at the Enter stops the wake from submitting', () => {
+test('someone typing restarts the wait; at the Enter, typing, a busy Chief or the switch turned off stops the wake', () => {
   const c = chief();
-  const f = floor([c]);
-  const { run, clock } = waker(f);
+  const a = floor([c]);
+  const { run, clock } = waker({ a });
   run(10 * MIN);
   c.lastInput = { by: 'Sky', at: clock.now };
   assert.deepEqual(run(WAKE_AFTER_MS - WAKE_TICK_MS), []);
   assert.deepEqual(run(2 * WAKE_TICK_MS), ['chief']);
-  const { stillMay } = f.typed[0];
+  const { stillMay } = a.typed[0];
   assert.equal(stillMay(), true);
+  c.status = 'working'; // another prompt got in first
+  assert.equal(stillMay(), false);
+  c.status = 'done';
   c.lastInput = { by: 'Sky', at: clock.now + 1 };
   assert.equal(stillMay(), false);
-});
-
-test('off: nothing is woken, and turning it on starts the wait over', () => {
-  const f = floor([chief()]);
-  const { run, clock } = waker(f, false);
-  assert.deepEqual(run(30 * MIN), []);
-  clock.on = true;
-  assert.deepEqual(run(WAKE_AFTER_MS), []);
-  assert.deepEqual(run(WAKE_TICK_MS), ['chief']);
+  c.lastInput = { by: 'Sky', at: clock.now - 1 };
+  const t = clock.target;
+  clock.target = null;
+  assert.equal(stillMay(), false);
+  clock.target = t;
 });
 
 test('a prompt the terminal refuses is not counted, and is tried again only a whole wait later', () => {
-  const f = floor([chief()]);
-  f.refuse = 'Worker is not running';
-  const { run } = waker(f);
+  const a = floor([chief()]);
+  a.refuse = 'Worker is not running';
+  const { run } = waker({ a });
   assert.deepEqual(run(WAKE_AFTER_MS + WAKE_TICK_MS), []);
-  assert.deepEqual(f.notes, []);
-  f.refuse = undefined;
+  assert.deepEqual(a.notes, []);
+  a.refuse = undefined;
   assert.deepEqual(run(WAKE_AFTER_MS - WAKE_TICK_MS), []);
   assert.deepEqual(run(WAKE_TICK_MS), ['chief']);
+});
+
+test('a tick that throws is caught: the office timer it runs on never crashes the office', () => {
+  const a = floor([chief()]);
+  a.openWork = () => {
+    throw new Error('boom');
+  };
+  const { run } = waker({ a });
+  const errors: unknown[] = [];
+  const was = console.error;
+  console.error = (...args: unknown[]) => void errors.push(args);
+  try {
+    assert.doesNotThrow(() => run(30 * MIN));
+  } finally {
+    console.error = was;
+  }
+  assert.ok(errors.length > 0);
 });
 
 test('shouldWake says why not', () => {
@@ -139,31 +207,37 @@ test('shouldWake says why not', () => {
   assert.deepEqual(shouldWake(chief(), now - WAKE_AFTER_MS, true, false, now), { wake: true });
 });
 
-test('open work: an open or draft pull request, a task not done, or another worker busy', () => {
+test('open work: an open or draft pull request, a task not done, or a worker other than the Chief busy', () => {
   const c = chief();
-  assert.equal(openWork([], [], [c]), false);
-  assert.equal(openWork([{ state: 'MERGED' }, { state: 'CLOSED' }], [{ status: 'done' }], [c, worker('d', 'done')]), false);
-  assert.equal(openWork([{ state: 'OPEN' }], [], [c]), true);
-  assert.equal(openWork([{ state: 'DRAFT' }], [], [c]), true);
-  assert.equal(openWork([], [{ status: 'queued' }], [c]), true);
-  assert.equal(openWork([], [], [c, worker('d', 'working')]), true);
+  assert.equal(openWork([], [], [c], 'chief'), false);
+  assert.equal(openWork([{ state: 'MERGED' }, { state: 'CLOSED' }], [{ status: 'done' }], [c, worker('d', 'done')], 'chief'), false);
+  assert.equal(openWork([{ state: 'OPEN' }], [], [c], 'chief'), true);
+  assert.equal(openWork([{ state: 'DRAFT' }], [], [c], 'chief'), true);
+  assert.equal(openWork([], [{ status: 'queued' }], [c], 'chief'), true);
+  assert.equal(openWork([], [], [c, worker('d', 'working')], 'chief'), true);
   // The Chief's own turn isn't open work.
-  assert.equal(openWork([], [], [chief('working')]), false);
+  assert.equal(openWork([], [], [chief('working')], 'chief'), false);
 });
 
-test('the setting is off until someone turns it on, and is kept across restarts', () => {
+test('the setting is off with nobody named until an admin picks a Chief, and is kept across restarts', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'chief-wake-'));
   try {
     const states: unknown[] = [];
     const s = new ChiefWake(dir, (state) => states.push(state));
     assert.equal(s.on, false);
+    assert.equal(s.target(), null);
     assert.deepEqual(s.state(), { on: false });
-    s.set(true, 'Sky');
+    s.set({ floor: 'ao-hq-001', worker: '9cd58cb6f385', name: 'Galexii Chief' }, 'Sky');
     assert.equal(states.length, 1);
-    assert.equal(JSON.parse(readFileSync(path.join(dir, 'chief-wake.json'), 'utf8')).on, true);
+    assert.equal(JSON.parse(readFileSync(path.join(dir, 'chief-wake.json'), 'utf8')).worker, '9cd58cb6f385');
     const again = new ChiefWake(dir, () => {});
-    assert.equal(again.on, true);
+    assert.deepEqual(again.target(), { floor: 'ao-hq-001', worker: '9cd58cb6f385', name: 'Galexii Chief' });
     assert.equal(again.state().by, 'Sky');
+    again.set(null, 'Sky');
+    assert.equal(new ChiefWake(dir, () => {}).on, false);
+    // A file that says on but names nobody (an older one) is off.
+    writeFileSync(path.join(dir, 'chief-wake.json'), JSON.stringify({ on: true, by: 'x', at: 1 }));
+    assert.equal(new ChiefWake(dir, () => {}).on, false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

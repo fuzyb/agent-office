@@ -109,10 +109,21 @@ export const settingsHandlers = {
   },
   'chiefWake.set'(ctx, c, msg) {
     const who = c.peer.name;
-    const on = msg.on === true;
-    if (on === ctx.chiefWake.on) return;
-    ctx.chiefWake.set(on, who);
-    ctx.toastAll(on ? `⏰ ${who} set the office to wake an idle Chief while work is open` : `💤 ${who} set an idle Chief to wait until someone types to it`);
+    // It has the office start paid turns by itself, so it's the admins' to set, like the office's prompts.
+    if (!ctx.meOf(c.accountId).admin) return ctx.warn(c, 'Only admins can set which Chief the office wakes');
+    if (msg.worker === null) {
+      if (!ctx.chiefWake.on) return;
+      ctx.chiefWake.set(null, who);
+      return ctx.toastAll(`💤 ${who} turned the chief wake-up off`);
+    }
+    // One named worker, on the floor you're on: never a role, never another floor's (Decision 21).
+    const floor = ctx.floorOf(c);
+    const w = floor && typeof msg.worker === 'string' ? floor.workers.get(str(msg.worker, 64)) : undefined;
+    if (!floor || !w || w.kind !== 'agent') return ctx.warn(c, 'Pick an agent on this floor to wake');
+    const was = ctx.chiefWake.target();
+    if (was?.floor === floor.id && was.worker === w.id) return;
+    ctx.chiefWake.set({ floor: floor.id, worker: w.id, name: w.name }, who);
+    ctx.toastAll(`⏰ ${who} set the office to wake ${w.name} when it's idle and its floor has work open`);
   },
   'prompts.set'(ctx, c, msg) {
     const who = c.peer.name;
