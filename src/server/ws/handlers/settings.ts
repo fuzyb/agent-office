@@ -107,6 +107,24 @@ export const settingsHandlers = {
     // The ones already merged go now.
     if (on) for (const f of ctx.floors.values()) f.sendLandedHome();
   },
+  'chiefWake.set'(ctx, c, msg) {
+    const who = c.peer.name;
+    // It has the office start paid turns by itself, so it's the admins' to set, like the office's prompts.
+    if (!ctx.meOf(c.accountId).admin) return ctx.warn(c, 'Only admins can set which Chief the office wakes');
+    if (msg.worker === null) {
+      if (!ctx.chiefWake.on) return;
+      ctx.chiefWake.set(null, who);
+      return ctx.toastAll(`💤 ${who} turned the chief wake-up off`);
+    }
+    // One named worker, on the floor you're on: never a role, never another floor's (Decision 21).
+    const floor = ctx.floorOf(c);
+    const w = floor && typeof msg.worker === 'string' ? floor.workers.get(str(msg.worker, 64)) : undefined;
+    if (!floor || !w || w.kind !== 'agent') return ctx.warn(c, 'Pick an agent on this floor to wake');
+    const was = ctx.chiefWake.target();
+    if (was?.floor === floor.id && was.worker === w.id) return;
+    ctx.chiefWake.set({ floor: floor.id, worker: w.id, name: w.name }, who);
+    ctx.toastAll(`⏰ ${who} set the office to wake ${w.name} when it's idle and its floor has work open`);
+  },
   'prompts.set'(ctx, c, msg) {
     const who = c.peer.name;
     if (!ctx.meOf(c.accountId).admin) return ctx.warn(c, 'Only admins can change the office’s prompts');

@@ -19,6 +19,7 @@ import { Themes } from '../theme.js';
 import { Maps } from '../maps.js';
 import { OfficePrompts } from '../prompts.js';
 import { LeaveOnMerge } from '../leave-on-merge.js';
+import { ChiefWake } from '../chief-wake.js';
 import { CodeStack } from '../codestack.js';
 import type { ServiceInfo, ServicesState } from '../../shared/protocol.js';
 import type { BuildingServices, Ctx, LateServices } from './context.js';
@@ -41,6 +42,8 @@ export function createServices(ctx: Ctx): BuildingServices {
   const prompts = new OfficePrompts(cfg.dataDir, { list: agentProviders(configured), configured }, (state) => ctx.broadcast({ t: 'prompts', state }));
   // Whether a worker whose pull request merged goes home by itself, on every floor (⚙️ Settings).
   const leaveOnMerge = new LeaveOnMerge(cfg.dataDir, (state) => ctx.broadcast({ t: 'leaveOnMerge', state }));
+  // Whether the office wakes an idle Chief while its floor has work open (⚙️ Settings; chief-wake.ts).
+  const chiefWake = new ChiefWake(cfg.dataDir, (state) => ctx.broadcast({ t: 'chiefWake', state }));
 
   // What the workers spend, all time and today, with the optional daily budget.
   const ledger = new Ledger(
@@ -149,7 +152,7 @@ export function createServices(ctx: Ctx): BuildingServices {
     });
   };
 
-  return { sky, themes, maps, prompts, leaveOnMerge, ledger, signins, limits, accountLimits, webhook, machine, limitsOf, pumpQueues, observer, codexLimits };
+  return { sky, themes, maps, prompts, leaveOnMerge, chiefWake, ledger, signins, limits, accountLimits, webhook, machine, limitsOf, pumpQueues, observer, codexLimits };
 }
 
 /** What's made once the floors are open: the SSH team, the tailnet, workers' web servers, pictures and upgrades. */
