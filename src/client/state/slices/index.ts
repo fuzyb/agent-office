@@ -20,6 +20,7 @@ import { floorPlan } from './floor-plan';
 import { jail } from './jail';
 import { jukebox } from './jukebox';
 import { leaveOnMerge } from './leave-on-merge';
+import { chiefWake } from './chief-wake';
 import { machine } from './machine';
 import { map } from './map';
 import { meeting } from './meeting';
@@ -63,4 +64,5 @@ export const SLICES: readonly Slice[] = [
   accounts,
   signins,
   codeStack,
+  chiefWake,
 ];
