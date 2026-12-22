@@ -199,7 +199,7 @@ export class WorkerTrees {
     const repos = await Promise.all(this.treesOf(info).map(async (t) => ({ name: t.name, state: await t.trees.inspect(t.ref) })));
     const sum = (k: 'dirty' | 'ahead' | 'unpushed') => repos.reduce((n, r) => n + r.state[k], 0);
     const errors = repos.filter((r) => r.state.error).map((r) => `${r.name}: ${r.state.error}`);
-    return { exists: repos.every((r) => r.state.exists), dirty: sum('dirty'), ahead: sum('ahead'), unpushed: sum('unpushed'), error: errors.length ? errors.join('; ') : undefined, repos };
+    return { exists: repos.every((r) => r.state.exists), dirty: sum('dirty'), ahead: sum('ahead'), unpushed: sum('unpushed'), ...(repos.some((r) => r.state.nested) ? { nested: repos.reduce((n, r) => n + (r.state.nested ?? 0), 0) } : {}), error: errors.length ? errors.join('; ') : undefined, repos };
   }
 
   /** Every worker's worktree branch, looked at again (see syncBranch): for when new pull requests may have come in. */

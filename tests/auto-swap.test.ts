@@ -5,6 +5,8 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFile
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { AutoSwap, CHIEF_LIMIT, DESK_LIMIT, parseLimit } from '../src/server/auto-swap.js';
+import { ChiefWake } from '../src/server/chief-wake.js';
+import { startChiefWaker } from '../src/server/office/chief-wake.js';
 import { nextName, startAutoSwap } from '../src/server/office/auto-swap.js';
 import { claude } from '../src/server/providers/claude.js';
 import { SessionTails, TAILS, readTail } from '../src/server/session-tail.js';
@@ -37,7 +39,7 @@ test("a session's size is what its latest turn sent, not a total, and not a suba
     JSON.stringify({ type: 'assistant', timestamp: at(5), message: { role: 'assistant', model: '<synthetic>', usage: { input_tokens: 0 }, content: [] } }),
     '{"type":"assistant","message":{"usage"',
   ]);
-  assert.deepEqual(tail, { tokens: 111_003, model: 'claude-opus-5-5', reply: { text: 'HANDOFF\nx', at: Date.parse(at(2)) } });
+  assert.deepEqual(tail, { tokens: 111_003, model: 'claude-opus-5-5', turnAt: Date.parse(at(3)), reply: { text: 'HANDOFF\nx', at: Date.parse(at(2)) } });
   assert.equal(readTail(['{"type":"user"}']), undefined);
 });
 
@@ -105,7 +107,7 @@ test('auto-swap is off with its default limits until set, and is kept in its own
   assert.deepEqual({ ...again, at: 0 }, { on: true, chiefLimit: 250_000, deskLimit: 150_000, by: 'Ada', at: 0, last: { at: 5, ok: false, text: 'kept x' } });
   writeFileSync(path.join(dir, 'auto-swap.json'), '{"on":"yes","chiefLimit":3,"deskLimit":"x"}');
   assert.deepEqual(new AutoSwap(dir, () => {}).state(), { on: false, chiefLimit: CHIEF_LIMIT, deskLimit: DESK_LIMIT });
-  for (const bad of [0, 49_999, 900_001, 1.5, NaN, '200000', null]) assert.equal(parseLimit(bad), undefined);
+  for (const bad of [0, 99_999, 900_001, 1.5, NaN, '200000', null]) assert.equal(parseLimit(bad), undefined);
 });
 
 test('only an admin sets it, and only to limits in range', (t) => {
@@ -211,6 +213,77 @@ test("a stopped Chief is resumed the office's own way, and when that and hiring 
   assert.deepEqual(resumed, [['c', 'Read issue #26 and continue']]);
   assert.equal(said.length, 2);
   for (const [i, to] of ['floor', 'channel'].entries()) assert.match(said[i], new RegExp(`^${to}: .*Boss is down.*worktree is gone.*office is full`));
+});
+
+test('the wake-up itself moves to the fresh Chief, on disk too, and wakes nobody meanwhile', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_700_000_000_000 });
+  const dir = folder(t);
+  const file = (id: string) => path.join(dir, 'projects', 'p', `${id}.jsonl`);
+  mkdirSync(path.dirname(file('x')), { recursive: true });
+  const say = (id: string, tokens: number, text: string) => writeFileSync(file(id), `${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { role: 'assistant', model: 'claude-haiku-4-5', usage: { input_tokens: tokens }, content: [{ type: 'text', text }] } })}\n`);
+  const make = (id: string, name: string) => ({ id, kind: 'agent', provider: 'claude', name, deskId: 'desk-1', status: 'done', viewers: [], prompt: 'brief' }) as unknown as WorkerInfo;
+  const ids = { old: '0b0f7e6e-1111-4222-8333-444455556666', fresh: '0b0f7e6e-1111-4222-8333-444455557777' } as Record<string, string>;
+  let list = [make('old', 'Boss')];
+  const typed: string[] = [];
+  const f = {
+    id: 'f', plan: { wing: 0 }, landed: () => undefined, github: { pulls: { items: [{ number: 1, state: 'OPEN' }] } }, queue: { state: () => ({ tasks: [] }) }, qa: { store: { assignments: [] } },
+    sendHome: async (id: string) => ((list = list.filter((w) => w.id !== id)), {}),
+    workers: {
+      list: () => list, deskOccupied: (d: string) => d === 'desk-1', ownerOf: () => undefined, inspectWorktree: async () => undefined,
+      icathos: { session: (id: string) => ({ refs: [{ provider: 'claude', file: file(ids[id]), sessionId: ids[id], home: dir }] }) },
+      prompt: (id: string, text: string) => void typed.push(`${id}: ${text}`),
+      spawn: () => (list.push(make('fresh', 'Boss 2')), list.at(-1)),
+    },
+  };
+  const autoSwap = new AutoSwap(dir, () => {});
+  autoSwap.set({ on: true }, 'Ada');
+  const chiefWake = new ChiefWake(dir, () => {});
+  chiefWake.set({ floor: 'f', worker: 'old', name: 'Boss' }, 'Ada');
+  const ctx = { cfg: { dataDir: dir }, autoSwap, chiefWake, floors: new Map([['f', f]]), leaveOnMerge: {}, ledger: {}, machine: { full: () => undefined }, limits: { state: { at: 1, windows: [{ pct: 5 }] } }, toastFloor() {}, webhook: { notice() {} } } as any;
+  const runner = startAutoSwap(ctx);
+  const waker = startChiefWaker(ctx, (id) => runner.swapping(id));
+  t.after(() => (runner.stop(), waker.stop()));
+  say(ids.old, 170_000, 'hello');
+  waker.tick();
+  await runner.tick();
+  assert.match(typed[0], /^old: .*about to replace you/);
+  t.mock.timers.setTime(1_700_000_000_000 + 20 * 60_000);
+  assert.equal(waker.tick(), undefined, 'one being swapped is not woken');
+  assert.equal(typed.length, 1);
+  say(ids.old, 171_000, 'HANDOFF\nAll pushed.');
+  await runner.tick();
+  assert.equal(new ChiefWake(dir, () => {}).target()?.worker, 'old');
+  say(ids.fresh, 20_000, 'READY');
+  await runner.tick();
+  assert.deepEqual(new ChiefWake(dir, () => {}).target(), { floor: 'f', worker: 'fresh', name: 'Boss 2' });
+  assert.deepEqual(list.map((w) => w.id), ['fresh']);
+});
+
+test('work a swap would delete is seen: a nested worktree, commits left on a detached HEAD, and new files git was told to hide', async (t) => {
+  const root = folder(t);
+  const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  git(root, 'init', '-q', '-b', 'main');
+  writeFileSync(path.join(root, '.gitignore'), 'wt*\ninner\n');
+  git(root, 'add', '.');
+  git(root, 'commit', '-q', '-m', 'a');
+  const trees = new Worktrees(root);
+  const make = (n: string) => (git(root, 'worktree', 'add', '-q', '-b', `my/${n}`, n), path.join(root, n));
+  const holds = async (n: string) => describeWork(await trees.inspect({ path: n, branch: `my/${n}` }));
+  const [a, b, c] = ['wt-a', 'wt-b', 'wt-c'].map(make);
+  assert.equal(await holds('wt-a'), '');
+  git(a, 'worktree', 'add', '-q', '-b', 'sub', 'inner');
+  assert.equal(await holds('wt-a'), '1 other worktree inside it');
+  // Looked at another commit, amended, came back: nothing is left behind by that.
+  git(b, 'checkout', '-q', '--detach');
+  git(b, 'checkout', '-q', 'my/wt-b');
+  assert.equal(await holds('wt-b'), '');
+  git(b, 'checkout', '-q', '--detach');
+  git(b, 'commit', '-q', '--allow-empty', '-m', 'lost');
+  git(b, 'checkout', '-q', 'my/wt-b');
+  assert.equal(await holds('wt-b'), '1 unpushed commit');
+  git(root, 'config', 'status.showUntrackedFiles', 'no');
+  writeFileSync(path.join(c, 'new.txt'), 'x');
+  assert.equal(await holds('wt-c'), '1 uncommitted change');
 });
 
 test('commits on a detached HEAD count as unpushed work', async (t) => {

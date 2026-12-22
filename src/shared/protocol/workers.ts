@@ -158,6 +158,8 @@ export interface WorktreeState {
   ahead: number;
   /** Commits only its branch has: on no remote, and not in the office's own checkout. */
   unpushed: number;
+  /** Other worktrees inside its folder, which would go with it. */
+  nested?: number;
   /** Set when git couldn't tell, e.g. the branch is gone. */
   error?: string;
   /** A worker across repositories: each worktree's own state, its own floor's first. The fields above add them up. */

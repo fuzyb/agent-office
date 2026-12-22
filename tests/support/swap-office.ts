@@ -14,7 +14,7 @@ export const T0 = 1_700_000_000_000;
 export const SMALL = 200_000;
 export const BIG = 1_000_000;
 
-export type Fake = WorkerInfo & { tokens: number; window?: number; model?: string; compactAt?: number; compactedAt?: number; said?: { text: string; at: number }; unsaved?: string; merged?: boolean; blocked?: boolean; forgotAt?: number };
+export type Fake = WorkerInfo & { tokens: number; window?: number; model?: string; compactAt?: number; compactedAt?: number; said?: { text: string; at: number }; unsaved?: string; merged?: boolean; blocked?: boolean; forgotAt?: number; turnAt?: number };
 
 export function worker(id: string, tokens = 10_000, more: Partial<Fake> = {}): Fake {
   return { id, kind: 'agent', provider: 'claude', model: 'opus', deskId: 'desk-1', name: id, color: '#fff', status: 'done', acked: false, createdBy: 'test', createdAt: 0, cols: 80, rows: 24, viewers: [], prompt: `Brief of ${id}`, sessionId: `session-${id}`, tokens, window: BIG, ...more } as Fake;
@@ -41,6 +41,8 @@ export function office(t: { after(fn: () => void): void }, workers: Fake[], opts
     limited: false,
     pinned: undefined as string | undefined,
     refuseHire: undefined as string | undefined,
+    /** Why a prompt can't be typed, if it can't. */
+    prompt: undefined as ((id: string) => string | undefined) | undefined,
     openWork: true,
     /** What was resumed, and what becomes of it: it takes a turn, unless a test says otherwise. */
     resumed: [] as { id: string; prompt: string }[],
@@ -73,7 +75,7 @@ export function office(t: { after(fn: () => void): void }, workers: Fake[], opts
     workers: () => o.workers,
     tail: async (id): Promise<SessionTail | undefined> => {
       const w = o.get(id);
-      return w && { tokens: w.tokens, model: 'claude-opus-5-5', ...(w.compactedAt ? { compactedAt: w.compactedAt } : {}), ...(w.said ? { reply: w.said } : {}) };
+      return w && { tokens: w.tokens, model: 'claude-opus-5-5', ...(w.turnAt ? { turnAt: w.turnAt } : {}), ...(w.compactedAt ? { compactedAt: w.compactedAt } : {}), ...(w.said ? { reply: w.said } : {}) };
     },
     context: (id) => ({ window: o.get(id)?.window, compactAt: o.get(id)?.compactAt, blocked: o.get(id)?.blocked, forgotAt: o.get(id)?.forgotAt }),
     openWork: () => o.openWork,
@@ -93,6 +95,8 @@ export function office(t: { after(fn: () => void): void }, workers: Fake[], opts
     limited: () => o.limited,
     full: () => o.full,
     prompt: (id, text, stillMay) => {
+      const no = o.prompt?.(id);
+      if (no) return no;
       o.typed.push({ id, text, stillMay });
       o.did.push(`prompt ${id}`);
       return undefined;

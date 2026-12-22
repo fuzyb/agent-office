@@ -14,6 +14,8 @@ import type { SwapDeps, SwapFloor } from './swap-runner.js';
 import { lastWords } from './swap-prompts.js';
 
 const MIN = 60_000;
+/** Whether `at` is less than `ms` ago. A time still to come says the clock was set back: it doesn't count. */
+export const within = (at: number, now: number, ms: number): boolean => at <= now && now - at < ms;
 /** It has been down this long before the office does anything: whoever is restarting it, or the office starting up, comes first. */
 export const DOWN_MS = 2 * MIN;
 /** From the resume until it has taken a turn: past this, it's running at most in name. */
@@ -167,7 +169,7 @@ export class ChiefRescue {
     if (s.gaveUp !== undefined && (this.d.setting().at ?? 0) > s.gaveUp) Object.assign(s, { tries: 0, next: 0, gaveUp: undefined, told: undefined });
     if (s.gaveUp !== undefined || !f.openWork(w.id) || f.limited(w)) return;
     if (s.due) return this.replace(s, f, w, same);
-    if (now < s.next) return;
+    if (now < s.next && s.next - now <= Math.max(...WAITS)) return; // further off than any wait: the clock was set back
     if (s.tries >= MAX_TRIES) {
       s.bad = 'it keeps stopping';
       return this.failed(`${MAX_TRIES} tries are used up`);
@@ -224,7 +226,7 @@ export class ChiefRescue {
     this.save();
   }
 
-  private mayReplace = (now: number) => now - this.d.record.deadAt >= REPLACE_MS;
+  private mayReplace = (now: number) => !within(this.d.record.deadAt, now, REPLACE_MS);
 
   private async replace(s: Rescue, f: SwapFloor, w: WorkerInfo, same: () => boolean) {
     if (!this.mayReplace(this.d.now())) return this.failed('its last replacement was hired less than an hour ago');

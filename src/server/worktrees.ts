@@ -300,7 +300,10 @@ export class Worktrees {
     const exists = !!abs && existsSync(abs);
     const state: WorktreeState = { exists, dirty: 0, ahead: 0, unpushed: 0 };
     try {
-      if (exists) state.dirty = (await this.git(['status', '--porcelain'], abs)).split('\n').filter(Boolean).length;
+      // New files too, whatever the repository's settings hide.
+      if (exists) state.dirty = (await this.git(['status', '--porcelain', '--untracked-files=all'], abs)).split('\n').filter(Boolean).length;
+      const nested = exists ? await this.nestedIn(abs) : 0;
+      if (nested) state.nested = nested;
       // A commit this checkout never fetched (GitHub updated the branch itself) can't be left out.
       const known = landed && /^[0-9a-f]{40,64}$/.test(landed) && (await this.git(['cat-file', '-e', `${landed}^{commit}`]).then(() => true, () => false));
       // The office's own branch, when the worker has moved to another, holds its work too.
@@ -309,11 +312,38 @@ export class Worktrees {
       const head = exists ? await this.git(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], abs).catch(() => '') : '';
       // On no remote and not in the project's own checkout either: what deleting the branch would lose.
       state.unpushed = Number(await this.git(['rev-list', '--count', wt.branch, ...made, ...(head.trim() ? [head.trim()] : []), '--not', 'HEAD', '--remotes', ...(known ? [landed] : [])]));
+      const left = exists ? await this.leftBehind(abs) : [];
+      if (left.length) state.unpushed += Number(await this.git(['rev-list', '--count', ...left, '--not', 'HEAD', '--branches', '--remotes', ...(known ? [landed] : [])]));
       state.ahead = Number(await this.git(['rev-list', '--count', wt.branch, ...made, '--not', wt.base ?? 'HEAD']).catch(() => state.unpushed));
     } catch (err) {
       state.error = gitError(err);
     }
     return state;
+  }
+
+  /** How many other worktrees of this repository are inside this one's folder: an agent's own helpers make them there, and they'd go with it. */
+  private async nestedIn(abs: string): Promise<number> {
+    const real = (p: string) => {
+      const r = realpathSync.native(p);
+      return (process.platform === 'win32' ? r.toLowerCase() : r) + path.sep;
+    };
+    const paths = (await this.git(['worktree', 'list', '--porcelain'])).split('\n').flatMap((l) => (l.startsWith('worktree ') ? [l.slice(9).trim()] : []));
+    const outer = real(abs);
+    return paths.filter((p) => existsSync(p)).map(real).filter((p) => p !== outer && p.startsWith(outer)).length;
+  }
+
+  /**
+   * The commits a worktree made on a detached HEAD and then left by checking something else out: only its own
+   * reflog knows them, and that goes with it. One it merely looked at doesn't count, nor what a rebase or an
+   * amend replaced.
+   */
+  private async leftBehind(abs: string): Promise<string[]> {
+    const log = (await this.git(['log', '-g', '--format=%H %gs', 'HEAD', '--'], abs).catch(() => '')).split('\n');
+    const left = log.flatMap((line, i) => {
+      const from = /^\w+ checkout: moving from ([0-9a-f]{40,64}) to /.exec(line)?.[1];
+      return from && log[i + 1] && !/^\w+ checkout: /.test(log[i + 1]) ? [from] : [];
+    });
+    return [...new Set(left)];
   }
 
   /** Deletes the worktree folder, and the branch too for 'all'. Returns what went wrong, if anything. */
@@ -454,6 +484,7 @@ export function describeWork(s: WorktreeState): string {
   const parts: string[] = [];
   if (s.dirty) parts.push(`${s.dirty} uncommitted change${s.dirty === 1 ? '' : 's'}`);
   if (s.unpushed) parts.push(`${s.unpushed} unpushed commit${s.unpushed === 1 ? '' : 's'}`);
+  if (s.nested) parts.push(`${s.nested} other worktree${s.nested === 1 ? '' : 's'} inside it`);
   return parts.join(', ');
 }
 

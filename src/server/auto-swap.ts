@@ -12,8 +12,8 @@ import type { AutoSwapState } from '../shared/protocol.js';
 
 export const CHIEF_LIMIT = 250_000;
 export const DESK_LIMIT = 200_000;
-/** What a limit may be set to: below, a fresh session's own instructions could already be past it. */
-export const LIMIT_MIN = 50_000;
+/** What a limit may be set to: below, a fresh session's own instructions could already be past it (they've been seen to take 60k). */
+export const LIMIT_MIN = 100_000;
 export const LIMIT_MAX = 900_000;
 /** A session is swapped by this share of its window at the latest, whatever the limit: past it, Claude Code compacts it first. */
 export const WINDOW_SHARE = 0.8;
@@ -101,6 +101,24 @@ export interface OpenSwap {
   dead?: true;
 }
 
+/** A fresh worker that hasn't been told to start yet (someone was typing to it, say). */
+export interface PendingStart {
+  worker: string;
+  floor: string;
+  kind: 'chief' | 'desk';
+  /** Whom it took over from. */
+  name: string;
+  dead?: true;
+}
+
+/** A worker that isn't to be swapped yet: it was kept, or it has just taken over. */
+export interface Rest {
+  at: number;
+  until: number;
+  /** How many replacements in a row didn't work out (see MAX_MISSES). */
+  misses: number;
+}
+
 /** A Chief that has stopped, as it's kept on disk: how often the office has tried, and not before when it tries again. */
 export interface SavedRescue {
   floor: string;
@@ -138,6 +156,9 @@ export class SwapRecord {
   /** When a stopped Chief's replacement was last hired. */
   deadAt = 0;
   rescue?: SavedRescue;
+  starts: PendingStart[] = [];
+  /** By worker id. */
+  rests: Record<string, Rest> = {};
   open: OpenSwap[] = [];
   private run: string;
   private file: string;
@@ -146,21 +167,24 @@ export class SwapRecord {
     this.run = path.join(dataDir, 'auto-swap-run.json');
     this.file = path.join(dataDir, 'auto-swap-log.jsonl');
     try {
-      const s = JSON.parse(readFileSync(this.run, 'utf8')) as { chiefAt?: unknown; deadAt?: unknown; open?: unknown; rescue?: Partial<SavedRescue> };
+      const s = JSON.parse(readFileSync(this.run, 'utf8')) as { chiefAt?: unknown; deadAt?: unknown; open?: unknown; rescue?: Partial<SavedRescue>; starts?: unknown; rests?: Record<string, Partial<Rest>> };
       if (typeof s.chiefAt === 'number') this.chiefAt = s.chiefAt;
       if (typeof s.deadAt === 'number') this.deadAt = s.deadAt;
       const r = s.rescue;
       if (typeof r?.floor === 'string' && typeof r.worker === 'string' && Number.isSafeInteger(r.tries) && r.tries! >= 0 && typeof r.next === 'number') {
         this.rescue = { floor: r.floor, worker: r.worker, tries: r.tries!, next: r.next, ...(r.told === true ? { told: true } : {}), ...(r.blank === true ? { blank: true } : {}), ...(typeof r.gaveUp === 'number' ? { gaveUp: r.gaveUp } : {}) };
       }
+      if (Array.isArray(s.starts)) this.starts = s.starts.filter((x) => (x?.kind === 'chief' || x?.kind === 'desk') && [x.worker, x.floor, x.name].every((v) => typeof v === 'string'));
+      for (const [id, x] of Object.entries(s.rests ?? {})) if ([x?.at, x?.until, x?.misses].every((n) => typeof n === 'number')) this.rests[id] = x as Rest;
       if (Array.isArray(s.open)) this.open = s.open.filter((o) => (o?.kind === 'chief' || o?.kind === 'desk') && [o.floor, o.old, o.name].every((v) => typeof v === 'string'));
     } catch {
       // no swap yet
     }
   }
 
-  save(open: OpenSwap[], chiefAt = this.chiefAt) {
+  save(open: OpenSwap[], chiefAt = this.chiefAt, starts = this.starts) {
     this.open = open;
+    this.starts = starts;
     this.chiefAt = chiefAt;
     this.write();
   }
@@ -171,9 +195,9 @@ export class SwapRecord {
   }
 
   private write() {
-    const { chiefAt, deadAt, open, rescue } = this;
+    const { chiefAt, deadAt, open, rescue, starts, rests } = this;
     try {
-      writeFileSync(this.run, JSON.stringify({ chiefAt, deadAt, open, rescue }), { mode: 0o600 });
+      writeFileSync(this.run, JSON.stringify({ chiefAt, deadAt, open, rescue, starts, rests }), { mode: 0o600 });
     } catch {
       // disk issues shouldn't take the office down
     }

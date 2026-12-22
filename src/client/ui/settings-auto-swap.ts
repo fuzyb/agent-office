@@ -11,17 +11,19 @@ export function autoSwapSetting(net: Net): { row: HTMLElement; note: HTMLElement
   const seg = h('div.seg', { role: 'radiogroup', 'aria-label': 'Auto-swap' });
   const note = h('p.setting-note');
   const limit = (key: Limit, label: string) => {
-    const input = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', spellcheck: 'false', 'aria-label': `${label}: thousand tokens` }) as HTMLInputElement;
+    const input = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', spellcheck: 'false', 'aria-label': `${label}: thousand tokens, 100 to 900` }) as HTMLInputElement;
     const save = () => {
       const n = Math.round(Number(input.value) * 1000);
-      if (!input.value.trim() || !Number.isFinite(n)) return input.focus();
+      const bad = !input.value.trim() || !Number.isFinite(n) || n < 100_000 || n > 900_000;
+      input.setAttribute('aria-invalid', String(bad));
+      if (bad) return input.focus();
       if (store.me.admin && n !== store.autoSwap[key]) net.send({ t: 'autoSwap.set', [key]: n });
     };
     const button = h('button.btn', { type: 'button', onclick: save, 'aria-label': `Save: ${label}` }, 'Save') as HTMLButtonElement;
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') save();
     });
-    const row = h('div.webhook', { style: 'margin-top:8px;align-items:center' }, h('span', { style: 'flex:1' }, `${label} (thousand tokens)`), input, button);
+    const row = h('div.webhook', { style: 'margin-top:8px;align-items:center' }, h('span', { style: 'flex:1' }, `${label} (thousand tokens, 100 to 900)`), input, button);
     input.style.flex = '0 0 90px';
     return { key, input, button, row };
   };
@@ -45,7 +47,9 @@ export function autoSwapSetting(net: Net): { row: HTMLElement; note: HTMLElement
         },
         label,
       );
+    const focused = seg.contains(document.activeElement);
     seg.replaceChildren(choice(false, '💤 Off'), choice(true, '🔄 On'));
+    if (focused) seg.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
     for (const l of limits) {
       // Not while it's being typed in.
       if (document.activeElement !== l.input) l.input.value = String(store.autoSwap[l.key] / 1000);

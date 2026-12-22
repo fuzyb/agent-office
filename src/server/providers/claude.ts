@@ -134,7 +134,7 @@ function claudeHook(h: WorkerHandle, event: string, payload: any): boolean {
     h.persist();
   }
   const window = payload?.context_window?.context_window_size;
-  if (typeof window === 'number' && Number.isFinite(window) && window > 0) h.tracker.window = window;
+  if (typeof window === 'number' && Number.isFinite(window) && window >= 100_000) h.tracker.window = window;
   h.scheduleScan();
   switch (event) {
     case 'SessionStart':

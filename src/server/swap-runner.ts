@@ -13,12 +13,12 @@
 // The Chief is the one worker an admin named under *Wake an idle Chief*, never one picked by a role (Decision 21).
 import { DESK_BY_ID } from '../shared/layout.js';
 import type { AutoSwapState, WorkerInfo } from '../shared/protocol.js';
-import { isAsleep, isBusy } from '../shared/status.js';
-import { swapAt, windowOf, type OpenSwap, type SwapLine, type SwapRecord } from './auto-swap.js';
-import { ChiefRescue, answers, personAt, stoppedByHand } from './chief-rescue.js';
+import { isAsleep } from '../shared/status.js';
+import { swapAt, windowOf, type OpenSwap, type PendingStart, type SwapLine, type SwapRecord } from './auto-swap.js';
+import { ChiefRescue, answers, personAt, stoppedByHand, within } from './chief-rescue.js';
 import { atRest, type WakeTarget } from './chief-wake.js';
 import type { SessionTail } from './session-tail.js';
-import { KEPT, askAgain, askHandoff, forHandover, handoffIn, saysReady, start, startDead, takeOver, takeOverDead, type SwapKind } from './swap-prompts.js';
+import { KEPT, MADE_CHIEF, askAgain, askHandoff, forHandover, handoffIn, saysReady, start, startDead, takeOver, takeOverDead, type SwapKind } from './swap-prompts.js';
 
 export const SWAP_TICK_MS = 30_000;
 /** A Chief's swaps begin at least this far apart, whether or not they worked. A desk that was kept is left alone as long. */
@@ -31,6 +31,11 @@ export const HANDOFF_MS = 30 * 60_000;
 export const QUIET_MS = 2 * 60_000;
 /** At rest this long after being asked, with no handoff: it's asked once more. */
 export const NO_ANSWER_MS = 2 * 60_000;
+
+/** Someone has its terminal open: it's asked only once nobody has typed there for this long (a tab left open doesn't hold it for ever). */
+export const WATCHED_MS = 30 * 60_000;
+/** After this many replacements in a row that didn't work out, a worker is left alone until auto-swap is set again. */
+export const MAX_MISSES = 3;
 
 /** A floor, as the runner sees it. */
 export interface SwapFloor {
@@ -103,15 +108,17 @@ interface Swap extends OpenSwap {
   handoffAt?: number;
 }
 
+/** `start`: it tells a fresh worker to begin, so it's kept across a restart. */
+type Message = { floor: string; text: string; start?: Omit<PendingStart, 'floor' | 'worker'> };
 type Due = { w: WorkerInfo; why: string; rank: number; tokens: number; limit: number; window: number };
 const kTokens = (n: number) => `${Math.round(n / 1000)}k tokens`;
 
 export class SwapRunner {
   private swaps = new Map<SwapKind, Swap>();
   /** Messages still to be typed to a worker (it was starting, or waiting on someone): by worker id. */
-  private pending = new Map<string, { floor: string; text: string }>();
-  /** Desks that were kept: not before when they may be asked again. */
-  private later = new Map<string, number>();
+  private pending = new Map<string, Message>();
+  /** Since when someone has had a worker's terminal open, as far as the runner has seen. */
+  private watched = new Map<string, number>();
   /** The last thing said to be in the way of a swap, so it's said once. */
   private told?: string;
   private recovered = false;
@@ -152,6 +159,7 @@ export class SwapRunner {
     try {
       if (!this.recovered) await this.recover();
       this.deliver();
+      if (this.d.setting().on) this.watch();
       if (!this.d.setting().on) this.rescue.drop();
       else if (!this.swaps.has('chief')) await this.rescue.look();
       for (const kind of ['chief', 'desk'] as const) {
@@ -170,14 +178,14 @@ export class SwapRunner {
 
   private async look(kind: SwapKind) {
     const now = this.now();
-    if (kind === 'chief' && now - this.d.record.chiefAt < HOUR_MS) return;
+    if (kind === 'chief' && within(this.d.record.chiefAt, now, HOUR_MS)) return;
     const chief = this.d.chief();
     let first: (Due & { floor: string }) | undefined;
     for (const id of kind === 'chief' ? (chief ? [chief.floor] : []) : this.d.floors()) {
       const f = this.d.floor(id);
       for (const w of f?.workers() ?? []) {
         if ((chief?.floor === id && chief.worker === w.id) !== (kind === 'chief')) continue;
-        if (!this.mayAsk(kind, w) || f!.pinned(w) || (this.later.get(w.id) ?? 0) > now) continue;
+        if (!this.mayAsk(kind, w) || f!.pinned(w) || this.rests(w.id, now)) continue;
         const due = await this.due(kind, f!, w);
         if (due && (!first || due.rank > first.rank)) first = { ...due, floor: id };
       }
@@ -212,7 +220,30 @@ export class SwapRunner {
   private mayAsk(kind: SwapKind, w: WorkerInfo): boolean {
     if (!this.swappable(w) || w.paused || w.lost || w.prOpening) return false;
     if ([...this.swaps.values()].some((s) => s.old === w.id || s.fresh === w.id) || this.pending.has(w.id)) return false;
-    return (atRest(w) || (kind === 'desk' && w.status === 'working')) && this.quiet(w);
+    return (atRest(w) || (kind === 'desk' && w.status === 'working')) && this.quiet(w) && this.unwatched(w);
+  }
+
+  private rests(id: string, now: number): boolean {
+    const r = this.d.record.rests[id];
+    if (!r || r.at < (this.d.setting().at ?? 0) || r.at > now) return !!r && r.at <= now && r.until > now;
+    return r.until > now || r.misses >= MAX_MISSES;
+  }
+
+  /** Nobody has its terminal open, or they've left it open: they may be reading, or have a message half typed. */
+  private unwatched(w: WorkerInfo): boolean {
+    return !w.viewers.length || this.now() - Math.max(w.lastInput?.at ?? 0, this.watched.get(w.id) ?? this.now()) >= WATCHED_MS;
+  }
+
+  private watch() {
+    const seen = new Set<string>();
+    for (const id of this.d.floors()) {
+      for (const w of this.d.floor(id)?.workers() ?? []) {
+        if (!w.viewers.length) continue;
+        seen.add(w.id);
+        if (!this.watched.has(w.id)) this.watched.set(w.id, this.now());
+      }
+    }
+    for (const id of this.watched.keys()) if (!seen.has(id)) this.watched.delete(id);
   }
 
   /** The kind of worker that's swapped at all: Claude Code, at a desk of its own, in one repository. */
@@ -229,8 +260,9 @@ export class SwapRunner {
     const limit = swapAt(kind === 'chief' ? set.chiefLimit : set.deskLimit, window);
     const base = { w, tokens, limit, window };
     // One from before auto-swap was last set, or from a swap that was undone, is old news.
-    const kept = (this.later.get(w.id) ?? HOUR_MS) - HOUR_MS;
-    if (Math.max(compactAt, tail?.compactedAt ?? 0) > Math.max(set.at ?? 0, kept)) return { ...base, why: 'Claude Code is compacting it', rank: 1000 };
+    const kept = this.d.record.rests[w.id]?.at ?? 0;
+    // The hook's, like the log's, only until a turn has followed it.
+    if (Math.max(compactAt >= (tail?.turnAt ?? 0) ? compactAt : 0, tail?.compactedAt ?? 0) > Math.max(set.at ?? 0, kept)) return { ...base, why: 'Claude Code is compacting it', rank: 1000 };
     if (tokens >= limit) return { ...base, why: `${kTokens(tokens)}, past ${kTokens(limit)}`, rank: 1 + tokens / limit };
     if (kind === 'desk' && atRest(w) && f.landed(w)) return { ...base, why: 'its pull request merged', rank: 1 };
     return undefined;
@@ -254,11 +286,16 @@ export class SwapRunner {
   private async step(s: Swap) {
     const f = this.d.floor(s.floor);
     const old = f?.workers().find((x) => x.id === s.old);
+    const fresh = s.fresh ? f?.workers().find((x) => x.id === s.fresh) : undefined;
+    if (f && fresh) {
+      if (this.named(s, fresh.id)) return s.kind === 'chief' ? this.handOver(s, f, fresh, old) : this.undo(s, 'its replacement was made the Chief to wake');
+      // Someone sent the old one home: there's nothing to go back to, so the fresh one has it.
+      if (!old && (s.kind === 'desk' || this.named(s, s.old))) return this.finish(s, f, fresh, undefined);
+    }
     if (!this.d.setting().on) return this.undo(s, 'auto-swap was turned off');
     if (!f || !old) return this.undo(s, `${s.name} left meanwhile`);
-    const chief = this.d.chief();
-    if (s.kind === 'chief' && (chief?.floor !== s.floor || chief.worker !== s.old)) return this.undo(s, 'the Chief to wake was changed');
-    if (s.kind === 'desk' && chief?.worker === s.old) return this.undo(s, 'it was made the Chief to wake');
+    if (s.kind === 'chief' && !this.named(s, s.old)) return this.undo(s, 'the Chief to wake was changed');
+    if (s.kind === 'desk' && this.named(s, s.old)) return this.undo(s, 'it was made the Chief to wake');
     if (s.dead && old.paused) return this.undo(s, 'a person paused it');
     if (s.kind === 'chief' && !s.dead && isAsleep(old.status)) {
       // It stopped in the middle of its own swap. With nobody to take over yet, chief-rescue.ts sees to it.
@@ -343,6 +380,9 @@ export class SwapRunner {
     const said = (await f.tail(fresh.id))?.reply;
     if (!said || said.at < s.hiredAt! || !saysReady(said.text)) return;
     if (s.dead) return this.takeDead(s, f, fresh);
+    // Its brief and handoff alone fill it: it would be due itself, and so would the next.
+    const size = await this.due(s.kind, f, fresh);
+    if (size && size.tokens >= size.limit) return this.undo(s, `its replacement was past the limit before it had started (${kTokens(size.tokens)}): set a higher one`, 'failed');
     s.ready = true;
     const old = find(s.old);
     // Someone gave it more to do since its handoff: its turn ends first, and everything is pushed again.
@@ -350,38 +390,68 @@ export class SwapRunner {
     const last = (await f.tail(old.id))?.reply;
     if (await f.unsaved(old)) return;
     // Both were asked for a moment ago: look once more, then everything up to the send-home happens at once.
-    const chief = this.d.chief();
-    const chiefMoved = s.kind === 'chief' ? chief?.worker !== s.old : chief?.worker === s.old;
+    const chiefMoved = this.named(s, s.old) !== (s.kind === 'chief') || this.named(s, fresh.id);
     if (this.closed || !this.d.setting().on || chiefMoved || find(s.old) !== old || !atRest(old) || !this.quiet(old) || find(s.fresh) !== fresh || !atRest(fresh)) return;
-    if (s.kind === 'chief') this.d.moveChief({ floor: s.floor, worker: fresh.id, name: fresh.name });
-    f.inherit(old, fresh.id);
-    const home = f.home(old.id);
-    this.pending.set(fresh.id, { floor: s.floor, text: start(s.kind, old.name, last && last.at > s.handoffAt! ? forHandover(last.text) : undefined) });
-    this.swaps.delete(s.kind);
-    this.save();
-    this.log(s, 'swapped');
-    this.tell(f, true, `Auto-swap: ${fresh.name} took over from ${old.name} (${s.why})`);
-    this.deliver();
-    await home;
+    const late = last && last.at > s.handoffAt! ? forHandover(last.text) : undefined;
+    await this.finish(s, f, fresh, old, start(s.kind, old.name, late));
   }
 
   /** The replacement of a stopped Chief is ready: the wake-up moves to it, and only then does the old one go, its work kept. */
   private async takeDead(s: Swap, f: SwapFloor, fresh: WorkerInfo) {
-    const find = (id: string | undefined) => f.workers().find((x) => x.id === id);
-    const old = find(s.old);
+    const old = f.workers().find((x) => x.id === s.old);
     if (!old) return;
     const was = old.status;
     const work = await f.unsaved(old);
+    const here = (w: WorkerInfo) => f.workers().includes(w);
+    if (this.closed || !this.d.setting().on || !this.named(s, s.old) || !here(old) || old.paused || old.status !== was || !here(fresh) || !atRest(fresh)) return;
+    await this.finishDead(s, f, fresh, old, work);
+  }
+
+  private finishDead(s: Swap, f: SwapFloor, fresh: WorkerInfo, old: WorkerInfo, work: string) {
+    const kept = work && old.worktree ? { work, path: old.worktree.path, branch: old.worktree.branch } : undefined;
+    return this.finish(s, f, fresh, old, startDead(old.name, kept), work ? `its worktree was kept: ${work}` : undefined);
+  }
+
+  /**
+   * The wake-up is on the fresh Chief already: an admin named it, or the office stopped right after moving it.
+   * There's no going back from that, so the swap is finished as soon as the old one can go. After 10 minutes,
+   * or with auto-swap off, it's finished without that.
+   */
+  private async handOver(s: Swap, f: SwapFloor, fresh: WorkerInfo, old: WorkerInfo | undefined) {
+    if (!old) return this.finish(s, f, fresh, undefined);
+    const stays = () => this.finish(s, f, fresh, undefined, start(s.kind, old.name, undefined, true), `${old.name} is still at its desk`);
+    if (!this.d.setting().on) return stays();
+    if (!s.dead) {
+      if (this.now() - s.hiredAt! >= READY_MS) return stays();
+      if (!atRest(old) || !this.quiet(old)) return;
+    }
+    const work = await f.unsaved(old);
+    const here = (w: WorkerInfo) => f.workers().includes(w);
+    if (this.closed || !this.d.setting().on || !this.named(s, fresh.id) || !here(old) || !here(fresh)) return;
+    if (s.dead) return this.finishDead(s, f, fresh, old, work);
+    if (!work && atRest(old) && this.quiet(old)) return this.finish(s, f, fresh, old);
+  }
+
+  /** Whether `id` is the Chief to wake. */
+  private named(s: Swap, id: string): boolean {
     const chief = this.d.chief();
-    if (this.closed || !this.d.setting().on || chief?.floor !== s.floor || chief.worker !== s.old || find(s.old) !== old || old.paused || old.status !== was || find(s.fresh) !== fresh || !atRest(fresh)) return;
-    this.d.moveChief({ floor: s.floor, worker: fresh.id, name: fresh.name });
-    f.inherit(old, fresh.id);
-    const home = f.home(old.id, true);
-    this.pending.set(fresh.id, { floor: s.floor, text: startDead(old.name, work && old.worktree ? { work, path: old.worktree.path, branch: old.worktree.branch } : undefined) });
+    return chief?.floor === s.floor && chief.worker === id;
+  }
+
+  /** The fresh one has the work now, and the wake-up. `old` goes home, if it's there to go. All at once, up to the send-home. */
+  private async finish(s: Swap, f: SwapFloor, fresh: WorkerInfo, old: WorkerInfo | undefined, text = s.dead ? startDead(s.name) : start(s.kind, s.name), reason?: string) {
+    s.freshName = fresh.name;
+    if (s.kind === 'chief' && !this.named(s, fresh.id)) this.d.moveChief({ floor: s.floor, worker: fresh.id, name: fresh.name });
+    if (old) f.inherit(old, fresh.id);
+    const home = old && f.home(old.id, s.dead);
+    this.pending.set(fresh.id, { floor: s.floor, text, start: { kind: s.kind, name: s.name, ...(s.dead ? { dead: true } : {}) } });
+    // A fresh desk has its hour too: with a limit its own instructions come near, it would be swapped right away, for ever.
+    if (s.kind === 'desk') this.d.record.rests[fresh.id] = { at: this.now(), until: this.now() + HOUR_MS, misses: 0 };
     this.swaps.delete(s.kind);
-    this.rescue.moved(fresh);
+    if (s.dead) this.rescue.moved(fresh);
     this.save();
-    this.log(s, 'swapped', work ? `its worktree was kept: ${work}` : undefined);
+    this.log(s, 'swapped', reason);
+    if (!s.dead) this.tell(f, true, `Auto-swap: ${fresh.name} took over from ${s.name} (${s.why})`);
     this.deliver();
     await home;
   }
@@ -393,20 +463,26 @@ export class SwapRunner {
   private async undo(s: Swap, reason: string, how?: 'failed' | 'quiet') {
     if (this.closed) return;
     this.swaps.delete(s.kind);
-    this.later.set(s.old, this.now() + HOUR_MS);
+    const last = this.d.record.rests[s.old];
+    const misses = (last && last.at >= (this.d.setting().at ?? 0) ? last.misses : 0) + (how === 'failed' && !s.dead ? 1 : 0);
+    this.d.record.rests[s.old] = { at: this.now(), until: this.now() + HOUR_MS, misses };
     this.save();
     this.log(s, 'kept', reason);
     const f = this.d.floor(s.floor);
     if (!f) return;
+    // Never the one the wake-up is on, whoever put it there.
+    const made = !!s.fresh && this.named(s, s.fresh);
+    if (made) this.pending.set(s.fresh!, { floor: s.floor, text: MADE_CHIEF });
+    const goes = !made && f.workers().some((w) => w.id === s.fresh) ? s.fresh : undefined;
     if (s.dead || how === 'quiet') {
       if (s.dead && how === 'failed') this.rescue.failed(reason);
-      if (s.fresh && f.workers().some((w) => w.id === s.fresh)) await f.home(s.fresh, true);
+      if (goes) await f.home(goes, true);
       return;
     }
     if (f.workers().some((w) => w.id === s.old)) this.pending.set(s.old, { floor: s.floor, text: KEPT });
-    this.tell(f, false, `Auto-swap: kept ${s.name}: ${reason}`);
+    this.tell(f, false, `Auto-swap: kept ${s.name}: ${reason}${misses >= MAX_MISSES ? `. That's ${misses} times in a row, so it's left alone until auto-swap is set again` : ''}`);
     this.deliver();
-    if (s.fresh && f.workers().some((w) => w.id === s.fresh)) await f.home(s.fresh);
+    if (goes) await f.home(goes);
   }
 
   /**
@@ -415,16 +491,15 @@ export class SwapRunner {
    */
   private async recover() {
     this.recovered = true;
-    for (const o of this.d.record.open) {
+    const { open, starts } = this.d.record;
+    for (const x of starts) this.pending.set(x.worker, { floor: x.floor, text: x.dead ? startDead(x.name) : start(x.kind, x.name), start: { kind: x.kind, name: x.name, ...(x.dead ? { dead: true } : {}) } });
+    for (const o of open) {
       const f = this.d.floor(o.floor);
       const here = (id: string | undefined) => !!id && !!f?.workers().some((w) => w.id === id);
       const s: Swap = { ...o, why: 'before the restart', tokens: 0, limit: 0, window: 0, askedAt: 0, startedAt: 0, asks: 0 };
-      if (f && here(o.fresh) && (!here(o.old) || (o.kind === 'chief' && this.d.chief()?.worker === o.fresh))) {
-        this.pending.set(o.fresh!, { floor: o.floor, text: o.dead ? startDead(o.name) : start(o.kind, o.name) });
-        this.log(s, 'swapped');
-        const old = f.workers().find((w) => w.id === o.old);
-        // A stopped Chief the new office has started again goes too: there's another by now, and its work is kept.
-        if (old && (o.dead || (!isBusy(old.status) && !(await f.unsaved(old))))) await f.home(o.old);
+      if (here(o.fresh) && (this.named(s, o.fresh!) || (!here(o.old) && (o.kind === 'desk' || this.named(s, o.old))))) {
+        s.hiredAt = this.now();
+        this.swaps.set(o.kind, s); // the step that follows finishes it
       } else {
         // The new office has just started everyone again, the Chief that had stopped too. Its replacement never
         // had its chance, so if that Chief doesn't come up, another may be hired right away.
@@ -437,7 +512,8 @@ export class SwapRunner {
 
   /** Types what's waiting to whoever can take it now. */
   private deliver() {
-    for (const [id, m] of this.pending) {
+    const before = this.pending.size;
+    for (const [id, m] of [...this.pending]) {
       const f = this.d.floor(m.floor);
       const w = f?.workers().find((x) => x.id === id);
       if (!f || !w) {
@@ -449,11 +525,15 @@ export class SwapRunner {
       const err = f.prompt(id, m.text, () => {
         const still = f.workers().find((x) => x.id === id);
         const ok = !!still && still.lastInput?.at === typed && !still.paused && (atRest(still) || still.status === 'working');
-        if (!ok) this.pending.set(id, m); // someone was typing, or it asked something: next time
+        if (!ok) {
+          this.pending.set(id, m); // someone was typing, or it asked something: next time
+          this.save();
+        }
         return ok;
       });
       if (!err) this.pending.delete(id);
     }
+    if (this.pending.size !== before) this.save();
   }
 
   // --- Saying and keeping ---------------------------------------------------------------------------
@@ -464,7 +544,10 @@ export class SwapRunner {
   }
 
   private save(chiefAt?: number) {
-    this.d.record.save([...this.swaps.values()].map(({ kind, floor, old, name, fresh, dead }) => ({ kind, floor, old, name, ...(fresh ? { fresh } : {}), ...(dead ? { dead } : {}) })), chiefAt);
+    // Whoever has gone needs no rest.
+    const here = new Set(this.d.floors().flatMap((id) => this.d.floor(id)?.workers().map((w) => w.id) ?? []));
+    for (const id of Object.keys(this.d.record.rests)) if (!here.has(id)) delete this.d.record.rests[id];
+    this.d.record.save([...this.swaps.values()].map(({ kind, floor, old, name, fresh, dead }) => ({ kind, floor, old, name, ...(fresh ? { fresh } : {}), ...(dead ? { dead } : {}) })), chiefAt, [...this.pending].flatMap(([worker, m]) => (m.start ? [{ worker, floor: m.floor, ...m.start }] : [])));
   }
 
   private log(s: Swap, event: SwapLine['event'], reason?: string) {

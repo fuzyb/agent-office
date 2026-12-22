@@ -6,11 +6,20 @@ A Claude session costs more and works worse the longer it gets: every turn sends
 
 **⚙️ Settings → Workers → *Auto-swap***: a switch and two limits. It's saved in `.agent-office/auto-swap.json`, it's off until an admin turns it on, and only admins can set it, because it has the office hire and send home by itself.
 
+### Turning it on
+
+1. Update the office to a version that has it. In Icathos: top bar → **Update & restart** → type the short SHA it shows → **Update when idle**. An office run from a terminal: run the install line again and restart it.
+2. Open the office in a browser, signed in as an admin, on the Chief's floor.
+3. **⚙️ Settings → Workers → *Wake an idle Chief***: pick the Chief.
+4. **⚙️ Settings → Workers → *Auto-swap***: **On**. The limits can stay as they are.
+
+Without step 3, only the other desks are looked after. **Off** in step 4 stops all of it.
+
 ## When a worker is due
 
 Its size is the tokens sent with its session's **latest turn** (input, cache read and cache creation), from the end of its own session log. It's never an all-time total. The log is read asynchronously, 4 MB from its end at most.
 
-- **The Chief** at 250,000 tokens, **every other desk** at 200,000 (an admin can set 50,000 to 900,000), or at **80% of that session's own context window** when that's less. On a 200k window both are due at 160,000.
+- **The Chief** at 250,000 tokens, **every other desk** at 200,000 (an admin can set 100,000 to 900,000), or at **80% of that session's own context window** when that's less. On a 200k window both are due at 160,000.
 - **A coming compaction** makes it due at any size: Claude Code's `PreCompact` hook (`auto`), or a compaction in its log that no turn has followed yet. One from before the setting was last changed doesn't count.
 - **A desk whose pull request merged** is due at any size once it's at rest. With *go home once merged* on, it goes home instead.
 
@@ -44,12 +53,13 @@ There is only ever one Chief to wake, because the setting names one worker. If t
 
 ## Safety
 
-- Never in the middle of a turn, within two minutes of someone typing to it, or while it's paused, in a meeting or waiting on someone.
-- Never with uncommitted changes or unpushed commits. It's asked once more, then kept. Its worktree goes the way it does for anyone sent home: kept if it holds work.
-- One Chief swap at a time, and at most one an hour (for a stopped Chief, see above). One other desk at a time; a desk that was kept is left alone for an hour.
+- Never in the middle of a turn, within two minutes of someone typing to it, while someone has its terminal open and has typed there (or opened it) in the last 30 minutes, or while it's paused, in a meeting or waiting on someone.
+- Never with uncommitted changes or unpushed commits, commits left behind on a detached HEAD and other worktrees inside its own included. It's asked once more, then kept. Files git ignores (`.env`, build folders) don't count and go with the worktree, as for anyone sent home. Its worktree goes the way it does for anyone sent home: kept if it holds work.
+- One Chief swap at a time, and at most one an hour (for a stopped Chief, see above). One other desk at a time; a desk that was kept, or that has just taken over, is left alone for an hour. After 3 replacements in a row that didn't work out, a worker is left alone until an admin changes auto-swap's setting. One of those is a fresh worker that is past the limit before it has started: then the limit is too low.
 - Until the fresh one is ready, the old one stays at its desk. If that isn't within **10 minutes** of the hire, or anything else goes wrong, the fresh one goes home, the old one is told to carry on, and a notice says why. The last outcome also shows in ⚙️ Settings.
 - It holds while the worker's plan usage is unknown or used up, and while nobody can be hired (the worker limit, the budget, no free desk). The fresh worker needs a place of its own beside the old one, so an office always at its worker limit never swaps.
 - If the office stops in the middle of a swap, it undoes it when it's back, or finishes one whose wake-up had already moved.
+- If someone sends the old one home half-way, or an admin names the fresh Chief under *Wake an idle Chief*, the fresh one has the job and the swap is finished, not undone. The worker the wake-up is on is never sent home.
 - A worker with a running queue task or a review to give finishes that first. Shells, other agents than Claude Code, board agents and workers across repositories aren't swapped.
 
 While both Chiefs are at their desks, the [owner inbox](owner-inbox.md) holds its notes, as it does whenever there isn't exactly one Chief, and delivers them after.
@@ -58,7 +68,7 @@ A worker without a worktree of its own works in the project's checkout. Nothing 
 
 ## The log
 
-Every step is a line in `.agent-office/auto-swap-log.jsonl`: when, who, why, the size, the limit and the window, and why a worker was kept. Never what a worker wrote. A handoff passes to the next worker with keys, tokens and credential paths withheld.
+Every step is a line in `.agent-office/auto-swap-log.jsonl`: when, who, why, the size, the limit and the window, and why a worker was kept. Never what a worker wrote. A handoff passes to the next worker with what looks like a key, a token, a password or a credential path withheld. That goes by their shape, so it can miss one: the workers are told never to put one in.
 
 ## Where it is
 

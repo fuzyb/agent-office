@@ -16,8 +16,9 @@ export interface SessionTail {
    * now, never an all-time total. Right after a compaction, what that left.
    */
   tokens: number;
-  /** The model that turn ran on. */
+  /** The model that turn ran on, and when it was. */
   model?: string;
+  turnAt?: number;
   /** When Claude Code last compacted it by itself, if no turn has been answered since. */
   compactedAt?: number;
   /** Its last words, as written (not cleaned: see redact), and when. */
@@ -32,7 +33,7 @@ const time = (v: unknown) => {
 
 /** Reads `lines` from the last one back. `undefined` when they hold no context size. */
 export function readTail(lines: readonly string[]): SessionTail | undefined {
-  let size: Pick<SessionTail, 'tokens' | 'model' | 'compactedAt'> | undefined;
+  let size: Pick<SessionTail, 'tokens' | 'model' | 'turnAt' | 'compactedAt'> | undefined;
   let reply: SessionTail['reply'];
   for (let i = lines.length - 1; i >= 0 && !(size && reply); i--) {
     const line = lines[i];
@@ -54,7 +55,7 @@ export function readTail(lines: readonly string[]): SessionTail | undefined {
     const u = o.message?.usage;
     // Claude Code's own placeholder messages ("<synthetic>") carry no real usage.
     if (!size && u && typeof u === 'object' && model !== '<synthetic>') {
-      size = { tokens: num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens), ...(typeof model === 'string' ? { model } : {}) };
+      size = { tokens: num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens), ...(typeof model === 'string' ? { model } : {}), turnAt: time(o.timestamp) };
     }
     if (!reply) {
       const text = assistantText('claude', o);
