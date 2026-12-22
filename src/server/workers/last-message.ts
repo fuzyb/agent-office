@@ -70,6 +70,9 @@ const TOKENS = new RegExp(
     'sk-(?:ant-)?[A-Za-z0-9_-]{16,}', // Anthropic / OpenAI style keys
     'gh[pousr]_[A-Za-z0-9]{20,}', // GitHub tokens
     'github_pat_[A-Za-z0-9_]{20,}',
+    'npm_[A-Za-z0-9]{20,}',
+    'glpat-[A-Za-z0-9_-]{16,}', // GitLab
+    '[rs]k_(?:live|test)_[A-Za-z0-9]{10,}', // Stripe
     'xox[abprs]-[A-Za-z0-9-]{10,}', // Slack
     'AKIA[0-9A-Z]{16}', // AWS access key id
     'AIza[0-9A-Za-z_-]{30,}', // Google API key
@@ -78,19 +81,26 @@ const TOKENS = new RegExp(
   'g',
 );
 const PRIVATE_KEY = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
-const ASSIGNED = /\b(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|session|cookie|authorization)(\s*[:=]\s*)("[^"]*"|'[^']*'|\S+)/gi;
+const ASSIGNED = /\b(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|session[_-]?(?:id|key|token)|session(?=\s*=)|cookie|authorization)(\s*[:=]\s*)("[^"]*"|'[^']*'|\S+)/gi;
+/** The sign-in in a link: https://name:password@host. */
+const IN_LINK = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@]*:[^\s/@]+@/gi;
 const BEARER = /\b(bearer)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
 const CREDENTIAL_PATH = /\S*(?:\.claude[\\/]|\.codex[\\/]|auth\.json|\.credentials|(?<!\w)\.env(?:\.[\w-]+)?(?=$|[\s"'`),;:])|\.ssh[\\/]|id_rsa|id_ed25519|\.netrc|\.npmrc|\.git-credentials|gh[\\/]hosts\.yml)\S*/gi;
 
-/** The text as Icathos may show it: secrets and credential paths withheld, one line, bounded. */
-export function cleanSaid(raw: string): string {
-  let t = raw
+/** The text with secrets and credential paths withheld, its lines as they were. */
+export function redact(raw: string): string {
+  return raw
     .replace(PRIVATE_KEY, '[redacted]')
+    .replace(IN_LINK, '$1[redacted]@')
     .replace(TOKENS, '[redacted]')
     .replace(BEARER, '$1 [redacted]')
     .replace(ASSIGNED, '$1$2[redacted]')
     .replace(CREDENTIAL_PATH, '[path withheld]');
-  t = t.replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/** The text as Icathos may show it: secrets and credential paths withheld, one line, bounded. */
+export function cleanSaid(raw: string): string {
+  const t = redact(raw).replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim();
   return t.length > MAX_CHARS ? `${t.slice(0, MAX_CHARS - 1)}…` : t;
 }
 

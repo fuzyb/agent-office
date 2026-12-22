@@ -9,7 +9,8 @@ import type { PromptSource } from '../prompts.js';
 import type { GhAs } from '../signins.js';
 import type { ServiceOwner } from '../services.js';
 import { newTracker, scanSession, type Ledger } from '../usage.js';
-import { PtyHost, SCROLLBACK, type Adopted, type Pty } from '../ptys.js';
+import { PtyHost, SCROLLBACK, endCode, type Adopted, type Pty } from '../ptys.js';
+import { stopWorker } from '../stop-worker.js';
 import { configuredProvider, providerCommand, validateWorkerEffort, validateWorkerModel } from '../agents.js';
 import { ScrollbackStore, searchTerminal, terminalTail } from '../history.js';
 import { DSH_PROFILE_DEFAULT } from '../dsh.js';
@@ -397,18 +398,17 @@ export class WorkerManager {
     w.pty = undefined; // so the exit handler knows this worker is gone and stays quiet
     const session = w.dsh;
     w.dsh = undefined;
+    const asks = !cleanup && !!w.info.worktree && !w.info.meeting; // what's deleted by itself is only looked at once all of it has stopped
     try {
       session?.close();
-      proc?.kill();
-    } catch {
-      // already gone
-    }
+      if (!asks) proc?.kill();
+    } catch {} // already gone
     w.term?.dispose();
     this.scrollback.remove(id);
     this.drops.remove(id);
     this.events.remove(id, w.info);
     this.persist();
-    return this.worktrees.sendHome(w.info, cleanup, landed, landedRepos);
+    return this.worktrees.sendHome(w.info, cleanup, landed, landedRepos, asks && proc ? await stopWorker(proc) : '');
   }
 
   /**
@@ -510,7 +510,7 @@ export class WorkerManager {
   private typed(w: Worker, by: string): boolean {
     const now = Date.now();
     const last = w.info.lastInput;
-    if (last?.by === by && now - last.at < TYPED_REFRESH_MS) return false;
+    if (last?.by === by && !last.worker && now - last.at < TYPED_REFRESH_MS) return false;
     w.info.lastInput = { by, at: now };
     return true;
   }
@@ -520,11 +520,11 @@ export class WorkerManager {
   unpause(id: string): string | undefined { return clearPause(this.workers.get(id), (w) => (this.emitUpdate(w), this.persist())); }
 
   /** Types a prompt into the agent's input box and submits it; `by` is the person who sent it, if any. Every delivery comes here, so a paused worker takes no new turn (pause.ts). */
-  prompt(id: string, text: string, by?: string, stillMay?: () => boolean): string | undefined {
+  prompt(id: string, text: string, by?: string, stillMay?: () => boolean, fromWorker = false): string | undefined {
     const w = this.workers.get(id);
     if (!w) return 'No such worker';
     if (held(w.info)) return held(w.info);
-    if (w.checkout) return this.worktrees.holdPrompt(w, () => this.prompt(id, text, by, stillMay), (note) => this.events.toast(note, 'warn')); // still checking out: typed once it has started
+    if (w.checkout) return this.worktrees.holdPrompt(w, () => this.prompt(id, text, by, stillMay, fromWorker), (note) => this.events.toast(note, 'warn')); // still checking out: typed once it has started
     if (!w.dsh && !w.pty) return 'Worker is not running';
     const clean = text.replace(/\r\n?/g, '\n').trim();
     if (!clean) return 'Empty prompt';
@@ -537,7 +537,7 @@ export class WorkerManager {
     }
     w.info.activity = truncate(clean, 80);
     this.tasks.notePrompt(w, clean);
-    if (by) w.info.lastInput = { by, at: Date.now() };
+    if (by) w.info.lastInput = { by, at: Date.now(), ...(fromWorker ? { worker: true } : {}) };
     this.emitUpdate(w);
     return undefined;
   }
@@ -814,7 +814,7 @@ export class WorkerManager {
       w.unsaved = true;
       if (w.viewers.size) this.events.data(info.id, data, [...w.viewers.keys()]);
     });
-    proc.onExit(({ exitCode, error, lost }) => {
+    proc.onExit(({ error, lost, ...e }) => {
       if (w.pty === proc || !w.pty) adapter?.exited?.(this.handleOf(w), workerCwd(this.dir, info)); // not for a run it has since replaced
       if (w.pty !== proc || this.workers.get(info.id) !== w) return;
       w.pty = undefined;
@@ -833,10 +833,10 @@ export class WorkerManager {
       // ever starts. Start a fresh one rather than leave the worker asleep.
       if (adapter?.freshIfResumeFails && resumeSessionId && info.status === 'starting' && !this.closing) {
         this.events.toast(`${info.name}'s last conversation couldn't be resumed — starting a fresh one`, 'warn');
-        this.launch(w, undefined, undefined);
-        return;
+        w.forgotAt = Date.now(); // it knows nothing of what it was doing, nor its brief (chief-rescue.ts)
+        return void this.launch(w, undefined, undefined);
       }
-      info.exitCode = exitCode;
+      const exitCode = (info.exitCode = endCode(e));
       clockWork(info, 'exited');
       this.ctx.markStatus(w, 'exited'); // a turn cut off here ends now, as crashed
       const hint = info.kind === 'shell' ? ' — press R to restart' : info.sessionId ? ' — press R to resume' : '';

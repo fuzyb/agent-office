@@ -13,6 +13,7 @@ import { agentFields, choiceLabel, officeChoice } from './provider';
 import { openPromptEditor, rewrittenPrompts } from './prompts';
 import { outsideSetting } from './settings-sky';
 import { choiceRow } from './settings-rows';
+import { autoSwapSetting } from './settings-auto-swap';
 import { chiefWakeSetting } from './settings-chief-wake';
 
 const VIEWS: [ViewMode, string, string][] = [
@@ -419,6 +420,8 @@ export function openSettings(net: Net, settings: Settings, onChange: (s: Setting
   paintLeave();
   // Whether the office wakes an idle Chief while its floor has work open, for everyone.
   const chiefWake = chiefWakeSetting(net);
+  // Whether it replaces a worker whose session has grown long.
+  const autoSwap = autoSwapSetting(net);
 
   // Where the elevator clones new projects on the office's machine. Admins move it.
   const dirInput = h('input', { type: 'text', placeholder: '~/Workspace', 'aria-label': 'Workspace folder', spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement;
@@ -488,6 +491,7 @@ export function openSettings(net: Net, settings: Settings, onChange: (s: Setting
       setting('Worker limit', 'office', limitRow, limitNote),
       setting('Workers whose pull request merged', 'office', leaveRow, leaveNote),
       setting('Wake an idle Chief', 'office', chiefWake.row, chiefWake.note),
+      setting('Auto-swap', 'office', autoSwap.row, autoSwap.note),
       setting('Prompts', 'office', promptsOpen, promptsNote),
     ],
   };
@@ -544,6 +548,7 @@ export function openSettings(net: Net, settings: Settings, onChange: (s: Setting
       offMap();
       offLeave();
       chiefWake.off();
+      autoSwap.off();
       offLimit.forEach((off) => off());
       offDir.forEach((off) => off());
       offPrompts.forEach((off) => off());

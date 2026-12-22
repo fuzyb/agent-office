@@ -15,7 +15,7 @@ export const WORKTREES_DIR = path.join('.agent-office', 'worktrees');
 export const BRANCH_PREFIX = 'office/';
 /** A fetch this recent is fresh enough for the next worktree: a burst of hires shares one. */
 const FETCH_FRESH_MS = 15_000;
-const FETCH_TIMEOUT_MS = 15_000;
+export const FETCH_TIMEOUT_MS = 15_000;
 /** How long a new worktree's files may take to check out (createStarted): a big repository on a busy disk takes a while. */
 export const CHECKOUT_TIMEOUT_MS = 10 * 60_000;
 /** What the office writes into a worker's workspace (see WorkerInfo.repos), besides the worktrees. */
@@ -47,7 +47,7 @@ export class Worktrees {
   /** The last fetch's error, so the office's log says it once rather than on every hire. */
   private fetchError?: string;
 
-  constructor(private dir: string) {
+  constructor(readonly dir: string) {
     this.root = real(dir);
   }
 
@@ -265,6 +265,17 @@ export class Worktrees {
     }
   }
 
+  /** The commit `ref` is at, or '' when there's no such ref. Throws when git couldn't say: a failed look isn't an empty one. */
+  async commitOf(ref: string, cwd?: string): Promise<string> {
+    try {
+      return await this.git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], cwd);
+    } catch (err) {
+      const e = err as { code?: unknown; stderr?: unknown };
+      if (e.code === 1 && !String(e.stderr ?? '').trim()) return ''; // how --quiet says it isn't there
+      throw err;
+    }
+  }
+
   /** Whether a branch is still there: not once it's deleted, or renamed (`git branch -m`). */
   async hasBranch(branch: string): Promise<boolean> {
     return this.git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]).then(() => true, () => false);
@@ -300,13 +311,20 @@ export class Worktrees {
     const exists = !!abs && existsSync(abs);
     const state: WorktreeState = { exists, dirty: 0, ahead: 0, unpushed: 0 };
     try {
-      if (exists) state.dirty = (await this.git(['status', '--porcelain'], abs)).split('\n').filter(Boolean).length;
+      // New files too, whatever the repository's settings hide.
+      if (exists) state.dirty = (await this.git(['status', '--porcelain', '--untracked-files=all'], abs)).split('\n').filter(Boolean).length;
+      const nested = exists ? await this.nestedIn(abs) : 0;
+      if (nested) state.nested = nested;
       // A commit this checkout never fetched (GitHub updated the branch itself) can't be left out.
       const known = landed && /^[0-9a-f]{40,64}$/.test(landed) && (await this.git(['cat-file', '-e', `${landed}^{commit}`]).then(() => true, () => false));
       // The office's own branch, when the worker has moved to another, holds its work too.
-      const made = wt.made && wt.made !== wt.branch && (await this.hasBranch(wt.made)) ? [wt.made] : [];
+      const made = wt.made && wt.made !== wt.branch && (await this.commitOf(`refs/heads/${wt.made}`)) ? [wt.made] : [];
+      // So does whatever it has checked out, which on a detached HEAD is on no branch at all.
+      const head = exists ? await this.commitOf('HEAD', abs) : '';
       // On no remote and not in the project's own checkout either: what deleting the branch would lose.
-      state.unpushed = Number(await this.git(['rev-list', '--count', wt.branch, ...made, '--not', 'HEAD', '--remotes', ...(known ? [landed] : [])]));
+      state.unpushed = Number(await this.git(['rev-list', '--count', wt.branch, ...made, ...(head ? [head] : []), '--not', 'HEAD', '--remotes', ...(known ? [landed] : [])]));
+      const left = exists ? await this.leftBehind(abs) : [];
+      if (left.length) state.unpushed += Number(await this.git(['rev-list', '--count', ...left, '--not', 'HEAD', '--branches', '--remotes', ...(known ? [landed] : [])]));
       state.ahead = Number(await this.git(['rev-list', '--count', wt.branch, ...made, '--not', wt.base ?? 'HEAD']).catch(() => state.unpushed));
     } catch (err) {
       state.error = gitError(err);
@@ -314,7 +332,32 @@ export class Worktrees {
     return state;
   }
 
-  /** Deletes the worktree folder, and the branch too for 'all'. Returns what went wrong, if anything. */
+  /** How many other worktrees of this repository are inside this one's folder: an agent's own helpers make them there, and they'd go with it. */
+  async nestedIn(abs: string): Promise<number> {
+    const real = (p: string) => {
+      const r = realpathSync.native(p);
+      return (process.platform === 'win32' ? r.toLowerCase() : r) + path.sep;
+    };
+    const paths = (await this.git(['worktree', 'list', '--porcelain'])).split('\n').flatMap((l) => (l.startsWith('worktree ') ? [l.slice(9).trim()] : []));
+    const outer = real(abs);
+    return paths.filter((p) => existsSync(p)).map(real).filter((p) => p !== outer && p.startsWith(outer)).length;
+  }
+
+  /**
+   * The commits a worktree made on a detached HEAD and then left by checking something else out: only its own
+   * reflog knows them, and that goes with it. One it merely looked at doesn't count, nor what a rebase or an
+   * amend replaced. Throws when its reflog can't be read.
+   */
+  async leftBehind(abs: string): Promise<string[]> {
+    const log = (await this.git(['log', '-g', '--format=%H %gs', 'HEAD', '--'], abs)).split('\n');
+    const left = log.flatMap((line, i) => {
+      const from = /^\w+ checkout: moving from ([0-9a-f]{40,64}) to /.exec(line)?.[1];
+      return from && log[i + 1] && !/^\w+ checkout: /.test(log[i + 1]) ? [from] : [];
+    });
+    return [...new Set(left)];
+  }
+
+  /** Deletes the worktree folder, and the branch too for 'all', whatever they hold: for whoever chose that. Returns what went wrong, if anything. */
   async remove(wt: WorktreeRef, cleanup: 'worktree' | 'all'): Promise<string | undefined> {
     try {
       if (wt.path) {
@@ -425,7 +468,7 @@ export class Worktrees {
     );
   }
 
-  private async git(args: string[], cwd = this.dir, timeout = 60_000): Promise<string> {
+  async git(args: string[], cwd = this.dir, timeout = 60_000): Promise<string> {
     const { stdout } = await execFileP('git', args, { cwd, encoding: 'utf8', timeout, maxBuffer: 16 * 1024 * 1024 });
     return stdout.trim();
   }
@@ -452,6 +495,7 @@ export function describeWork(s: WorktreeState): string {
   const parts: string[] = [];
   if (s.dirty) parts.push(`${s.dirty} uncommitted change${s.dirty === 1 ? '' : 's'}`);
   if (s.unpushed) parts.push(`${s.unpushed} unpushed commit${s.unpushed === 1 ? '' : 's'}`);
+  if (s.nested) parts.push(`${s.nested} other worktree${s.nested === 1 ? '' : 's'} inside it`);
   return parts.join(', ');
 }
 

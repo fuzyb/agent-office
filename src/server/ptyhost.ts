@@ -11,7 +11,7 @@ import net from 'node:net';
 import * as pty from '@lydell/node-pty';
 import headless from '@xterm/headless';
 import serialize from '@xterm/addon-serialize';
-import { PTY_PROTOCOL, SCROLLBACK, readMessages, type FromHost, type SpawnOpts, type ToHost } from './ptys.js';
+import { PTY_PROTOCOL, SCROLLBACK, endCode, readMessages, type FromHost, type SpawnOpts, type ToHost } from './ptys.js';
 import { screenSnapshot } from './screen.js';
 
 /** How long terminals keep running with no office connected before the host gives up on it. */
@@ -112,7 +112,8 @@ function spawn(id: string, opts: SpawnOpts) {
     if (s.held) s.held.push(data);
     else send({ t: 'data', id, data });
   });
-  proc.onExit(({ exitCode }) => {
+  proc.onExit((e) => {
+    const exitCode = endCode(e);
     s.exitCode = exitCode;
     if (s.attached && !s.held) {
       send({ t: 'exit', id, exitCode });

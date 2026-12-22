@@ -52,7 +52,7 @@ function office(owner: OwnerState) {
   const floor = { id: 'f1', def: { name: 'Floor' }, project: { agentProviders: ['claude'] }, workers };
   const clients = new Map<string, ReturnType<typeof client>>();
   const ctx = {
-    cfg: { trustProxy: false },
+    cfg: { trustProxy: false, dataDir: path.join(tmpdir(), 'no-such-office') },
     accounts: { owner, get: () => undefined, sharedPassword: true, state: () => ({}) },
     clients,
     floors: new Map([['f1', floor]]),

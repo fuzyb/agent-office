@@ -123,6 +123,11 @@ export class Webhook {
     return this.post({ kind: 'test', title: `🔔 ${by} connected ${this.project()} to this channel`, detail: 'Workers that need input or finish will show up here.' });
   }
 
+  /** Something about the office itself that its owner should hear of, there or not. */
+  notice(title: string) {
+    if (this.saved) void this.post({ kind: 'notice', title: oneLine(title, 400) });
+  }
+
   stop() {
     for (const id of [...this.pending.keys()]) this.cancel(id);
   }
@@ -141,7 +146,7 @@ export class Webhook {
     return this.post({ kind: status, title: `${what} in ${this.project(w.id)}${task}`, detail: detail ? oneLine(detail, 300) : undefined, worker: w });
   }
 
-  private post(msg: { kind: Alert | 'test'; title: string; detail?: string; worker?: WorkerInfo }): Promise<string | undefined> {
+  private post(msg: { kind: Alert | 'test' | 'notice'; title: string; detail?: string; worker?: WorkerInfo }): Promise<string | undefined> {
     if (!this.saved) return Promise.resolve('No webhook is set');
     if (this.backlog >= MAX_BACKLOG) return Promise.resolve('Too many messages are waiting to be posted');
     const saved = this.saved;
@@ -158,7 +163,7 @@ export class Webhook {
     return run;
   }
 
-  private async send(saved: Saved, msg: { kind: Alert | 'test'; title: string; detail?: string; worker?: WorkerInfo }): Promise<string | undefined> {
+  private async send(saved: Saved, msg: { kind: Alert | 'test' | 'notice'; title: string; detail?: string; worker?: WorkerInfo }): Promise<string | undefined> {
     const url = new URL(saved.url);
     const kind = webhookKind(url);
     let body: unknown;

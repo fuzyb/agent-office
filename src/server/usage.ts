@@ -96,6 +96,10 @@ export interface UsageTracker {
   at?: number;
   /** The model the session's own latest message ran on (not a subagent's). */
   model?: string;
+  /** The session's context window in tokens, as its hooks report it (see auto-swap.ts). */
+  window?: number;
+  /** When Claude Code last said it was about to compact the session by itself. Not kept across a restart. */
+  compactAt?: number;
 }
 
 export const newTracker = (): UsageTracker => ({ files: {}, since: zeroUsage() });
@@ -126,6 +130,7 @@ export function restoreTracker(saved: any): UsageTracker {
   t.since = asUsage(saved.since) ?? zeroUsage();
   if (num(saved.at)) t.at = saved.at;
   if (isModelId(saved.model)) t.model = saved.model;
+  if (num(saved.window)) t.window = saved.window;
   return t;
 }
 

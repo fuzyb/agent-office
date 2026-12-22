@@ -42,6 +42,8 @@ function writeHookSettings(dataDir: string): string {
     ['PreToolUse', undefined],
     ['PostToolUse', undefined],
     ['PostToolUseFailure', undefined],
+    // About to compact the conversation: auto-swap's cue to replace the worker (auto-swap.ts). Only told, never held up.
+    ['PreCompact', undefined],
   ];
   // Minimal VPS images sometimes lack curl; the office's own node binary is always there.
   const nodeHook = path.join(dataDir, 'hook.cjs');
@@ -128,8 +130,11 @@ function claudeHook(h: WorkerHandle, event: string, payload: any): boolean {
   }
   if (typeof payload?.transcript_path === 'string' && payload.transcript_path !== h.tracker.transcript) {
     h.tracker.transcript = payload.transcript_path;
+    h.tracker.compactAt = undefined; // another conversation
     h.persist();
   }
+  const window = payload?.context_window?.context_window_size;
+  if (typeof window === 'number' && Number.isFinite(window) && window >= 100_000) h.tracker.window = window;
   h.scheduleScan();
   switch (event) {
     case 'SessionStart':
@@ -180,6 +185,10 @@ function claudeHook(h: WorkerHandle, event: string, payload: any): boolean {
       break;
     case 'Stop':
       h.setStatus('done');
+      break;
+    case 'PreCompact':
+      // Its status stays: an idle session is compacted too.
+      if (payload?.trigger === 'auto') h.tracker.compactAt = now;
       break;
   }
   return true;

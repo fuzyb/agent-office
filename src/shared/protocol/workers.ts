@@ -85,6 +85,8 @@ export interface WorkerInfo {
   title?: string;
   sessionId?: string;
   exitCode?: number;
+  /** When its process ended, while it's `exited`. */
+  exitedAt?: number;
   cols: number;
   rows: number;
   /** Names of people currently viewing the terminal. */
@@ -100,7 +102,7 @@ export interface WorkerInfo {
   /** Reported session tokens and cost, when the provider supplies them (agents only). */
   usage?: Usage;
   /** Who last typed into its terminal (or sent it a prompt), and when. */
-  lastInput?: { by: string; at: number };
+  lastInput?: { by: string; at: number; /** Another worker sent it, not a person. */ worker?: true };
   /** The meeting it was called to, for a worker at the meeting room's table (see Meeting). */
   meeting?: string;
   /**
@@ -156,6 +158,8 @@ export interface WorktreeState {
   ahead: number;
   /** Commits only its branch has: on no remote, and not in the office's own checkout. */
   unpushed: number;
+  /** Other worktrees inside its folder, which would go with it. */
+  nested?: number;
   /** Set when git couldn't tell, e.g. the branch is gone. */
   error?: string;
   /** A worker across repositories: each worktree's own state, its own floor's first. The fields above add them up. */

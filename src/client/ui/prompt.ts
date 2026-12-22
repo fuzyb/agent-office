@@ -325,6 +325,10 @@ function describeState(s: WorktreeState, branch: string, prefix = ''): { lines: 
     lines.push(`⚠️ ${prefix}${plural(s.dirty, 'uncommitted change')} in the worktree — deleting it loses them.`);
     risky = true;
   }
+  if (s.nested) {
+    lines.push(`⚠️ ${prefix}${plural(s.nested, 'other worktree')} inside its folder — deleting it takes them along.`);
+    risky = true;
+  }
   if (s.unpushed) {
     lines.push(`⚠️ ${prefix}${plural(s.unpushed, 'commit')} on ${branch} that no remote has — deleting the branch loses them.`);
     risky = true;
