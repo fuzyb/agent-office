@@ -97,11 +97,28 @@ export interface OpenSwap {
   name: string;
   /** The fresh worker, once it's hired. */
   fresh?: string;
+  /** The old one is a Chief that stopped and couldn't be started again (chief-rescue.ts). */
+  dead?: true;
+}
+
+/** A Chief that has stopped, as it's kept on disk: how often the office has tried, and not before when it tries again. */
+export interface SavedRescue {
+  floor: string;
+  worker: string;
+  tries: number;
+  next: number;
+  /** The notice has gone out. */
+  told?: true;
+  /** Its conversation couldn't be resumed, and what runs now knows nothing. */
+  blank?: true;
+  /** When the office stopped trying. */
+  gaveUp?: number;
 }
 
 /** One line of the swap log. Ids, names, numbers and the office's own words: never what a worker wrote. */
 export interface SwapLine {
-  event: 'started' | 'hired' | 'swapped' | 'kept';
+  /** The last four are a stopped Chief's: being started again, answering again, neither that nor replacing it worked, or a person stopped it. */
+  event: 'started' | 'hired' | 'swapped' | 'kept' | 'resuming' | 'resumed' | 'failed' | 'left';
   kind: 'chief' | 'desk';
   floor: string;
   old: { id: string; name: string };
@@ -111,13 +128,16 @@ export interface SwapLine {
   tokens: number;
   limit: number;
   window: number;
-  /** Why the old one was kept. */
+  /** Why the old one was kept, or what became of a stopped Chief. */
   reason?: string;
 }
 
-/** What the swaps leave on disk: the log (auto-swap-log.jsonl), the ones under way and when a Chief's last began (auto-swap-run.json). */
+/** What the swaps leave on disk: the log (auto-swap-log.jsonl), the ones under way, when a Chief's last began, and a stopped Chief's tries (auto-swap-run.json). */
 export class SwapRecord {
   chiefAt = 0;
+  /** When a stopped Chief's replacement was last hired. */
+  deadAt = 0;
+  rescue?: SavedRescue;
   open: OpenSwap[] = [];
   private run: string;
   private file: string;
@@ -126,8 +146,13 @@ export class SwapRecord {
     this.run = path.join(dataDir, 'auto-swap-run.json');
     this.file = path.join(dataDir, 'auto-swap-log.jsonl');
     try {
-      const s = JSON.parse(readFileSync(this.run, 'utf8')) as { chiefAt?: unknown; open?: unknown };
+      const s = JSON.parse(readFileSync(this.run, 'utf8')) as { chiefAt?: unknown; deadAt?: unknown; open?: unknown; rescue?: Partial<SavedRescue> };
       if (typeof s.chiefAt === 'number') this.chiefAt = s.chiefAt;
+      if (typeof s.deadAt === 'number') this.deadAt = s.deadAt;
+      const r = s.rescue;
+      if (typeof r?.floor === 'string' && typeof r.worker === 'string' && Number.isSafeInteger(r.tries) && r.tries! >= 0 && typeof r.next === 'number') {
+        this.rescue = { floor: r.floor, worker: r.worker, tries: r.tries!, next: r.next, ...(r.told === true ? { told: true } : {}), ...(r.blank === true ? { blank: true } : {}), ...(typeof r.gaveUp === 'number' ? { gaveUp: r.gaveUp } : {}) };
+      }
       if (Array.isArray(s.open)) this.open = s.open.filter((o) => (o?.kind === 'chief' || o?.kind === 'desk') && [o.floor, o.old, o.name].every((v) => typeof v === 'string'));
     } catch {
       // no swap yet
@@ -137,8 +162,18 @@ export class SwapRecord {
   save(open: OpenSwap[], chiefAt = this.chiefAt) {
     this.open = open;
     this.chiefAt = chiefAt;
+    this.write();
+  }
+
+  keepRescue(rescue: SavedRescue | undefined) {
+    this.rescue = rescue;
+    this.write();
+  }
+
+  private write() {
+    const { chiefAt, deadAt, open, rescue } = this;
     try {
-      writeFileSync(this.run, JSON.stringify({ chiefAt, open }), { mode: 0o600 });
+      writeFileSync(this.run, JSON.stringify({ chiefAt, deadAt, open, rescue }), { mode: 0o600 });
     } catch {
       // disk issues shouldn't take the office down
     }

@@ -53,7 +53,7 @@ export function autoSwapSetting(net: Net): { row: HTMLElement; note: HTMLElement
     }
     const chief = store.chiefWake.on ? `The Chief is ${store.chiefWake.name ?? 'the worker'} named under Wake an idle Chief.` : 'No Chief is named under Wake an idle Chief, so only the other desks are swapped.';
     const now = on
-      ? `A Claude worker whose session grows past its limit, or past 80% of its own context window if that’s less, or that Claude Code is about to compact, hands off and is replaced by a fresh one on the same model. So is a desk whose pull request merged. The old one goes home only once the new one says it’s ready and everything is pushed. ${chief}`
+      ? `A Claude worker whose session grows past its limit, or past 80% of its own context window if that’s less, or that Claude Code is about to compact, hands off and is replaced by a fresh one on the same model. So is a desk whose pull request merged. The old one goes home only once the new one says it’s ready and everything is pushed. ${chief}${store.chiefWake.on ? ' If it stops while work is open, the office starts it again, or replaces it when that fails.' : ''}`
       : 'A Claude worker’s session gets slower and costs more as it grows. Turned on, the office replaces a long one with a fresh one that takes over from its handoff.';
     note.textContent = `${now} It hires by itself, so only admins set it${by ? `; set by ${by}${at ? ` ${timeAgo(at)}` : ''}` : ''}.${last ? ` Last: ${last.text} (${timeAgo(last.at)}).` : ''}`;
   };

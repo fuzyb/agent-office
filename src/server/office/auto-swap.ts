@@ -5,6 +5,7 @@ import { SwapRecord } from '../auto-swap.js';
 import type { Floor } from '../floor.js';
 import { SessionTails } from '../session-tail.js';
 import { SwapRunner, type SwapFloor } from '../swap-runner.js';
+import { openWork } from '../chief-wake.js';
 import { describeWork } from '../worktrees.js';
 import type { Ctx } from './context.js';
 import { usageHeld } from './usage-held.js';
@@ -66,13 +67,16 @@ function swapFloor(ctx: Ctx, f: Floor, tails: SessionTails): SwapFloor {
       const state = await f.workers.inspectWorktree(w.id);
       return state ? describeWork(state) : '';
     },
+    openWork: (chief) => openWork(f.github.pulls.items, f.queue.state().tasks, f.workers.list(), chief),
+    resume: (id, prompt) => f.workers.resume(id, prompt),
     limited: (w) => usageHeld(ctx, w, f.id),
     full: () => ctx.ledger.hiringPaused || ctx.machine.full() || (seat() ? undefined : 'every desk and bean bag is taken'),
     prompt: (id, text, stillMay) => f.workers.prompt(id, text, undefined, stillMay),
-    hire: async (old, prompt) => {
+    hire: async (old, prompt, stillMay) => {
       // As any hire (hooks/office-workers.ts): from what's on GitHub now, on the old one's own account, with its label.
       if (old.worktree) await f.workers.fetchBase();
       const desk = seat();
+      if (!stillMay()) return 'something changed meanwhile';
       if (!ctx.floors.has(f.id) || !desk) return 'no desk is free';
       const names = new Set(f.workers.list().map((w) => w.name));
       const name = nextName(old.name, (n) => names.has(n));
@@ -84,11 +88,15 @@ function swapFloor(ctx: Ctx, f: Floor, tails: SessionTails): SwapFloor {
       const url = old.pr?.number === open.number ? old.pr.url : f.github.pulls.items.find((p) => p.number === open.number)?.url;
       if (url) f.workers.linkPr(fresh, { number: open.number, url });
     },
-    home: async (id) => {
+    home: async (id, quiet) => {
       const { note, error } = await f.sendHome(id);
-      if (note) ctx.toastFloor(f, note);
+      if (note && !quiet) ctx.toastFloor(f, note);
       if (error) ctx.toastFloor(f, error, 'warn');
     },
     note: (text, level) => ctx.toastFloor(f, text, level),
+    alert: (text) => {
+      ctx.toastFloor(f, text, 'warn');
+      ctx.webhook.notice(text);
+    },
   };
 }

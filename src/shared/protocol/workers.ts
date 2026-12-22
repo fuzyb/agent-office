@@ -85,6 +85,8 @@ export interface WorkerInfo {
   title?: string;
   sessionId?: string;
   exitCode?: number;
+  /** When its process ended, while it's `exited`. */
+  exitedAt?: number;
   cols: number;
   rows: number;
   /** Names of people currently viewing the terminal. */

@@ -38,6 +38,20 @@ export function forHandover(text: string): string {
   return clean.length > HANDOFF_MAX ? `${clean.slice(0, HANDOFF_MAX - 1)}…` : clean;
 }
 
+/** What a Chief that stopped leaves its replacement: the handoff in its last reply, else that reply. */
+export function lastWords(reply: string): string | undefined {
+  const text = handoffIn(reply);
+  if (text) return text;
+  const said = forHandover(reply);
+  return said ? `It gave no handoff. The last thing it said was:\n\n${said}` : undefined;
+}
+
+/** The handoff a worker was itself hired with by an earlier swap. */
+export function handoffGiven(prompt: string | undefined): string | undefined {
+  const from = prompt?.indexOf(HANDOFF) ?? -1;
+  return from < 0 ? undefined : forHandover(prompt!.slice(from + HANDOFF.length)) || undefined;
+}
+
 /** Whether a reply says the new worker is ready: READY on a line of its own. */
 export const saysReady = (reply: string): boolean => /^[\s*#_`>-]*READY[\s*#_`!.-]*$/m.test(reply);
 
@@ -61,6 +75,24 @@ export function takeOver(kind: SwapKind, old: { name: string; prompt?: string; b
     HANDOFF,
     handoff,
   ].join('\n\n');
+}
+
+/** What the replacement of a Chief that stopped is hired with. It only reads too: until it says it's ready, it isn't the Chief. */
+export function takeOverDead(old: { name: string; prompt?: string }, words: string | undefined): string {
+  const given = handoffGiven(old.prompt);
+  return [
+    `You're taking over from ${old.name}, the Chief, whose session has stopped and couldn't be started again. For now only read: your standing brief, what it left below, and issue #26. Change nothing, message nobody and start no work. When you know where things stand, end your turn with a reply whose last line is only READY. The office then makes you the Chief and tells you to start.`,
+    BRIEF,
+    standingBrief(old.prompt) || '(none was written down: go by issue #26)',
+    HANDOFF,
+    [words, given && `${words ? 'Before that, it' : 'It left no last words. It'} had been given this handoff itself, which may be out of date:\n\n${given}`].filter(Boolean).join('\n\n') || '(it left none: go by issue #26)',
+  ].join('\n\n');
+}
+
+/** Tells the replacement of a stopped Chief to start. `kept`: the work only its worktree holds, and where that is. */
+export function startDead(name: string, kept?: { work: string; path: string; branch: string }): string {
+  const left = kept ? `\n\n${name} left work that is on no remote (${kept.work}), so the office kept its worktree \`${kept.path}\` and its branch \`${kept.branch}\`. See to that first.` : '';
+  return `${name} had stopped and couldn't be started again, so you're the Chief now. ${WAKE_PROMPT}.${left}`;
 }
 
 /** Tells the fresh worker to start. `late`: what its predecessor said after its handoff. */

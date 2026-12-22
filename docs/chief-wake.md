@@ -16,7 +16,7 @@ If that worker is sent home, or its floor closes, nothing is woken until an admi
 
 Once a minute the office looks at the named Chief. It sends the prompt when all of these hold:
 
-- The Chief is **at rest**: its turn ended (status *idle* or *done*). A Chief that is starting, working, waiting on someone, exited, offline, paused or at the meeting table is left alone.
+- The Chief is **at rest**: its turn ended (status *idle* or *done*). A Chief that is starting, working, waiting on someone, exited, offline, paused or at the meeting table is left alone. (With [Auto-swap](auto-swap.md) on, one that stopped is started again.)
 - It has been at rest for **12 minutes**, with **nobody typing** in its terminal in that time. The wake lands 12 to 13 minutes after the Chief came to rest. At the Enter, the paste is cleared instead of submitted if someone typed, the Chief is no longer at rest, or the switch changed.
 - **Its own floor** has **work open**: an open or draft pull request, a queue task not done, or another worker starting, working or waiting on someone. Open work on any other floor doesn't count.
 - Its **plan usage** doesn't hold it: the same reading the owner inbox uses (`src/server/office/usage-held.ts`). Unknown or used-up usage holds it.

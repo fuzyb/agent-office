@@ -833,8 +833,8 @@ export class WorkerManager {
       // ever starts. Start a fresh one rather than leave the worker asleep.
       if (adapter?.freshIfResumeFails && resumeSessionId && info.status === 'starting' && !this.closing) {
         this.events.toast(`${info.name}'s last conversation couldn't be resumed — starting a fresh one`, 'warn');
-        this.launch(w, undefined, undefined);
-        return;
+        w.forgotAt = Date.now(); // it knows nothing of what it was doing, nor its brief (chief-rescue.ts)
+        return void this.launch(w, undefined, undefined);
       }
       info.exitCode = exitCode;
       clockWork(info, 'exited');

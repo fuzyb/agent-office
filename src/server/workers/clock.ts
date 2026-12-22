@@ -9,6 +9,8 @@ export function workedMs(info: WorkerInfo, now = Date.now()): number | undefined
 
 /** Keeps count of how long a worker has worked (WorkerInfo.workedMs) as it goes from its status into `next`. */
 export function clockWork(info: WorkerInfo, next: WorkerStatus, now = Date.now()) {
+  // And of when it stopped (its process ended, or never started), for whoever wonders why it did.
+  info.exitedAt = next === 'exited' ? now : undefined;
   if (next === 'working') {
     info.workingSince ??= now;
     return;

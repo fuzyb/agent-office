@@ -190,6 +190,29 @@ test('the office hires the same model, account and label, passes on an open pull
   assert.equal(autoSwap.state().last?.ok, false);
 });
 
+test("a stopped Chief is resumed the office's own way, and when that and hiring fail the floor and the team's channel hear of it", async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_700_000_000_000 });
+  const chief = { id: 'c', kind: 'agent', provider: 'claude', name: 'Boss', deskId: 'desk-1', status: 'exited', exitCode: 1, sessionId: 's', viewers: [], prompt: 'brief' } as unknown as WorkerInfo;
+  const resumed: unknown[] = [];
+  const said: string[] = [];
+  const f = {
+    id: 'f', plan: { wing: 0 }, landed: () => undefined, github: { pulls: { items: [{ number: 1, state: 'OPEN' }] } }, queue: { state: () => ({ tasks: [] }) }, qa: { store: { assignments: [] } },
+    workers: { list: () => [chief], deskOccupied: () => false, ownerOf: () => undefined, icathos: { session: () => ({ refs: [] }) }, resume: (...a: unknown[]) => (resumed.push(a), 'its worktree is gone') },
+  };
+  const autoSwap = new AutoSwap(folder(t), () => {});
+  autoSwap.set({ on: true }, 'Ada');
+  const ctx = { cfg: { dataDir: folder(t) }, autoSwap, chiefWake: { target: () => ({ floor: 'f', worker: 'c', name: 'Boss' }) }, floors: new Map([['f', f]]), leaveOnMerge: {}, ledger: {}, machine: { full: () => 'The office is full' }, limits: { state: { at: 1, windows: [{ pct: 5 }] } }, toastFloor: (_f: unknown, x: string) => void said.push(`floor: ${x}`), webhook: { notice: (x: string) => void said.push(`channel: ${x}`) } } as any;
+  const runner = startAutoSwap(ctx);
+  t.after(() => runner.stop());
+  await runner.tick();
+  assert.deepEqual(resumed, []);
+  t.mock.timers.setTime(1_700_000_000_000 + 3 * 60_000);
+  await runner.tick();
+  assert.deepEqual(resumed, [['c', 'Read issue #26 and continue']]);
+  assert.equal(said.length, 2);
+  for (const [i, to] of ['floor', 'channel'].entries()) assert.match(said[i], new RegExp(`^${to}: .*Boss is down.*worktree is gone.*office is full`));
+});
+
 test('commits on a detached HEAD count as unpushed work', async (t) => {
   const root = folder(t);
   const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });

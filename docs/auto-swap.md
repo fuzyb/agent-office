@@ -26,11 +26,27 @@ The window is the one Claude Code's hooks report. Until they have, a turn over 2
 
 The fresh one is named after the old one: *Mochi*, *Mochi 2*, *Mochi 3*.
 
+## A Chief that has stopped
+
+A Chief whose process has ended can't be woken, asked or swapped. With auto-swap on, the office looks after that too, for the worker named under *Wake an idle Chief* and nobody else, while its floor has work open.
+
+1. Once it has been down for 2 minutes, the office **resumes** it, as **R** at its desk does, with the wake-up prompt. It counts as back once it has taken a turn.
+2. If the resume fails, if it hasn't taken a turn within **5 minutes** (it sits at a login, say), or if its conversation couldn't be resumed and it came up empty, the office **replaces** it: a fresh one on the same model, with its brief and its last handoff (else its last reply, and the handoff it was itself hired with). Once that one says `READY`, the wake-up moves to it, and only then does the old one go home. Uncommitted or unpushed work keeps its worktree and branch, and the new Chief is told where they are. A Chief that keeps stopping though every resume works is replaced the third time.
+3. Only when **both** fail is there a notice: on the floor, in ⚙️ Settings, and in the team's Slack or Discord channel if one is set. A recovery that worked is only in the log.
+
+**One a person stopped is left alone.** The office has no stop button, so it can't know for certain. It takes the safe side: a Chief that is paused or was sent home, one that quit cleanly (exit code 0, as after `/exit`), and one a person was typing to in the 2 minutes before it stopped are all left as they are, with a line in the log. So a Chief that crashes right after someone typed to it stays down until somebody presses **R**. A stop isn't remembered across an office restart: the office starts everyone again then, as it always has.
+
+**Tries are bounded:** at most 5, with 5, 15, 30 and 60 minutes between them, counted across restarts and passed on to a replacement. Then the office stops, and says so. They start over once the Chief has been up for an hour, another is named, or an admin changes auto-swap's setting (off and on, say).
+
+**The hourly limit.** One Chief swap an hour keeps the office from replacing a Chief that works over and over. A stopped Chief does no work, so waiting out that hour would only cost time: its replacement doesn't wait for the last ordinary swap. It has an hour of its own instead: at most one replacement of a stopped Chief is hired an hour, and the next ordinary swap waits an hour from it too. A resume hires nobody and isn't counted. A replacement cut short by an office restart isn't either.
+
+There is only ever one Chief to wake, because the setting names one worker. If the old one runs again before its replacement is ready, it stays the Chief and the replacement goes home. Nothing is started while the office is closing. The worker limit, the budget and used-up usage hold here as they do for a swap. Like a swap, it's for Claude Code workers at a desk of their own.
+
 ## Safety
 
 - Never in the middle of a turn, within two minutes of someone typing to it, or while it's paused, in a meeting or waiting on someone.
 - Never with uncommitted changes or unpushed commits. It's asked once more, then kept. Its worktree goes the way it does for anyone sent home: kept if it holds work.
-- One Chief swap at a time, and at most one an hour. One other desk at a time; a desk that was kept is left alone for an hour.
+- One Chief swap at a time, and at most one an hour (for a stopped Chief, see above). One other desk at a time; a desk that was kept is left alone for an hour.
 - Until the fresh one is ready, the old one stays at its desk. If that isn't within **10 minutes** of the hire, or anything else goes wrong, the fresh one goes home, the old one is told to carry on, and a notice says why. The last outcome also shows in ⚙️ Settings.
 - It holds while the worker's plan usage is unknown or used up, and while nobody can be hired (the worker limit, the budget, no free desk). The fresh worker needs a place of its own beside the old one, so an office always at its worker limit never swaps.
 - If the office stops in the middle of a swap, it undoes it when it's back, or finishes one whose wake-up had already moved.
@@ -48,8 +64,9 @@ Every step is a line in `.agent-office/auto-swap-log.jsonl`: when, who, why, the
 
 - `src/server/auto-swap.ts`: the setting, the limits and the record on disk.
 - `src/server/swap-runner.ts`: who is due, and a swap one step at a time.
+- `src/server/chief-rescue.ts`: a Chief that has stopped: when it's resumed, replaced or given up on.
 - `src/server/swap-prompts.ts`: what the workers are told.
 - `src/server/session-tail.ts`: the end of a session's log.
 - `src/server/office/auto-swap.ts`: the runner over the building's floors, started with the office's other timers.
 - `src/client/ui/settings-auto-swap.ts`: the rows in ⚙️ Settings. On the wire: `autoSwap.set` (admins) and `autoSwap`.
-- `tests/swap-runner.test.ts`, `tests/auto-swap.test.ts`.
+- `tests/swap-runner.test.ts`, `tests/chief-rescue.test.ts`, `tests/auto-swap.test.ts`.
