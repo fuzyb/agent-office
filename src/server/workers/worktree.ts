@@ -8,6 +8,8 @@ import type { WorkerInfo, WorkerRepo } from '../../shared/protocol.js';
 import { normalizeRepo } from '../../shared/floors.js';
 import { officePrompt } from '../prompts.js';
 import { WORKSPACE_FILES, WORKTREES_DIR, Worktrees, describeWork, workspaceOf, type WorktreeCleanup, type WorktreeRef, type WorktreeState } from '../worktrees.js';
+import { notOnRemote, removeSeen, seenAt, type Seen } from '../worktree-delete.js';
+import { inUse } from '../stop-worker.js';
 import { midTurn } from './lifecycle.js';
 import type { RepoSource, Worker, WorkerContext, Worktree } from './types.js';
 
@@ -136,15 +138,20 @@ export class WorkerTrees {
   }
 
   /** Sending home a worker across repositories: what `kill` does with a worktree, for each of its worktrees, and then its workspace. */
-  private async clearRepos(info: WorkerInfo, cleanup: WorktreeCleanup | undefined, landed?: string, landedRepos?: Record<string, string | undefined>): Promise<{ note?: string; error?: string }> {
+  private async clearRepos(info: WorkerInfo, cleanup: WorktreeCleanup | undefined, landed?: string, landedRepos?: Record<string, string | undefined>, running = ''): Promise<{ note?: string; error?: string }> {
     const trees = this.treesOf(info, landed, landedRepos);
     const { name } = info;
     const branch = info.worktree!.branch;
     const where = trees.map((t) => t.name).join(', ');
     if (!cleanup) {
-      const held = (await Promise.all(trees.map(async (t) => ({ name: t.name, work: describeWork(await t.trees.inspect(t.ref, t.landed)) })))).filter((t) => t.work);
+      if (running) return { note: `Kept ${name}'s worktrees and branch ${branch} in ${where} — ${running}` };
+      const looked = await Promise.all(trees.map(async (t) => ({ ...t, ...(await this.look(t.trees, t.ref, t.landed)) })));
+      const held = looked.filter((t) => t.work);
       if (held.length) return { note: `Kept ${name}'s worktrees and branch ${branch} in ${where} — ${held.map((t) => `${t.name} has ${t.work}`).join('; ')}` };
-      cleanup = 'all';
+      const left = (await Promise.all(looked.map(async (t) => ({ name: t.name, ...(await removeSeen(t.trees, t.ref, 'all', t.seen)) })))).filter((t) => t.kept);
+      if (left.length) return { note: `Kept ${name}'s ${left.map((t) => `${t.kept === 'all' ? 'worktree and branch' : 'branch'} in ${t.name} — ${t.why}`).join('; ')}` };
+      clearWorkspace(path.join(this.ctx.dir, workspaceOf(info)!));
+      return { note: `Deleted ${name}'s worktrees and branch ${branch} in ${where}` };
     }
     if (cleanup === 'keep') return { note: `Kept ${name}'s worktrees and branch ${branch} in ${where}` };
     const how = cleanup;
@@ -155,6 +162,13 @@ export class WorkerTrees {
     if (errors.length) return { error: `Couldn't delete all of ${name}'s worktrees: ${errors.join('; ')}` };
     clearWorkspace(path.join(this.ctx.dir, workspaceOf(info)!));
     return { note: how === 'all' ? `Deleted ${name}'s worktrees and branch ${branch} in ${where}` : `Deleted ${name}'s worktrees in ${where} and kept branch ${branch}` };
+  }
+
+  /** What deleting a worktree by itself would lose, and the commits it was at right before that was looked at. */
+  private async look(trees: Worktrees, ref: WorktreeRef, landed?: string): Promise<{ work: string; seen: Seen }> {
+    const seen = await seenAt(trees, ref);
+    if (ref.path && (await inUse(path.resolve(trees.dir, ref.path)))) return { work: 'something still running in it', seen };
+    return { work: describeWork(await trees.inspect(ref, landed)) || (await notOnRemote(trees, seen, landed)), seen };
   }
 
   /**
@@ -384,17 +398,23 @@ export class WorkerTrees {
   /**
    * What becomes of the worktree of a worker just sent home (see WorkerManager.kill): `cleanup`, or
    * with no choice given, the worktree and branch go only when they hold no work, where `landed` (its
-   * merged pull request's head commit) is work delivered. Resolves with a line for the team about it.
+   * merged pull request's head commit) is work delivered. That delete is never forced: whatever turns up
+   * after the look stops it (worktree-delete.ts), and with `running` (what of the worker couldn't be
+   * stopped, see stop-worker.ts) there's none. Resolves with a line for the team about it.
    */
-  async sendHome(info: WorkerInfo, cleanup?: WorktreeCleanup, landed?: string, landedRepos?: Record<string, string | undefined>): Promise<{ note?: string; error?: string }> {
+  async sendHome(info: WorkerInfo, cleanup?: WorktreeCleanup, landed?: string, landedRepos?: Record<string, string | undefined>, running = ''): Promise<{ note?: string; error?: string }> {
     // A meeting's worktree is everyone at the table's: the meeting tidies it away once they've all gone.
     if (!info.worktree || info.meeting) return {};
     // On the branch its work is on, should it have switched since it last came to rest.
     const wt = await this.current(info.worktree);
     const name = info.name;
-    if (info.repos?.length) return this.clearRepos(info, cleanup, landed, landedRepos);
+    if (info.repos?.length) return this.clearRepos(info, cleanup, landed, landedRepos, running);
+    let seen: Seen | undefined;
     if (!cleanup) {
-      const work = describeWork(await this.ctx.trees.inspect(wt, landed));
+      if (running) return { note: `Kept ${name}'s worktree and branch ${wt.branch} — ${running}` };
+      const looked = await this.look(this.ctx.trees, wt, landed);
+      const work = looked.work;
+      seen = looked.seen;
       if (work) return { note: `Kept ${name}'s worktree and branch ${wt.branch} — it has ${work}` };
       cleanup = 'all';
     }
@@ -417,7 +437,12 @@ export class WorkerTrees {
         else gone = { ...wt, branch: wt.made, made: undefined };
       }
     }
-    const error = await this.ctx.trees.remove(gone, cleanup);
+    if (seen) {
+      const left = await removeSeen(this.ctx.trees, gone, cleanup, seen);
+      if (left.kept === 'all') return { note: `Kept ${name}'s worktree and branch ${wt.branch} — ${left.why}` };
+      if (left.kept) return { note: `Deleted ${name}'s worktree and kept its branch — ${left.why}` };
+    }
+    const error = seen ? undefined : await this.ctx.trees.remove(gone, cleanup);
     if (error) return { error: `Couldn't delete ${name}'s worktree: ${error}` };
     if (cleanup === 'worktree') return { note: `Deleted ${name}'s worktree${kept || ` and kept branch ${wt.branch}`}` };
     return { note: `Deleted ${name}'s worktree and branch ${gone.branch}${kept && `,${kept}`}` };

@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { AutoSwap, CHIEF_LIMIT, DESK_LIMIT, parseLimit } from '../src/server/auto-swap.js';
 import { ChiefWake } from '../src/server/chief-wake.js';
 import { startChiefWaker } from '../src/server/office/chief-wake.js';
+import { WorkerTrees } from '../src/server/workers/worktree.js';
 import { nextName, startAutoSwap } from '../src/server/office/auto-swap.js';
 import { claude } from '../src/server/providers/claude.js';
 import { SessionTails, TAILS, readTail } from '../src/server/session-tail.js';
@@ -212,7 +213,8 @@ test("a stopped Chief is resumed the office's own way, and when that and hiring 
   await runner.tick();
   assert.deepEqual(resumed, [['c', 'Read issue #26 and continue']]);
   assert.equal(said.length, 2);
-  for (const [i, to] of ['floor', 'channel'].entries()) assert.match(said[i], new RegExp(`^${to}: .*Boss is down.*worktree is gone.*office is full`));
+  assert.match(said[0], /^floor: .*Boss is down.*worktree is gone.*office is full/);
+  assert.match(said[1], /^channel: .*Boss is down.*couldn't be resumed\).*office is full/);
 });
 
 test('the wake-up itself moves to the fresh Chief, on disk too, and wakes nobody meanwhile', async (t) => {
@@ -257,6 +259,63 @@ test('the wake-up itself moves to the fresh Chief, on disk too, and wakes nobody
   await runner.tick();
   assert.deepEqual(new ChiefWake(dir, () => {}).target(), { floor: 'f', worker: 'fresh', name: 'Boss 2' });
   assert.deepEqual(list.map((w) => w.id), ['fresh']);
+});
+
+test('a swap sends the old one home with no force: what is written after the last look at its worktree is still there', async (t) => {
+  const root = folder(t);
+  const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  git(root, 'init', '-q', '-b', 'main');
+  git(root, 'commit', '-q', '--allow-empty', '-m', 'a');
+  git(root, 'worktree', 'add', '-q', '-b', 'office/boss', 'wt');
+  const wt = path.join(root, 'wt');
+  const trees = new Worktrees(root);
+  // A job it left running writes right after every look the office takes.
+  const inspect = trees.inspect.bind(trees);
+  trees.inspect = async (...a) => {
+    const seen = await inspect(...a);
+    writeFileSync(path.join(wt, 'late.txt'), 'x');
+    return seen;
+  };
+  const chief = { id: 'c', kind: 'agent', provider: 'claude', name: 'Boss', deskId: 'desk-1', status: 'exited', exitCode: 1, sessionId: 's', viewers: [], prompt: 'brief', worktree: { path: 'wt', branch: 'office/boss' } } as unknown as WorkerInfo;
+  let list = [chief];
+  const how: unknown[] = [];
+  const told: string[] = [];
+  const f = {
+    id: 'f', plan: { wing: 0 }, landed: () => undefined, github: { pulls: { items: [{ number: 1, state: 'OPEN' }] } }, queue: { state: () => ({ tasks: [] }) }, qa: { store: { assignments: [] } },
+    sendHome: async (id: string, cleanup?: 'keep') => {
+      const info = list.find((w) => w.id === id)!;
+      list = list.filter((w) => w !== info);
+      how.push(cleanup);
+      return new WorkerTrees({ trees } as any).sendHome(info, cleanup);
+    },
+    workers: {
+      list: () => list, deskOccupied: (d: string) => d === 'desk-1', ownerOf: () => undefined, fetchBase: async () => {}, resume: () => 'no', prompt() {},
+      inspectWorktree: async () => ({ exists: true, dirty: 0, ahead: 0, unpushed: 0 }),
+      icathos: { session: (id: string) => ({ refs: id === 'n' ? [{ provider: 'claude', file, sessionId, home: root }] : [] }) },
+      spawn: () => (list.push({ ...chief, id: 'n', name: 'Boss 2', status: 'done', worktree: undefined }), list.at(-1)),
+    },
+  };
+  const sessionId = '0b0f7e6e-1111-4222-8333-444455556666';
+  const file = path.join(root, 'projects', 'p', `${sessionId}.jsonl`);
+  mkdirSync(path.dirname(file), { recursive: true });
+  const dir = folder(t);
+  const autoSwap = new AutoSwap(dir, () => {});
+  autoSwap.set({ on: true }, 'Ada');
+  const chiefWake = new ChiefWake(dir, () => {});
+  chiefWake.set({ floor: 'f', worker: 'c', name: 'Boss' }, 'Ada');
+  t.mock.timers.enable({ apis: ['Date'], now: 1_700_000_000_000 });
+  const runner = startAutoSwap({ cfg: { dataDir: dir }, autoSwap, chiefWake, floors: new Map([['f', f]]), leaveOnMerge: {}, ledger: {}, machine: { full: () => undefined }, limits: { state: { at: 1, windows: [{ pct: 5 }] } }, toastFloor: (_f: unknown, x: string) => void told.push(x), webhook: { notice() {} } } as any);
+  t.after(() => runner.stop());
+  await runner.tick();
+  t.mock.timers.setTime(1_700_000_000_000 + 3 * 60_000);
+  await runner.tick();
+  writeFileSync(file, `${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { role: 'assistant', model: 'claude-haiku-4-5', usage: { input_tokens: 9 }, content: [{ type: 'text', text: 'READY' }] } })}\n`);
+  await runner.tick();
+  assert.equal(chiefWake.target()?.worker, 'n');
+  assert.deepEqual([list.map((w) => w.id), how], [['n'], [undefined]]);
+  assert.ok(existsSync(path.join(wt, 'late.txt')), 'its folder is there');
+  assert.ok(git(root, 'rev-parse', 'office/boss'), 'and its branch');
+  assert.match(told.join('\n'), /Kept Boss's worktree and branch office\/boss — it has new uncommitted changes/);
 });
 
 test('work a swap would delete is seen: a nested worktree, commits left on a detached HEAD, and new files git was told to hide', async (t) => {

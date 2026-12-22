@@ -109,6 +109,8 @@ export interface PendingStart {
   /** Whom it took over from. */
   name: string;
   dead?: true;
+  /** What a stopped Chief left on no remote, and where. */
+  kept?: { work: string; path: string; branch: string };
 }
 
 /** A worker that isn't to be swapped yet: it was kept, or it has just taken over. */
@@ -174,7 +176,7 @@ export class SwapRecord {
       if (typeof r?.floor === 'string' && typeof r.worker === 'string' && Number.isSafeInteger(r.tries) && r.tries! >= 0 && typeof r.next === 'number') {
         this.rescue = { floor: r.floor, worker: r.worker, tries: r.tries!, next: r.next, ...(r.told === true ? { told: true } : {}), ...(r.blank === true ? { blank: true } : {}), ...(typeof r.gaveUp === 'number' ? { gaveUp: r.gaveUp } : {}) };
       }
-      if (Array.isArray(s.starts)) this.starts = s.starts.filter((x) => (x?.kind === 'chief' || x?.kind === 'desk') && [x.worker, x.floor, x.name].every((v) => typeof v === 'string'));
+      if (Array.isArray(s.starts)) this.starts = s.starts.filter((x) => (x?.kind === 'chief' || x?.kind === 'desk') && [x.worker, x.floor, x.name, ...(x.kept === undefined ? [] : [x.kept?.work, x.kept?.path, x.kept?.branch])].every((v) => typeof v === 'string'));
       for (const [id, x] of Object.entries(s.rests ?? {})) if ([x?.at, x?.until, x?.misses].every((n) => typeof n === 'number')) this.rests[id] = x as Rest;
       if (Array.isArray(s.open)) this.open = s.open.filter((o) => (o?.kind === 'chief' || o?.kind === 'desk') && [o.floor, o.old, o.name].every((v) => typeof v === 'string'));
     } catch {

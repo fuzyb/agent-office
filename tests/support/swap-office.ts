@@ -48,6 +48,8 @@ export function office(t: { after(fn: () => void): void }, workers: Fake[], opts
     resumed: [] as { id: string; prompt: string }[],
     onResume: ((w) => void Object.assign(w, { status: 'working' })) as (w: Fake) => string | undefined | void,
     alerts: [] as string[],
+    /** The same, as the team's channel outside the office gets them. */
+    away: [] as string[],
     /** A worker's process ends. */
     stops(id: string, exitCode: number | undefined = 1) {
       Object.assign(o.get(id), { status: 'exited', exitCode, exitedAt: o.now });
@@ -118,7 +120,10 @@ export function office(t: { after(fn: () => void): void }, workers: Fake[], opts
       o.did.push(`home ${id}`);
     },
     note: (text) => void o.notes.push(text),
-    alert: (text) => void o.alerts.push(text),
+    alert: (text, away) => {
+      o.alerts.push(text);
+      o.away.push(away);
+    },
   };
   o.runner = new SwapRunner({
     setting: () => o.set,

@@ -31,11 +31,16 @@ export interface SpawnOpts {
 
 export interface PtyExit {
   exitCode: number;
+  /** The signal that ended it, on macOS and Linux. Its exit code says 0 then (see endCode). */
+  signal?: number;
   /** It never started. */
   error?: string;
   /** The host went away under it; the process is gone. */
   lost?: boolean;
 }
+
+/** A process's exit code, or as a shell gives it, 128 and the signal, for one that was killed: that's no clean exit. */
+export const endCode = (e: Pick<PtyExit, 'exitCode' | 'signal'>): number => (e.signal ? 128 + e.signal : e.exitCode);
 
 /** A worker's terminal process, wherever it runs. */
 export interface Pty {

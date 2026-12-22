@@ -102,7 +102,7 @@ export function takeOverDead(old: { name: string; prompt?: string }, words: stri
 
 /** Tells the replacement of a stopped Chief to start. `kept`: the work only its worktree holds, and where that is. */
 export function startDead(name: string, kept?: { work: string; path: string; branch: string }): string {
-  const left = kept ? `\n\n${name} left work that is on no remote (${kept.work}), so the office kept its worktree \`${kept.path}\` ${plain(kept.branch) ? ` and its branch \`${kept.branch}\`` : ' and its branch'}. See to that first.` : '';
+  const left = kept ? `\n\n${name} left work that is on no remote (${kept.work}), in its worktree \`${kept.path}\`${plain(kept.branch) ? ` and its branch \`${kept.branch}\`` : ' and its branch'}. See to that first.` : '';
   return `${name} had stopped and couldn't be started again, so you're the Chief now. ${WAKE_PROMPT}.${left}`;
 }
 

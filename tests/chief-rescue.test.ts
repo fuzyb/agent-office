@@ -4,15 +4,15 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { SwapRecord } from '../src/server/auto-swap.js';
-import { BY_HAND_MS, DOWN_MS, MAX_TRIES, REPLACE_MS, STEADY_MS, UP_MS, WAITS } from '../src/server/chief-rescue.js';
+import { BY_HAND_MS, DOWN_MS, HELD_MS, MAX_TRIES, REPLACE_MS, STEADY_MS, UP_MS, WAITS } from '../src/server/chief-rescue.js';
 import { WAKE_PROMPT } from '../src/server/chief-wake.js';
 import { HOUR_MS, READY_MS, SWAP_TICK_MS } from '../src/server/swap-runner.js';
-import type { Pty, PtyExit, SpawnOpts } from '../src/server/ptys.js';
+import { PtyHost, endCode, type Pty, type PtyExit, type SpawnOpts } from '../src/server/ptys.js';
 import { Ledger } from '../src/server/usage.js';
 import { WorkerManager, type WorkerEvents } from '../src/server/workers.js';
 import { clockWork } from '../src/server/workers/clock.js';
 import type { WorkerInfo } from '../src/shared/protocol.js';
-import { MIN, office, worker } from './support/swap-office.js';
+import { MIN, T0, office, worker } from './support/swap-office.js';
 
 type Office = ReturnType<typeof office>;
 type T = Parameters<typeof office>[0];
@@ -206,18 +206,32 @@ test('a Chief a person stopped is left alone: a clean exit, or someone typing ri
   clean.stops('chief', 0);
   const typed = down(t);
   typed.get('chief').lastInput = { by: 'Ada', at: typed.now - BY_HAND_MS + 1 };
+  const both = down(t);
+  both.stops('chief', 0);
+  both.get('chief').lastInput = { by: 'Ada', at: both.now - 1000 };
   const paused = down(t);
   paused.get('chief').paused = { by: 'Ada', at: 1 };
-  for (const o of [clean, typed, paused]) {
+  for (const o of [clean, typed, both, paused]) {
+    await o.run(DOWN_MS - TICK);
+    assert.deepEqual(o.alerts, [], 'not at once: someone may be restarting it');
     await o.run(3 * HOUR_MS);
-    assert.deepEqual([o.did, o.alerts], [[], []]);
+    assert.deepEqual(o.did, []);
   }
+  // Each sign alone can be wrong, so the owner hears of it, once. Both together are a person's doing.
+  assert.deepEqual([clean, typed, both, paused].map((o) => o.alerts.length), [1, 1, 0, 0]);
+  assert.match(clean.alerts[0], /quit cleanly.*left it down\. If nobody did, start it at its desk/);
+  assert.match(typed.alerts[0], /someone had just typed to it/);
   assert.deepEqual(clean.events(), ['left'], 'said once, in the log');
   // Not a person's doing: typing long before, or another worker's message.
   const long = down(t);
   long.get('chief').lastInput = { by: 'Ada', at: long.now - BY_HAND_MS };
   const told = down(t);
-  told.get('chief').lastInput = { by: 'desk', at: told.now - 1000 };
+  told.get('chief').lastInput = { by: 'desk', at: told.now - 1000, worker: true };
+  // Someone who happens to share a worker's name is still a person.
+  const namesake = down(t);
+  namesake.get('chief').lastInput = { by: 'desk', at: namesake.now - 1000 };
+  await namesake.run(HOUR_MS);
+  assert.deepEqual(namesake.did, []);
   for (const o of [long, told]) {
     await o.run(NOTICED);
     assert.equal(o.resumed.length, 1);
@@ -242,6 +256,143 @@ test('one a person stops while the office is seeing to it is left alone too', as
   q.onResume = (w) => q.stops(w.id, 0);
   await q.run(NOTICED + TICK);
   assert.equal(q.hires.length, 1);
+});
+
+test('a Chief someone starts at its desk after the office marked it failed is well again: not replaced, and left to the wake-up', async (t) => {
+  // After the office gave up.
+  const o = down(t, 'crashes');
+  o.refuseHire = 'no';
+  await o.run(8 * HOUR_MS);
+  assert.equal(o.alerts.length, 2);
+  assert.equal(o.runner.swapping('chief'), false, 'given up on: nobody else is kept from it');
+  o.refuseHire = undefined;
+  const did = o.did.length;
+  const start = (x: Office) => Object.assign(x.get('chief'), { status: 'idle', exitCode: undefined, exitedAt: undefined });
+  start(o);
+  await o.run(TICK);
+  assert.equal(o.runner.swapping('chief'), false);
+  await o.run(10 * MIN);
+  assert.equal(o.did.length, did);
+  o.stops('chief');
+  await o.run(NOTICED);
+  assert.equal(o.did[did], 'resume chief', 'and looked after from the start');
+  // Between two tries.
+  const p = down(t, 'crashes');
+  p.full = 'full';
+  await p.run(NOTICED + TICK);
+  p.full = undefined;
+  start(p);
+  await p.run(HOUR_MS);
+  assert.deepEqual([p.hires, p.runner.swapping('chief')], [[], false]);
+  // While its replacement reads.
+  const q = down(t, 'crashes');
+  await q.run(NOTICED + TICK);
+  assert.ok(q.get('chief-2'));
+  start(q);
+  await q.run(TICK);
+  assert.deepEqual([ids(q), q.chief?.worker], [['chief', 'desk'], 'chief']);
+  // Started, but stuck at a login: that's not well.
+  const r = down(t, 'crashes');
+  r.refuseHire = 'no';
+  await r.run(8 * HOUR_MS);
+  r.refuseHire = undefined;
+  Object.assign(start(r), { status: 'needs_input', blocked: true });
+  await r.run(UP_MS + 2 * TICK);
+  assert.equal(r.hires.length, 1);
+});
+
+test('a Chief stuck as it starts is replaced, whoever started it: after a restart in the middle of a resume too', async (t) => {
+  const o = down(t, 'silent');
+  await o.run(NOTICED + TICK);
+  const back = restarted(t, o);
+  await back.run(UP_MS + TICK);
+  assert.equal(back.hires.length, 1);
+  back.says('chief-2', 'READY');
+  await back.run(TICK);
+  assert.deepEqual([ids(back), back.chief?.worker, back.alerts], [['chief-2', 'desk'], 'chief-2', []]);
+  // It was never seen to before: the office opened, and it came up at a login, or not at all.
+  for (const [more, why] of [[{ status: 'needs_input', blocked: true }, /stuck at a login/], [{ status: 'starting' }, /never finished starting/]] as const) {
+    const p = office(t, [worker('chief', 10_000, more), worker('desk')]);
+    p.refuseHire = 'no';
+    await p.run(UP_MS);
+    assert.deepEqual([p.alerts, p.runner.swapping('chief')], [[], false]);
+    await p.run(TICK);
+    assert.match(p.alerts[0], why);
+    p.refuseHire = undefined;
+    // Past it by itself: well again.
+    Object.assign(p.get('chief'), { status: 'idle', blocked: false });
+    await p.run(HOUR_MS);
+    assert.deepEqual([p.hires, p.runner.swapping('chief')], [[], false]);
+  }
+  // Asking something is no hang, and neither is someone signing it in.
+  const asks = office(t, [worker('chief', 10_000, { status: 'needs_input' })]);
+  await asks.run(HOUR_MS);
+  const signing = office(t, [worker('chief', 10_000, { status: 'needs_input', blocked: true })]);
+  for (let i = 0; i < 40; i++) {
+    signing.get('chief').lastInput = { by: 'Ada', at: signing.now };
+    await signing.run(TICK);
+  }
+  assert.deepEqual([asks.hires, signing.hires], [[], []]);
+});
+
+test('an empty Chief whose replacement fails is not tried every tick, and the owner hears of it', async (t) => {
+  const o = office(t, [worker('chief', 0, { forgotAt: T0 + 1 }), worker('desk')]);
+  let tried = 0;
+  o.meanwhile = () => void tried++;
+  o.refuseHire = 'no';
+  await o.run(HOUR_MS);
+  assert.ok(tried >= 3 && tried <= 5, `${tried} tries in an hour`);
+  assert.equal(o.alerts.length, 1);
+});
+
+test('down with its plan usage unknown: nothing is started, but after an hour the owner hears of it, once', async (t) => {
+  const o = office(t, [worker('chief', 10_000, { status: 'needs_input', blocked: true }), worker('desk')]);
+  o.limited = true;
+  await o.run(HELD_MS);
+  assert.deepEqual(o.alerts, []);
+  await o.run(12 * HOUR_MS);
+  assert.deepEqual(o.did, []);
+  assert.equal(o.alerts.length, 1);
+  assert.match(o.alerts[0], /stuck at a login.*plan usage is unknown or used up/);
+});
+
+test('a clock set back does not stop a recovery', async (t) => {
+  const o = down(t, 'silent');
+  await o.run(NOTICED);
+  o.now -= 30 * 24 * HOUR_MS;
+  await o.run(UP_MS + 2 * TICK);
+  assert.equal(o.hires.length, 1);
+  o.now -= 30 * 24 * HOUR_MS;
+  await o.run(READY_MS + 2 * TICK);
+  assert.equal(o.get('chief-2'), undefined, 'one that never gets ready still has 10 minutes');
+});
+
+test('what goes to the team\'s channel holds no folder: git\'s own words stay in the office', async (t) => {
+  const o = down(t, 'refused');
+  o.onResume = (w) => void o.stops(w.id) ?? 'its worktree C:/work/someone/trees is gone';
+  o.refuseHire = "fatal: could not create '/home/someone/trees/x': denied";
+  await o.run(NOTICED + TICK);
+  assert.match(o.alerts[0], /C:\/work\/someone[\s\S]*\/home\/someone/);
+  assert.match(o.away[0], /the Chief chief is down\. Starting it again didn't work \(it couldn't be resumed\), and neither did replacing it \(couldn't hire\)\. The office tries again in 5 minutes/);
+  assert.doesNotMatch(o.away[0], /someone|trees/);
+});
+
+test('the new Chief is told of the work that was kept, even if the office restarts before it could be', async (t) => {
+  const o = down(t, 'crashes', { unsaved: '1 unpushed commit', worktree: { path: 'trees/chief', branch: 'chief-1' } as WorkerInfo['worktree'] });
+  await o.run(NOTICED + TICK);
+  o.says('chief-2', 'READY');
+  o.prompt = (id) => (id === 'chief-2' ? 'not now' : undefined);
+  await o.run(TICK);
+  assert.equal(o.last('chief-2'), '');
+  const back = restarted(t, o);
+  await back.run(TICK);
+  assert.match(back.last('chief-2'), /you're the Chief now[\s\S]*1 unpushed commit[\s\S]*trees\/chief[\s\S]*chief-1/);
+});
+
+test('a process that was killed did not quit cleanly, whatever its exit code says', { skip: process.platform === 'win32' && 'signals are POSIX only' }, async () => {
+  const pty = new PtyHost(tmpdir()).spawn({ file: '/bin/sh', args: ['-c', 'kill -9 $$'], cols: 80, rows: 24, cwd: tmpdir(), env: { PATH: process.env.PATH! } });
+  const e = await new Promise<PtyExit>((resolve) => pty.onExit(resolve));
+  assert.equal(endCode(e), 137);
 });
 
 test('nothing is started once the office is closing, not even by what was under way', async (t) => {
@@ -424,7 +575,13 @@ test('the office says when a conversation could not be resumed and an empty one 
   assert.equal(typeof w, 'object');
   const token = (m as any).workers.get(w.id).hookToken;
   m.handleHook(w.id, token, 'SessionStart', { session_id: 'one' });
-  runs[0].exit({ exitCode: 1 });
+  // Whose message it was: a worker's, or a person's, by the same name or not.
+  m.prompt(w.id, 'x', 'Ada', undefined, true);
+  assert.equal(m.get(w.id)!.lastInput?.worker, true);
+  m.write(w.id, 'y', 'Ada');
+  assert.equal(m.get(w.id)!.lastInput?.worker, undefined);
+  runs[0].exit({ exitCode: 0, signal: 9 });
+  assert.equal(m.get(w.id)!.exitCode, 137, 'killed: no clean exit');
   assert.ok(m.get(w.id)!.exitedAt);
   assert.equal(m.resume(w.id, 'go on'), undefined);
   assert.equal(m.get(w.id)!.exitedAt, undefined);

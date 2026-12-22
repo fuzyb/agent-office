@@ -33,7 +33,7 @@ interface Listener {
   port: number;
 }
 
-interface Proc {
+export interface Proc {
   ppid: number;
   args: string;
 }
@@ -89,7 +89,7 @@ async function listeners(): Promise<Listener[]> {
   return out;
 }
 
-async function processes(): Promise<Map<number, Proc>> {
+export async function processes(): Promise<Map<number, Proc>> {
   const procs = new Map<number, Proc>();
   const text = await run('ps', ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'args=']);
   for (const line of text.split('\n')) {
@@ -100,7 +100,7 @@ async function processes(): Promise<Map<number, Proc>> {
 }
 
 /** Working directories of processes (Linux: /proc; macOS: one lsof call). */
-async function cwds(pids: number[]): Promise<Map<number, string>> {
+export async function cwds(pids: number[]): Promise<Map<number, string>> {
   const out = new Map<number, string>();
   if (!pids.length) return out;
   if (process.platform === 'linux') {
@@ -132,7 +132,7 @@ function shortCommand(args: string): string {
   return s.length > 80 ? `${s.slice(0, 79)}…` : s;
 }
 
-function inside(dir: string, child: string): boolean {
+export function inside(dir: string, child: string): boolean {
   const rel = path.relative(dir, child);
   return rel === '' || (!!rel && !rel.startsWith('..') && !path.isAbsolute(rel));
 }

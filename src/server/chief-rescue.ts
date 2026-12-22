@@ -27,29 +27,34 @@ export const MAX_TRIES = WAITS.length;
 export const STEADY_MS = 60 * MIN;
 /** At most one replacement of a stopped Chief is hired in this long. */
 export const REPLACE_MS = 60 * MIN;
+/** Nothing may be started for this long (its plan usage is unknown or used up): then the owner hears that it's down. */
+export const HELD_MS = 60 * MIN;
 /** Someone typing to it this shortly before it stopped is taken to have stopped it. */
 export const BY_HAND_MS = 2 * MIN;
 
 /**
  * Whether a person stopped this worker. The office has no stop button, so nothing says it outright: a person
- * types /exit or Ctrl+C in its terminal. Taken as that, on the safe side: a person typing in the two minutes
- * before it stopped, whatever its exit code; and a clean exit (code 0) at any time, since an agent quits
- * cleanly only when told to (an /exit typed mid-turn runs only when the turn ends). A crash, a killed process
- * and a failed start end with another code, or none.
+ * types /exit, Ctrl+C or Ctrl+D in its terminal, which all end with code 0. Taken as that, on the safe side:
+ * a person typing in the two minutes before it stopped, whatever its exit code; and a clean exit (code 0) at
+ * any time, since an /exit typed mid-turn runs only when the turn ends. A killed process ends with another
+ * code. Unless both signs are there it may be wrong (see surely), so the owner is told that it was left.
  */
-export function stoppedByHand(w: WorkerInfo, workers: readonly WorkerInfo[]): boolean {
-  return isAsleep(w.status) && (w.exitCode === 0 || typedLast(w, workers));
+export function stoppedByHand(w: WorkerInfo): boolean {
+  return isAsleep(w.status) && (w.exitCode === 0 || typedLast(w));
 }
-/** When a person last typed to it, or 0. Another worker's message (`tell_worker`) goes by that worker's name. */
-export const personAt = (w: WorkerInfo, workers: readonly WorkerInfo[]) => (w.lastInput && !workers.some((x) => x.name === w.lastInput!.by) ? w.lastInput.at : 0);
-const typedLast = (w: WorkerInfo, workers: readonly WorkerInfo[]) => w.exitedAt !== undefined && w.exitedAt - personAt(w, workers) < BY_HAND_MS;
+/** When a person last typed to it, or 0: another worker's message (`tell_worker`) isn't that, whatever either is called. */
+export const personAt = (w: WorkerInfo) => (w.lastInput && !w.lastInput.worker ? w.lastInput.at : 0);
+const typedLast = (w: WorkerInfo) => w.exitedAt !== undefined && w.exitedAt - personAt(w) < BY_HAND_MS;
+const surely = (w: WorkerInfo) => w.exitCode === 0 && typedLast(w);
+/** It runs, but only in name: at a login or trust screen, or still starting. */
+const stuck = (f: SwapFloor, w: WorkerInfo) => w.status === 'starting' || (w.status === 'needs_input' && !!f.context(w.id).blocked);
 
 /** Whether `w` runs and answers: it has taken a turn since `since`, or a person has it in hand. Being started isn't enough: it may sit at a login. */
 export async function answers(f: SwapFloor, w: WorkerInfo, since: number): Promise<boolean> {
   if (w.status === 'working') return true;
   if (w.status === 'needs_input') return !f.context(w.id).blocked;
   if (!atRest(w)) return false;
-  return personAt(w, f.workers()) > since || ((await f.tail(w.id))?.reply?.at ?? 0) >= since;
+  return personAt(w) > since || ((await f.tail(w.id))?.reply?.at ?? 0) >= since;
 }
 
 interface Rescue extends SavedRescue {
@@ -67,10 +72,19 @@ interface Rescue extends SavedRescue {
   held?: boolean;
   /** When a run the office started itself ended: its exit code says nothing about a person. */
   ownExit?: number;
+  /** Seen down since the office last started it: when it runs after that, someone else has started it. */
+  fell?: boolean;
+  /** `bad` is for being stuck though nobody had resumed it: it's well as soon as it isn't stuck. */
+  hung?: boolean;
   downSince?: number;
   upSince?: number;
-  /** It was said in the log that a person stopped it. */
+  stuckSince?: number;
+  heldSince?: number;
+  /** It was said in the log that a person stopped it, and the owner was told where that isn't sure. */
   left?: boolean;
+  leftTold?: boolean;
+  /** The owner was told that nothing can be started. */
+  heldTold?: boolean;
   /** What it last said, read before a resume could start another conversation. */
   words?: string;
 }
@@ -93,14 +107,28 @@ export class ChiefRescue {
     if (saved) this.s = { ...saved, at: 0, ...(saved.blank ? { bad: 'its last conversation is gone' } : {}) };
   }
 
-  /** Whether the office is seeing to this one now: the chief wake-up leaves it alone meanwhile. */
+  /** Whether the office is seeing to this one now: the chief wake-up leaves it alone meanwhile. Not once the office has given up. */
   handling(id: string): boolean {
-    return this.d.setting().on && this.s?.worker === id && !!(this.s.trying || this.s.bad || this.s.due);
+    return this.d.setting().on && this.s?.worker === id && this.s.gaveUp === undefined && !!(this.s.trying || this.s.bad || this.s.due);
   }
 
   /** Auto-swap is off: what was under way is dropped. How often it was tried is kept. */
   drop() {
-    if (this.s) Object.assign(this.s, { trying: false, bad: undefined, due: false, downSince: undefined, upSince: undefined });
+    if (this.s) Object.assign(this.s, { trying: false, bad: undefined, due: false, hung: false, downSince: undefined, upSince: undefined, stuckSince: undefined, heldSince: undefined });
+  }
+
+  /** Every tick, also while its replacement is being hired: whether the Chief is down. */
+  watch() {
+    const chief = this.d.chief();
+    const w = chief && this.d.floor(chief.floor)?.workers().find((x) => x.id === chief.worker);
+    if (!w) return;
+    if (this.s?.worker !== w.id || this.s.floor !== chief.floor) this.s = { floor: chief.floor, worker: w.id, tries: 0, next: 0, at: this.d.now() };
+    if (isAsleep(w.status)) Object.assign(this.s, { fell: true, hung: false });
+  }
+
+  /** Whether it's well again without the office's doing: someone started it at its desk, or it's past the screen it was stuck at. */
+  back(f: SwapFloor, w: WorkerInfo): boolean {
+    return !!(this.s?.fell || this.s?.hung) && !isAsleep(w.status) && !stuck(f, w) && !f.context(w.id).forgotAt;
   }
 
   /** One look at the Chief, and at most one step. */
@@ -110,9 +138,16 @@ export class ChiefRescue {
     const f = chief ? this.d.floor(chief.floor) : undefined;
     const w = f?.workers().find((x) => x.id === chief!.worker);
     if (!chief || !f || !w) return; // nobody named, or sent home: that's for a person
-    if (this.s?.worker !== w.id || this.s.floor !== chief.floor) this.s = { floor: chief.floor, worker: w.id, tries: 0, next: 0, at: now };
-    const s = this.s;
+    const s = this.s!; // watch() has just seen to that
     const down = isAsleep(w.status);
+    // A time still to come says the clock was set back: from now, then.
+    for (const k of ['at', 'downSince', 'upSince', 'stuckSince', 'heldSince'] as const) if (s[k]! > now) s[k] = now;
+    if (s.fell && !down) {
+      // Someone started it at its desk. How it went before is over; how it goes now shows below.
+      if (s.gaveUp !== undefined) Object.assign(s, { tries: 0, next: 0, gaveUp: undefined, told: undefined });
+      Object.assign(s, { fell: false, trying: false, due: false, bad: s.blank ? s.bad : undefined });
+      this.save();
+    }
     // Whether nothing has changed since: asked again after every wait, right before anything is started.
     const look = { status: w.status };
     const same = () => {
@@ -123,17 +158,17 @@ export class ChiefRescue {
 
     // Its conversation couldn't be resumed, so an empty one was started: it has no brief, whoever started it.
     const { forgotAt } = f.context(w.id);
-    const inHand = personAt(w, f.workers()) > (forgotAt ?? s.at);
+    const inHand = personAt(w) > (forgotAt ?? s.at);
     if (forgotAt && !inHand && !s.blank) {
-      Object.assign(s, { trying: false, held: false, bad: "its last conversation couldn't be resumed", blank: true, due: true });
+      Object.assign(s, { trying: false, held: false, bad: "its last conversation couldn't be resumed", blank: true, due: !!s.trying });
       this.save();
     }
     if (s.trying || s.bad) {
-      const up = s.blank ? inHand && !down : await answers(f, w, s.at);
+      const up = s.blank ? inHand && !down : this.back(f, w) || (await answers(f, w, s.at));
       if (!same()) return;
       if (up) {
         if (s.trying) this.log(s, w, 'resumed', s.why ?? 'it had stopped');
-        Object.assign(s, { trying: false, bad: undefined, due: false, blank: undefined, told: undefined, held: true, upSince: now });
+        Object.assign(s, { trying: false, bad: undefined, due: false, hung: false, blank: undefined, told: undefined, held: true, upSince: now });
         return this.save();
       }
     }
@@ -142,13 +177,19 @@ export class ChiefRescue {
       const bad = down ? `it stopped again${w.exitCode === undefined ? '' : ` (exit code ${w.exitCode})`}` : now - s.at >= UP_MS ? `it didn't answer within ${UP_MS / MIN} minutes` : undefined;
       if (!bad) return;
       Object.assign(s, { trying: false, held: false, bad, ownExit: w.exitedAt });
-      if (down && typedLast(w, f.workers())) s.bad = undefined;
+      if (down && typedLast(w)) s.bad = undefined;
       else s.due = true;
       this.save();
     }
+    if (!down && !s.bad && stuck(f, w) && now - personAt(w) >= BY_HAND_MS) {
+      // Whoever started it, the office itself as it opened included.
+      s.upSince = undefined;
+      s.stuckSince ??= now;
+      if (now - s.stuckSince < UP_MS) return;
+      Object.assign(s, { hung: true, at: now, bad: w.status === 'starting' ? 'it never finished starting' : 'it is stuck at a login or trust screen' });
+    }
     if (!down && !s.bad) {
-      s.downSince = undefined;
-      s.left = false;
+      Object.assign(s, { downSince: undefined, stuckSince: undefined, heldSince: undefined, left: false, leftTold: false, heldTold: false });
       s.upSince ??= now;
       if (s.tries && now - s.upSince >= STEADY_MS) {
         Object.assign(s, { tries: 0, next: 0, gaveUp: undefined, told: undefined });
@@ -156,18 +197,31 @@ export class ChiefRescue {
       }
       return;
     }
-    s.upSince = undefined;
-    if (stoppedByHand(w, f.workers()) && (typedLast(w, f.workers()) || w.exitedAt === undefined || w.exitedAt !== s.ownExit)) {
+    s.upSince = s.stuckSince = undefined;
+    s.downSince ??= now;
+    if (stoppedByHand(w) && (typedLast(w) || w.exitedAt === undefined || w.exitedAt !== s.ownExit)) {
       Object.assign(s, { bad: undefined, due: false });
       if (!s.left) this.log(s, w, 'left', 'a person stopped it');
       s.left = true;
+      if (!s.leftTold && !surely(w) && now - s.downSince >= DOWN_MS && f.openWork(w.id)) {
+        s.leftTold = true;
+        this.alert(f, `Auto-swap: the Chief ${w.name} has stopped, and it looks as if a person stopped it (${w.exitCode === 0 ? 'it quit cleanly' : 'someone had just typed to it'}), so the office left it down. If nobody did, start it at its desk`);
+      }
       return;
     }
-    s.downSince ??= now;
     if (now - s.downSince < DOWN_MS && !s.bad) return;
     // Set again by an admin since the office gave up: from the start.
     if (s.gaveUp !== undefined && (this.d.setting().at ?? 0) > s.gaveUp) Object.assign(s, { tries: 0, next: 0, gaveUp: undefined, told: undefined });
-    if (s.gaveUp !== undefined || !f.openWork(w.id) || f.limited(w)) return;
+    if (s.gaveUp !== undefined || !f.openWork(w.id)) return;
+    if (f.limited(w)) {
+      s.heldSince ??= now;
+      if (!s.heldTold && now - s.heldSince >= HELD_MS) {
+        s.heldTold = true;
+        this.alert(f, `Auto-swap: the Chief ${w.name} is down (${s.bad ?? 'it stopped'}), and the office can't start or replace it while its plan usage is unknown or used up. Its account may need signing in again`);
+      }
+      return;
+    }
+    s.heldSince = undefined;
     if (s.due) return this.replace(s, f, w, same);
     if (now < s.next && s.next - now <= Math.max(...WAITS)) return; // further off than any wait: the clock was set back
     if (s.tries >= MAX_TRIES) {
@@ -188,7 +242,8 @@ export class ChiefRescue {
       this.log(s, w, 'resuming', s.why);
       const err = f.resume(w.id, WAKE_PROMPT);
       s.trying = !err;
-      s.bad = err;
+      s.fell = false;
+      s.bad = err && `it couldn't be resumed: ${err}`;
     } else s.bad = no;
     s.due = !s.trying;
     this.save();
@@ -211,11 +266,17 @@ export class ChiefRescue {
     this.log(s, w, 'failed', `${s.bad ?? 'it stopped'}; ${why}`);
     if (end || !s.told) {
       const text = `Auto-swap: the Chief ${w.name} is down. Starting it again didn't work (${s.bad ?? 'it stopped'}), and neither did replacing it (${why}). ${end ? 'The office has stopped trying: start it at its desk, or name another Chief' : `The office tries again in ${wait / MIN} minutes`}`;
-      f.alert(`⚠️ ${text}`);
-      this.d.outcome(false, text, this.d.now());
+      // What went wrong exactly (after the colon) may be git's words, with folders in them: not for a chat channel.
+      const [bad, no] = [s.bad ?? 'it stopped', why].map((x) => x.split(': ')[0]);
+      this.alert(f, text, text.replace(s.bad ?? bad, () => bad).replace(why, () => no));
     }
     s.told = true;
     this.save();
+  }
+
+  private alert(f: SwapFloor, text: string, away = text) {
+    f.alert(`⚠️ ${text}`, `⚠️ ${away}`);
+    this.d.outcome(false, text, this.d.now());
   }
 
   /** `fresh` is the Chief now. The tries go with it: a replacement that stops as well is no fresh start. */

@@ -89,14 +89,15 @@ function swapFloor(ctx: Ctx, f: Floor, tails: SessionTails): SwapFloor {
       if (url) f.workers.linkPr(fresh, { number: open.number, url });
     },
     home: async (id, quiet) => {
+      // With no choice given: its worktree goes only if it holds nothing, and nothing turns up (WorkerTrees.sendHome).
       const { note, error } = await f.sendHome(id);
-      if (note && !quiet) ctx.toastFloor(f, note);
+      if (note && (!quiet || /\bkept\b/i.test(note))) ctx.toastFloor(f, note);
       if (error) ctx.toastFloor(f, error, 'warn');
     },
     note: (text, level) => ctx.toastFloor(f, text, level),
-    alert: (text) => {
+    alert: (text, away) => {
       ctx.toastFloor(f, text, 'warn');
-      ctx.webhook.notice(text);
+      ctx.webhook.notice(away);
     },
   };
 }

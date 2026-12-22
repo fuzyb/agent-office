@@ -15,7 +15,7 @@ export const WORKTREES_DIR = path.join('.agent-office', 'worktrees');
 export const BRANCH_PREFIX = 'office/';
 /** A fetch this recent is fresh enough for the next worktree: a burst of hires shares one. */
 const FETCH_FRESH_MS = 15_000;
-const FETCH_TIMEOUT_MS = 15_000;
+export const FETCH_TIMEOUT_MS = 15_000;
 /** How long a new worktree's files may take to check out (createStarted): a big repository on a busy disk takes a while. */
 export const CHECKOUT_TIMEOUT_MS = 10 * 60_000;
 /** What the office writes into a worker's workspace (see WorkerInfo.repos), besides the worktrees. */
@@ -47,7 +47,7 @@ export class Worktrees {
   /** The last fetch's error, so the office's log says it once rather than on every hire. */
   private fetchError?: string;
 
-  constructor(private dir: string) {
+  constructor(readonly dir: string) {
     this.root = real(dir);
   }
 
@@ -322,7 +322,7 @@ export class Worktrees {
   }
 
   /** How many other worktrees of this repository are inside this one's folder: an agent's own helpers make them there, and they'd go with it. */
-  private async nestedIn(abs: string): Promise<number> {
+  async nestedIn(abs: string): Promise<number> {
     const real = (p: string) => {
       const r = realpathSync.native(p);
       return (process.platform === 'win32' ? r.toLowerCase() : r) + path.sep;
@@ -337,7 +337,7 @@ export class Worktrees {
    * reflog knows them, and that goes with it. One it merely looked at doesn't count, nor what a rebase or an
    * amend replaced.
    */
-  private async leftBehind(abs: string): Promise<string[]> {
+  async leftBehind(abs: string): Promise<string[]> {
     const log = (await this.git(['log', '-g', '--format=%H %gs', 'HEAD', '--'], abs).catch(() => '')).split('\n');
     const left = log.flatMap((line, i) => {
       const from = /^\w+ checkout: moving from ([0-9a-f]{40,64}) to /.exec(line)?.[1];
@@ -346,7 +346,7 @@ export class Worktrees {
     return [...new Set(left)];
   }
 
-  /** Deletes the worktree folder, and the branch too for 'all'. Returns what went wrong, if anything. */
+  /** Deletes the worktree folder, and the branch too for 'all', whatever they hold: for whoever chose that. Returns what went wrong, if anything. */
   async remove(wt: WorktreeRef, cleanup: 'worktree' | 'all'): Promise<string | undefined> {
     try {
       if (wt.path) {
@@ -457,7 +457,7 @@ export class Worktrees {
     );
   }
 
-  private async git(args: string[], cwd = this.dir, timeout = 60_000): Promise<string> {
+  async git(args: string[], cwd = this.dir, timeout = 60_000): Promise<string> {
     const { stdout } = await execFileP('git', args, { cwd, encoding: 'utf8', timeout, maxBuffer: 16 * 1024 * 1024 });
     return stdout.trim();
   }

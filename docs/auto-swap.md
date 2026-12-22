@@ -40,10 +40,19 @@ The fresh one is named after the old one: *Mochi*, *Mochi 2*, *Mochi 3*.
 A Chief whose process has ended can't be woken, asked or swapped. With auto-swap on, the office looks after that too, for the worker named under *Wake an idle Chief* and nobody else, while its floor has work open.
 
 1. Once it has been down for 2 minutes, the office **resumes** it, as **R** at its desk does, with the wake-up prompt. It counts as back once it has taken a turn.
-2. If the resume fails, if it hasn't taken a turn within **5 minutes** (it sits at a login, say), or if its conversation couldn't be resumed and it came up empty, the office **replaces** it: a fresh one on the same model, with its brief and its last handoff (else its last reply, and the handoff it was itself hired with). Once that one says `READY`, the wake-up moves to it, and only then does the old one go home. Uncommitted or unpushed work keeps its worktree and branch, and the new Chief is told where they are. A Chief that keeps stopping though every resume works is replaced the third time.
-3. Only when **both** fail is there a notice: on the floor, in ⚙️ Settings, and in the team's Slack or Discord channel if one is set. A recovery that worked is only in the log.
+2. If the resume fails, if it hasn't taken a turn within **5 minutes** (it sits at a login, say), or if its conversation couldn't be resumed and it came up empty, the office **replaces** it: a fresh one on the same model, with its brief and its last handoff (else its last reply, and the handoff it was itself hired with). Once that one says `READY`, the wake-up moves to it, and only then does the old one go home. Uncommitted or unpushed work stays where it is, and the new Chief is told where. A Chief that keeps stopping though every resume works is replaced the third time.
+3. Only when **both** fail, or for an hour neither may be tried (plan usage unknown or used up), is there a notice: on the floor, in ⚙️ Settings, and in the team's Slack or Discord channel if one is set. A recovery that worked is only in the log.
 
-**One a person stopped is left alone.** The office has no stop button, so it can't know for certain. It takes the safe side: a Chief that is paused or was sent home, one that quit cleanly (exit code 0, as after `/exit`), and one a person was typing to in the 2 minutes before it stopped are all left as they are, with a line in the log. So a Chief that crashes right after someone typed to it stays down until somebody presses **R**. A stop isn't remembered across an office restart: the office starts everyone again then, as it always has.
+**Up means able to work.** A Chief stuck at a login or trust screen, or still starting after 5 minutes, counts as down whoever started it, the office itself after a restart included, unless someone is typing there. One that somebody starts at its desk is well again as soon as it's past that: the office drops what it had planned, and if it had given up, it starts counting afresh.
+
+**One a person stopped is left alone.** The office has no stop button, so it goes by two signs: the Chief quit cleanly (exit code 0), or a person was typing to it in the 2 minutes before it stopped. With either one it stays down until somebody presses **R**; a paused Chief, or one sent home, isn't touched either. Another worker's message doesn't count as typing.
+
+- **Both signs:** a person's doing. It's only in the log.
+- **Only one:** it may be wrong, so the owner gets one notice that the Chief is down and was left that way, if work is open.
+
+This holds whatever the exit codes mean. Checked with Claude Code 2.1.355 on Windows: `/exit`, Ctrl+C twice and Ctrl+D twice end with 0, a killed process with 1. On macOS and Linux a process killed by a signal counts as killed (128 and the signal), not as a clean exit. Other versions, and a crash inside Claude Code, weren't tried. If a crash ever ended with 0, the Chief would stay down, but you'd hear of it. If an `/exit` ever ended with another code, more than 2 minutes after the typing, the Chief would be started again.
+
+A stop isn't remembered across an office restart: the office starts everyone again then, as it always has.
 
 **Tries are bounded:** at most 5, with 5, 15, 30 and 60 minutes between them, counted across restarts and passed on to a replacement. Then the office stops, and says so. They start over once the Chief has been up for an hour, another is named, or an admin changes auto-swap's setting (off and on, say).
 
@@ -54,7 +63,9 @@ There is only ever one Chief to wake, because the setting names one worker. If t
 ## Safety
 
 - Never in the middle of a turn, within two minutes of someone typing to it, while someone has its terminal open and has typed there (or opened it) in the last 30 minutes, or while it's paused, in a meeting or waiting on someone.
-- Never with uncommitted changes or unpushed commits, commits left behind on a detached HEAD and other worktrees inside its own included. It's asked once more, then kept. Files git ignores (`.env`, build folders) don't count and go with the worktree, as for anyone sent home. Its worktree goes the way it does for anyone sent home: kept if it holds work.
+- Never with uncommitted changes or unpushed commits, commits left behind on a detached HEAD and other worktrees inside its own included. It's asked once more, then kept.
+- **Work on no remote is never deleted.** The worker is stopped first, with what it left running as far as the office can tell. Then its worktree is looked at again, and the remote is asked if it still has the commits. The delete itself isn't forced: git refuses it when a file has turned up since, and the branch only goes at the very commit that was checked. If anything is there, a check fails, or something still runs, the folder and branch stay, and the floor is told. (A commit made in the moment git is removing the folder keeps its branch, but not the folder.) This goes for everyone the office sends home by itself, *go home once merged* included. A repository with submodules always keeps the folder, since git won't remove one unforced.
+- **What git doesn't report, it can't protect:** ignored files (`.env`, build folders), a separate clone inside an ignored folder, and edits to files marked `--skip-worktree` or `--assume-unchanged` go with the worktree, as for anyone sent home. On Windows the office can't see a program that a worker which had already stopped left running in the folder.
 - One Chief swap at a time, and at most one an hour (for a stopped Chief, see above). One other desk at a time; a desk that was kept, or that has just taken over, is left alone for an hour. After 3 replacements in a row that didn't work out, a worker is left alone until an admin changes auto-swap's setting. One of those is a fresh worker that is past the limit before it has started: then the limit is too low.
 - Until the fresh one is ready, the old one stays at its desk. If that isn't within **10 minutes** of the hire, or anything else goes wrong, the fresh one goes home, the old one is told to carry on, and a notice says why. The last outcome also shows in ⚙️ Settings.
 - It holds while the worker's plan usage is unknown or used up, and while nobody can be hired (the worker limit, the budget, no free desk). The fresh worker needs a place of its own beside the old one, so an office always at its worker limit never swaps.
@@ -76,7 +87,8 @@ Every step is a line in `.agent-office/auto-swap-log.jsonl`: when, who, why, the
 - `src/server/swap-runner.ts`: who is due, and a swap one step at a time.
 - `src/server/chief-rescue.ts`: a Chief that has stopped: when it's resumed, replaced or given up on.
 - `src/server/swap-prompts.ts`: what the workers are told.
+- `src/server/stop-worker.ts` and `src/server/worktree-delete.ts`: stopping whoever goes home, and the delete that refuses by itself.
 - `src/server/session-tail.ts`: the end of a session's log.
 - `src/server/office/auto-swap.ts`: the runner over the building's floors, started with the office's other timers.
 - `src/client/ui/settings-auto-swap.ts`: the rows in ⚙️ Settings. On the wire: `autoSwap.set` (admins) and `autoSwap`.
-- `tests/swap-runner.test.ts`, `tests/chief-rescue.test.ts`, `tests/auto-swap.test.ts`.
+- `tests/swap-runner.test.ts`, `tests/chief-rescue.test.ts`, `tests/auto-swap.test.ts`, `tests/worktree-delete.test.ts`.

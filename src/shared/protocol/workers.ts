@@ -102,7 +102,7 @@ export interface WorkerInfo {
   /** Reported session tokens and cost, when the provider supplies them (agents only). */
   usage?: Usage;
   /** Who last typed into its terminal (or sent it a prompt), and when. */
-  lastInput?: { by: string; at: number };
+  lastInput?: { by: string; at: number; /** Another worker sent it, not a person. */ worker?: true };
   /** The meeting it was called to, for a worker at the meeting room's table (see Meeting). */
   meeting?: string;
   /**
