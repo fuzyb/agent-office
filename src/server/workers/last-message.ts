@@ -82,15 +82,19 @@ const ASSIGNED = /\b(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key
 const BEARER = /\b(bearer)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
 const CREDENTIAL_PATH = /\S*(?:\.claude[\\/]|\.codex[\\/]|auth\.json|\.credentials|(?<!\w)\.env(?:\.[\w-]+)?(?=$|[\s"'`),;:])|\.ssh[\\/]|id_rsa|id_ed25519|\.netrc|\.npmrc|\.git-credentials|gh[\\/]hosts\.yml)\S*/gi;
 
-/** The text as Icathos may show it: secrets and credential paths withheld, one line, bounded. */
-export function cleanSaid(raw: string): string {
-  let t = raw
+/** The text with secrets and credential paths withheld, its lines as they were. */
+export function redact(raw: string): string {
+  return raw
     .replace(PRIVATE_KEY, '[redacted]')
     .replace(TOKENS, '[redacted]')
     .replace(BEARER, '$1 [redacted]')
     .replace(ASSIGNED, '$1$2[redacted]')
     .replace(CREDENTIAL_PATH, '[path withheld]');
-  t = t.replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/** The text as Icathos may show it: secrets and credential paths withheld, one line, bounded. */
+export function cleanSaid(raw: string): string {
+  const t = redact(raw).replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim();
   return t.length > MAX_CHARS ? `${t.slice(0, MAX_CHARS - 1)}…` : t;
 }
 

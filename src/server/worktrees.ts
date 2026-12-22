@@ -305,8 +305,10 @@ export class Worktrees {
       const known = landed && /^[0-9a-f]{40,64}$/.test(landed) && (await this.git(['cat-file', '-e', `${landed}^{commit}`]).then(() => true, () => false));
       // The office's own branch, when the worker has moved to another, holds its work too.
       const made = wt.made && wt.made !== wt.branch && (await this.hasBranch(wt.made)) ? [wt.made] : [];
+      // So does whatever it has checked out, which on a detached HEAD is on no branch at all.
+      const head = exists ? await this.git(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], abs).catch(() => '') : '';
       // On no remote and not in the project's own checkout either: what deleting the branch would lose.
-      state.unpushed = Number(await this.git(['rev-list', '--count', wt.branch, ...made, '--not', 'HEAD', '--remotes', ...(known ? [landed] : [])]));
+      state.unpushed = Number(await this.git(['rev-list', '--count', wt.branch, ...made, ...(head.trim() ? [head.trim()] : []), '--not', 'HEAD', '--remotes', ...(known ? [landed] : [])]));
       state.ahead = Number(await this.git(['rev-list', '--count', wt.branch, ...made, '--not', wt.base ?? 'HEAD']).catch(() => state.unpushed));
     } catch (err) {
       state.error = gitError(err);

@@ -101,6 +101,13 @@ export class IcathosReads {
     return value;
   }
 
+  /** For auto-swap (auto-swap.ts): where a Claude worker's own session log is, and what its hooks said of its context. */
+  session(id: string): { refs: TranscriptRef[]; window?: number; compactAt?: number } {
+    const w = this.deps.worker(id);
+    if (!w || w.info.kind !== 'agent' || w.info.provider !== 'claude' || !w.info.sessionId) return { refs: [] };
+    return { refs: this.refs(w), window: w.tracker.window, compactAt: w.tracker.compactAt };
+  }
+
   /** The definition-of-done checklist in the worker's own handoff, ticked out of total, or null. */
   checklist(id: string): Checklist | null {
     const w = this.deps.worker(id);

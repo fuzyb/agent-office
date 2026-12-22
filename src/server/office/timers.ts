@@ -1,6 +1,7 @@
 import type { Ctx } from './context.js';
 import { SLOW_CLIENT_BYTES } from './client.js';
 import { shellRefusal } from './shell-access.js';
+import { startAutoSwap } from './auto-swap.js';
 import { startChiefWaker } from './chief-wake.js';
 
 /** The office's own clocks: terminals re-sent to viewers who fell behind, and the heartbeat. Returns what stops them. */
@@ -39,11 +40,14 @@ export function startTimers(ctx: Ctx): () => void {
     else ctx.sweepShellViewers();
   }, 20_000);
 
+  // A worker whose session has grown long is replaced by a fresh one, when ⚙️ Settings says so (auto-swap.ts).
+  const swapper = startAutoSwap(ctx);
   // An idle Chief is woken while its floor has work open, when ⚙️ Settings says so (chief-wake.ts).
-  const waker = startChiefWaker(ctx);
+  const waker = startChiefWaker(ctx, (id) => swapper.swapping(id));
 
   return () => {
     waker.stop();
+    swapper.stop();
     clearInterval(heartbeat);
     clearInterval(resync);
   };

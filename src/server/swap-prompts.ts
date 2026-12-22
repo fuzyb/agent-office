@@ -1,0 +1,72 @@
+// What auto-swap (auto-swap.ts) says to the workers it swaps. Fixed text, not among the office's editable
+// prompts: the office looks for the two words below in the replies, so a rewrite could break every swap.
+import { WAKE_PROMPT } from './chief-wake.js';
+import { redact } from './workers/last-message.js';
+
+export type SwapKind = 'chief' | 'desk';
+
+/** A handoff is long enough at 15 lines; the new worker gets it on its command line, which Windows caps at 32,767 characters. */
+export const HANDOFF_MAX = 4000;
+const BRIEF = '--- Standing brief ---';
+const HANDOFF = '--- Handoff ---';
+
+const REPLY = 'End your turn with the same handoff as your reply, below a line that says only HANDOFF. Never put a key, token or password in it. Then stop: start nothing new.';
+
+/** Asks a worker for its handoff. */
+export function askHandoff(kind: SwapKind): string {
+  return kind === 'chief'
+    ? `Agent Office is about to replace you with a fresh session, because yours has grown long. Commit and push anything you have, then post a handoff of 15 lines or fewer on issue #26: what's done, what's open and with whom, what you're waiting for, and the next step. ${REPLY}`
+    : `Agent Office is about to replace you with a fresh session, because yours has grown long or its pull request is finished. Finish only the step you're on, stop any background job you started, commit, and push your branch. Then write a handoff of 15 lines or fewer, as a comment on your pull request if you have one: the branch and its head commit, what's done, what's left, and the next step. ${REPLY}`;
+}
+
+/** Asked once more: what kept its first answer from counting. */
+export const askAgain = (why: string): string => `Not yet: ${why}. Commit and push what you have, then give your handoff again. ${REPLY}`;
+
+/** To the one who stays after all. */
+export const KEPT = "The swap didn't happen, so you stay at your desk. Carry on from your handoff.";
+
+/** The handoff in a reply: what follows its HANDOFF line, cleaned of secrets. Undefined when it isn't one. */
+export function handoffIn(reply: string): string | undefined {
+  const m = /^[\s*#_`>-]*HANDOFF[\s*#_`:.-]*$/m.exec(reply);
+  const text = m && forHandover(reply.slice(m.index + m[0].length));
+  return text || undefined;
+}
+
+/** A worker's words as another worker may get them: secrets withheld, the office's own marks taken out, at most HANDOFF_MAX. */
+export function forHandover(text: string): string {
+  const clean = redact(text).replaceAll(BRIEF, '').replaceAll(HANDOFF, '').trim();
+  return clean.length > HANDOFF_MAX ? `${clean.slice(0, HANDOFF_MAX - 1)}…` : clean;
+}
+
+/** Whether a reply says the new worker is ready: READY on a line of its own. */
+export const saysReady = (reply: string): boolean => /^[\s*#_`>-]*READY[\s*#_`!.-]*$/m.test(reply);
+
+/** The brief a worker was hired with, without what an earlier swap put round it. */
+export function standingBrief(prompt: string | undefined): string {
+  const text = prompt ?? '';
+  const from = text.indexOf(BRIEF);
+  const to = text.indexOf(HANDOFF, from);
+  return (from < 0 || to < 0 ? text : text.slice(from + BRIEF.length, to)).trim();
+}
+
+/** What the fresh worker is hired with: it only reads, and says it's ready. `branch`: where its predecessor's work is. */
+export function takeOver(kind: SwapKind, old: { name: string; prompt?: string; branch?: string }, handoff: string): string {
+  const where = kind === 'desk' && old.branch
+    ? ` Its branch is \`${old.branch}\`, and it's still checked out in its own worktree, so if there's more to do on it, once you're told to start: \`git fetch origin ${old.branch} && git reset --hard FETCH_HEAD\` in your own new worktree (nothing is in it yet), and push with \`git push origin HEAD:${old.branch}\`.`
+    : '';
+  return [
+    `You're taking over from ${old.name}, whose session has grown long. For now only read: your standing brief and the handoff below${kind === 'chief' ? ', and issue #26' : ''}. Change nothing, message nobody and start no work: ${old.name} is still at its desk. When you know where things stand, end your turn with a reply whose last line is only READY. The office then sends ${old.name} home and tells you to start.${where}`,
+    BRIEF,
+    standingBrief(old.prompt) || '(none was written down: go by the handoff)',
+    HANDOFF,
+    handoff,
+  ].join('\n\n');
+}
+
+/** Tells the fresh worker to start. `late`: what its predecessor said after its handoff. */
+export function start(kind: SwapKind, name: string, late?: string): string {
+  const after = late ? `\n\nAfter its handoff, ${name} also said:\n\n${late}` : '';
+  return kind === 'chief'
+    ? `${name} has gone home and you're the Chief now. ${WAKE_PROMPT}.${after}`
+    : `${name} has gone home and its work is yours. Carry on from the handoff; if it leaves nothing to do, say so and wait for a task.${after}`;
+}

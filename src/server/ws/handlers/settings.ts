@@ -2,6 +2,7 @@
 // the office's prompts and default worker, and whether merged workers go home by themselves.
 import path from 'node:path';
 import { OPEN_CODE_MODEL_MAX } from '../../../shared/providers.js';
+import { LIMIT_MAX, LIMIT_MIN, parseLimit } from '../../auto-swap.js';
 import { MAX_WORKER_LIMIT, parseWorkerLimit } from '../../machine.js';
 import { DEFAULT_MAP } from '../../../shared/maps/index.js';
 import { isThemePick } from '../../../shared/theme.js';
@@ -124,6 +125,24 @@ export const settingsHandlers = {
     if (was?.floor === floor.id && was.worker === w.id) return;
     ctx.chiefWake.set({ floor: floor.id, worker: w.id, name: w.name }, who);
     ctx.toastAll(`⏰ ${who} set the office to wake ${w.name} when it's idle and its floor has work open`);
+  },
+  'autoSwap.set'(ctx, c, msg) {
+    const who = c.peer.name;
+    // It has the office hire and send home by itself, so it's the admins' to set, like the chief wake-up.
+    if (!ctx.meOf(c.accountId).admin) return ctx.warn(c, 'Only admins can set auto-swap');
+    const was = ctx.autoSwap.state();
+    const next = { on: was.on, chiefLimit: was.chiefLimit, deskLimit: was.deskLimit };
+    if (typeof msg.on === 'boolean') next.on = msg.on;
+    for (const key of ['chiefLimit', 'deskLimit'] as const) {
+      if (msg[key] === undefined) continue;
+      const limit = parseLimit(msg[key]);
+      if (limit === undefined) return ctx.warn(c, `An auto-swap limit is from ${LIMIT_MIN.toLocaleString('en-US')} to ${LIMIT_MAX.toLocaleString('en-US')} tokens`);
+      next[key] = limit;
+    }
+    if (next.on === was.on && next.chiefLimit === was.chiefLimit && next.deskLimit === was.deskLimit) return;
+    ctx.autoSwap.set(next, who);
+    if (next.on !== was.on) return ctx.toastAll(next.on ? `🔄 ${who} turned auto-swap on: a worker whose session grows long is replaced by a fresh one` : `💤 ${who} turned auto-swap off`);
+    ctx.toastAll(`🔄 ${who} set auto-swap's limits: the Chief at ${next.chiefLimit / 1000}k tokens, other desks at ${next.deskLimit / 1000}k`);
   },
   'prompts.set'(ctx, c, msg) {
     const who = c.peer.name;

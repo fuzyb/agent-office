@@ -84,6 +84,7 @@ export function onConnection(ctx: Ctx, ws: WebSocket, url: URL, session: Session
     prompts: prompts.state(),
     leaveOnMerge: leaveOnMerge.state(),
     chiefWake: ctx.chiefWake.state(),
+    autoSwap: ctx.autoSwap.state(),
     ...(onRoof ? roofView(ctx) : floorView(ctx, floor)),
   });
   screensOf(ctx, client, floor);

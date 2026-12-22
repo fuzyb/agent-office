@@ -185,6 +185,22 @@ export interface ChiefWakeState {
   at?: number;
 }
 
+/**
+ * Auto-swap (⚙️ Settings): whether the office replaces a Claude worker whose session has grown long with a
+ * fresh one, and past how many tokens of context (see server/auto-swap.ts).
+ */
+export interface AutoSwapState {
+  on: boolean;
+  /** For the Chief named under *Wake an idle Chief*, and for every other desk. */
+  chiefLimit: number;
+  deskLimit: number;
+  /** Who set it, and when. Unset for the default (off). */
+  by?: string;
+  at?: number;
+  /** How the last swap went, for the note under the setting. */
+  last?: { at: number; ok: boolean; text: string };
+}
+
 export type SettingsClientMsg =
   /** Set the office's Slack / Discord webhook; '' removes it. */
   | { t: 'notify.webhook'; url: string }
@@ -204,6 +220,8 @@ export type SettingsClientMsg =
   | { t: 'leaveOnMerge.set'; on: boolean }
   /** Admins: wake this worker on your floor when it is idle and its floor has work open; null turns it off. */
   | { t: 'chiefWake.set'; worker: string | null }
+  /** Admins: auto-swap on or off, and its token limits; what's left out stays as it is. */
+  | { t: 'autoSwap.set'; on?: boolean; chiefLimit?: number; deskLimit?: number }
   /** Rewrite one of the office's prompts (admins only); null puts the default back. */
   | { t: 'prompts.set'; id: PromptId; text: string | null }
   /** Pick the worker everyone starts on (admins only); null goes back to the office's --agent. */
@@ -219,4 +237,5 @@ export type SettingsServerMsg =
   | { t: 'map'; state: MapState }
   | { t: 'prompts'; state: PromptsState }
   | { t: 'leaveOnMerge'; state: LeaveOnMergeState }
-  | { t: 'chiefWake'; state: ChiefWakeState };
+  | { t: 'chiefWake'; state: ChiefWakeState }
+  | { t: 'autoSwap'; state: AutoSwapState };

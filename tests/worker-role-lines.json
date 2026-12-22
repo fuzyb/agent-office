@@ -1,4 +1,7 @@
 {
+ "office/auto-swap.ts": [
+  "return f.workers.spawn(desk, 'Auto-swap', prompt, !!old.worktree, 'agent', old.provider, old.model, old.effort, undefined, f.workers.ownerOf(old.id), [], undefined, { name, role: old.role });"
+ ],
  "owner-inbox.ts": [
   "const chiefs = floor.workers.filter(w => w.kind === 'agent' && w.role === 'chief-of-staff');"
  ],
