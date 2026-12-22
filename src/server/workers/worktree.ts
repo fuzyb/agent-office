@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { WorkerInfo, WorkerRepo } from '../../shared/protocol.js';
 import { normalizeRepo } from '../../shared/floors.js';
 import { officePrompt } from '../prompts.js';
-import { WORKSPACE_FILES, WORKTREES_DIR, Worktrees, describeWork, workspaceOf, type WorktreeCleanup, type WorktreeRef, type WorktreeState } from '../worktrees.js';
+import { WORKSPACE_FILES, WORKTREES_DIR, Worktrees, describeWork, gitError, workspaceOf, type WorktreeCleanup, type WorktreeRef, type WorktreeState } from '../worktrees.js';
 import { notOnRemote, removeSeen, seenAt, type Seen } from '../worktree-delete.js';
 import { inUse } from '../stop-worker.js';
 import { midTurn } from './lifecycle.js';
@@ -166,8 +166,13 @@ export class WorkerTrees {
 
   /** What deleting a worktree by itself would lose, and the commits it was at right before that was looked at. */
   private async look(trees: Worktrees, ref: WorktreeRef, landed?: string): Promise<{ work: string; seen: Seen }> {
-    const seen = await seenAt(trees, ref);
-    if (ref.path && (await inUse(path.resolve(trees.dir, ref.path)))) return { work: 'something still running in it', seen };
+    let seen: Seen = { head: '', refs: new Map(), left: [] };
+    try {
+      seen = await seenAt(trees, ref);
+      if (ref.path && (await inUse(path.resolve(trees.dir, ref.path)))) return { work: 'something still running in it', seen };
+    } catch (err) {
+      return { work: `could not check it (${gitError(err)})`, seen };
+    }
     return { work: describeWork(await trees.inspect(ref, landed)) || (await notOnRemote(trees, seen, landed)), seen };
   }
 
@@ -415,7 +420,7 @@ export class WorkerTrees {
       const looked = await this.look(this.ctx.trees, wt, landed);
       const work = looked.work;
       seen = looked.seen;
-      if (work) return { note: `Kept ${name}'s worktree and branch ${wt.branch} — it has ${work}` };
+      if (work) return { note: `Kept ${name}'s worktree and branch ${wt.branch} — ${work.startsWith('could not') ? 'the office' : 'it has'} ${work}` };
       cleanup = 'all';
     }
     if (cleanup === 'keep') return { note: `Kept ${name}'s worktree and branch ${wt.branch}` };

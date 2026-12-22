@@ -7,6 +7,7 @@ import { cwds, inside, processes, type Proc } from './services.js';
 const END_MS = 10_000;
 const LEFT_MS = 3000;
 const POLL_MS = 100;
+const UNKNOWN = "the office couldn't tell what it left running";
 
 const alive = (pid: number): boolean => {
   try {
@@ -28,9 +29,9 @@ const until = async (done: () => boolean, ms: number): Promise<boolean> => {
   return true;
 };
 
-/** Every process, by id. On Windows `args` is only when it started and its program's name: a command line may hold a secret. */
-async function snapshot(): Promise<Map<number, Proc>> {
-  if (process.platform !== 'win32') return processes();
+/** Every process, by id; undefined when the list couldn't be read, which any real one shows by holding this process. On Windows `args` is only when it started and its program's name: a command line may hold a secret. */
+async function snapshot(): Promise<Map<number, Proc> | undefined> {
+  if (process.platform !== 'win32') return whole(await processes());
   const list = "Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate,Name | ForEach-Object { '{0} {1} {2} {3}' -f $_.ProcessId, $_.ParentProcessId, $_.CreationDate.Ticks, $_.Name }";
   const out = await new Promise<string>((resolve) => {
     execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', list], { encoding: 'utf8', timeout: 20_000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, text) => resolve(err ? '' : text));
@@ -40,8 +41,9 @@ async function snapshot(): Promise<Map<number, Proc>> {
     const m = /^(\d+) (\d+) (\d+ .*)$/.exec(line.trim());
     if (m) procs.set(Number(m[1]), { ppid: Number(m[2]), args: m[3] });
   }
-  return procs;
+  return whole(procs);
 }
+const whole = (procs: Map<number, Proc>) => (procs.has(process.pid) ? procs : undefined);
 
 /**
  * What `pid` started, and what that started. Nothing unless `pid` is this office's own child, or its terminal
@@ -66,20 +68,22 @@ export function startedBy(pid: number, procs: ReadonlyMap<number, Proc>, office 
 }
 
 /** Stops a worker's process and what it started, and waits until they have ended. Says what didn't, or ''. */
-export async function stopWorker(proc: Pick<Pty, 'pid' | 'kill'>): Promise<string> {
+export async function stopWorker(proc: Pick<Pty, 'pid' | 'kill'>, list = snapshot): Promise<string> {
   const { pid } = proc;
-  const before = await snapshot();
-  const started = startedBy(pid, before);
+  const before = await list();
+  const started = before ? startedBy(pid, before) : [];
   try {
     proc.kill();
   } catch {
     // already gone
   }
   if (pid > 1 && !(await until(() => !alive(pid), END_MS))) return "its process didn't end";
+  if (!before) return UNKNOWN;
   const running = () => started.filter(alive);
   if (!running().length) return '';
   // Its id may have gone to another process meanwhile: only what's still the same one is stopped.
-  const now = await snapshot();
+  const now = await list();
+  if (!now) return UNKNOWN;
   const same = running().filter((id) => now.get(id)?.args === before.get(id)!.args);
   for (const id of same) end(id, 'SIGTERM');
   if (await until(() => !same.some(alive), LEFT_MS)) return '';
@@ -87,9 +91,10 @@ export async function stopWorker(proc: Pick<Pty, 'pid' | 'kill'>): Promise<strin
   return (await until(() => !same.some(alive), LEFT_MS)) ? '' : 'something it started is still running';
 }
 
-/** Whether any process works in `dir`, which only macOS and Linux can say. What a worker that had already stopped left running is found this way. */
+/** Whether any process works in `dir`, which only macOS and Linux can say. What a worker that had already stopped left running is found this way. Throws when it can't be told. */
 export async function inUse(dir: string): Promise<boolean> {
   if (process.platform === 'win32') return false;
   const at = await cwds([...(await processes()).keys()]);
+  if (!at.get(process.pid)) throw new Error('the list of processes could not be read');
   return [...at.values()].some((cwd) => !!cwd && inside(dir, cwd));
 }

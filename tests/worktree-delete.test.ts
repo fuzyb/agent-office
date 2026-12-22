@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PtyHost } from '../src/server/ptys.js';
 import { startedBy, stopWorker } from '../src/server/stop-worker.js';
+import { notOnRemote } from '../src/server/worktree-delete.js';
 import { WorkerTrees } from '../src/server/workers/worktree.js';
 import { Worktrees } from '../src/server/worktrees.js';
 import type { WorkerInfo } from '../src/shared/protocol.js';
@@ -30,7 +31,7 @@ function project(t: { after(fn: () => void): void }) {
   const trees = new Worktrees(dir);
   const run = trees.git.bind(trees);
   const p = {
-    dir, wt, origin,
+    dir, wt, origin, trees,
     before: undefined as ((args: string[]) => void) | undefined,
     after: undefined as ((args: string[]) => void) | undefined,
     commit: () => (git(wt, 'commit', '-q', '--allow-empty', '-m', 'b'), git(wt, 'rev-parse', 'HEAD')),
@@ -132,6 +133,56 @@ test('a commit whose branch was deleted on the remote, or that the remote cannot
   git(p.origin, 'branch', '-D', 'office/x');
   assert.equal(await p.home(), "Kept X's worktree and branch office/x — it has commits whose branch is gone from the remote");
   assert.deepEqual([existsSync(p.wt), p.branch()], [true, sha]);
+});
+
+test('the same where every fetch prunes, and a commit on no remote branch at all never counts as pushed', async (t) => {
+  const p = project(t);
+  const sha = p.commit();
+  git(p.wt, 'push', '-q', 'origin', 'office/x');
+  git(p.dir, 'fetch', '-q', 'origin');
+  git(p.origin, 'branch', '-D', 'office/x');
+  git(p.dir, 'config', 'fetch.prune', 'true');
+  assert.equal(await p.home(), "Kept X's worktree and branch office/x — it has commits whose branch is gone from the remote");
+  assert.deepEqual([existsSync(p.wt), p.branch()], [true, sha]);
+  // Nothing on the remote holds it: git's empty answer is no match for anything.
+  git(p.dir, 'update-ref', '-d', 'refs/remotes/origin/office/x');
+  assert.equal(await notOnRemote(p.trees, { head: sha, refs: new Map(), left: [] }), 'commits whose branch is gone from the remote');
+});
+
+/** Fails the `n`th call that matches, as one that timed out does. */
+const fails = (n: number, when: (args: string[]) => boolean) => (args: string[]) => {
+  if (when(args) && --n === 0) throw Object.assign(new Error('Command failed: git'), { code: null, killed: true, stderr: '' });
+};
+
+test('an unpushed commit on a detached HEAD, and one look at HEAD that fails: kept, whichever look it is', async (t) => {
+  const p = project(t);
+  git(p.wt, 'checkout', '-q', '--detach');
+  const sha = p.commit();
+  for (const n of [1, 2]) {
+    p.before = fails(n, (a) => a[0] === 'rev-parse' && a[3] === 'HEAD^{commit}');
+    assert.match(await p.home(), /^Kept X's worktree and branch office\/x — the office could not check it/);
+    assert.equal(git(p.wt, 'rev-parse', 'HEAD'), sha);
+  }
+});
+
+test('a commit left behind on a detached HEAD, and one look at the reflog that fails: kept, whichever look it is', async (t) => {
+  const p = project(t);
+  git(p.wt, 'checkout', '-q', '--detach');
+  p.commit();
+  git(p.wt, 'checkout', '-q', 'office/x');
+  for (const n of [1, 2]) {
+    p.before = fails(n, (a) => a[0] === 'log' && a.includes('HEAD'));
+    assert.match(await p.home(), /^Kept X's worktree and branch office\/x — the office could not check it/);
+    assert.ok(existsSync(p.wt));
+  }
+});
+
+test('a list of running programs that cannot be read is no empty one', async () => {
+  let kills = 0;
+  const proc = { pid: 0, kill: () => void kills++ };
+  assert.match(await stopWorker(proc, async () => undefined), /couldn't tell what it left running/);
+  assert.equal(kills, 1, 'stopped all the same');
+  assert.equal(await stopWorker(proc, async () => new Map([[process.pid, { ppid: 1, args: '1 office' }]])), '');
 });
 
 test('a worker that could not be stopped, and a check that fails, keep everything', async (t) => {

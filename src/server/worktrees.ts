@@ -265,6 +265,17 @@ export class Worktrees {
     }
   }
 
+  /** The commit `ref` is at, or '' when there's no such ref. Throws when git couldn't say: a failed look isn't an empty one. */
+  async commitOf(ref: string, cwd?: string): Promise<string> {
+    try {
+      return await this.git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], cwd);
+    } catch (err) {
+      const e = err as { code?: unknown; stderr?: unknown };
+      if (e.code === 1 && !String(e.stderr ?? '').trim()) return ''; // how --quiet says it isn't there
+      throw err;
+    }
+  }
+
   /** Whether a branch is still there: not once it's deleted, or renamed (`git branch -m`). */
   async hasBranch(branch: string): Promise<boolean> {
     return this.git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]).then(() => true, () => false);
@@ -307,11 +318,11 @@ export class Worktrees {
       // A commit this checkout never fetched (GitHub updated the branch itself) can't be left out.
       const known = landed && /^[0-9a-f]{40,64}$/.test(landed) && (await this.git(['cat-file', '-e', `${landed}^{commit}`]).then(() => true, () => false));
       // The office's own branch, when the worker has moved to another, holds its work too.
-      const made = wt.made && wt.made !== wt.branch && (await this.hasBranch(wt.made)) ? [wt.made] : [];
+      const made = wt.made && wt.made !== wt.branch && (await this.commitOf(`refs/heads/${wt.made}`)) ? [wt.made] : [];
       // So does whatever it has checked out, which on a detached HEAD is on no branch at all.
-      const head = exists ? await this.git(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], abs).catch(() => '') : '';
+      const head = exists ? await this.commitOf('HEAD', abs) : '';
       // On no remote and not in the project's own checkout either: what deleting the branch would lose.
-      state.unpushed = Number(await this.git(['rev-list', '--count', wt.branch, ...made, ...(head.trim() ? [head.trim()] : []), '--not', 'HEAD', '--remotes', ...(known ? [landed] : [])]));
+      state.unpushed = Number(await this.git(['rev-list', '--count', wt.branch, ...made, ...(head ? [head] : []), '--not', 'HEAD', '--remotes', ...(known ? [landed] : [])]));
       const left = exists ? await this.leftBehind(abs) : [];
       if (left.length) state.unpushed += Number(await this.git(['rev-list', '--count', ...left, '--not', 'HEAD', '--branches', '--remotes', ...(known ? [landed] : [])]));
       state.ahead = Number(await this.git(['rev-list', '--count', wt.branch, ...made, '--not', wt.base ?? 'HEAD']).catch(() => state.unpushed));
@@ -335,10 +346,10 @@ export class Worktrees {
   /**
    * The commits a worktree made on a detached HEAD and then left by checking something else out: only its own
    * reflog knows them, and that goes with it. One it merely looked at doesn't count, nor what a rebase or an
-   * amend replaced.
+   * amend replaced. Throws when its reflog can't be read.
    */
   async leftBehind(abs: string): Promise<string[]> {
-    const log = (await this.git(['log', '-g', '--format=%H %gs', 'HEAD', '--'], abs).catch(() => '')).split('\n');
+    const log = (await this.git(['log', '-g', '--format=%H %gs', 'HEAD', '--'], abs)).split('\n');
     const left = log.flatMap((line, i) => {
       const from = /^\w+ checkout: moving from ([0-9a-f]{40,64}) to /.exec(line)?.[1];
       return from && log[i + 1] && !/^\w+ checkout: /.test(log[i + 1]) ? [from] : [];

@@ -217,7 +217,9 @@ export class ChiefRescue {
       s.heldSince ??= now;
       if (!s.heldTold && now - s.heldSince >= HELD_MS) {
         s.heldTold = true;
-        this.alert(f, `Auto-swap: the Chief ${w.name} is down (${s.bad ?? 'it stopped'}), and the office can't start or replace it while its plan usage is unknown or used up. Its account may need signing in again`);
+        const text = (bad: string) => `Auto-swap: the Chief ${w.name} is down (${bad}), and the office can't start or replace it while its plan usage is unknown or used up. Its account may need signing in again`;
+        const bad = s.bad ?? 'it stopped';
+        this.alert(f, text(bad), text(bad.split(': ')[0]));
       }
       return;
     }

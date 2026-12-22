@@ -354,6 +354,14 @@ test('down with its plan usage unknown: nothing is started, but after an hour th
   assert.deepEqual(o.did, []);
   assert.equal(o.alerts.length, 1);
   assert.match(o.alerts[0], /stuck at a login.*plan usage is unknown or used up/);
+  const p = down(t, 'refused');
+  p.onResume = (w) => void p.stops(w.id) ?? 'its worktree /work/someone/x is gone';
+  p.full = 'full';
+  await p.run(NOTICED);
+  p.limited = true;
+  await p.run(HELD_MS + MIN);
+  assert.match(p.alerts.at(-1)!, /someone.*plan usage/);
+  assert.match(p.away.at(-1)!, /it couldn't be resumed\), and.*plan usage/);
 });
 
 test('a clock set back does not stop a recovery', async (t) => {

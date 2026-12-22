@@ -16,14 +16,14 @@ export interface Seen {
   left: string[];
 }
 
-/** The commits a worktree and its branches are at now, to delete it only while they still are (removeSeen). */
+/** The commits a worktree and its branches are at now, to delete it only while they still are (removeSeen). HEAD last: on a detached one nothing else holds a commit. Throws when git couldn't say. */
 export async function seenAt(trees: Worktrees, wt: WorktreeRef): Promise<Seen> {
   const abs = wt.path ? path.join(trees.dir, wt.path) : undefined;
-  const at = (ref: string, cwd?: string) => trees.git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], cwd).catch(() => '');
   const refs = new Map<string, string>();
-  for (const b of new Set([wt.branch, ...(wt.made ? [wt.made] : [])])) refs.set(b, await at(`refs/heads/${b}`));
+  for (const b of new Set([wt.branch, ...(wt.made ? [wt.made] : [])])) refs.set(b, await trees.commitOf(`refs/heads/${b}`));
   const here = abs && existsSync(abs) ? abs : undefined;
-  return { head: here ? await at('HEAD', here) : '', refs, left: here ? await trees.leftBehind(here) : [] };
+  const left = here ? await trees.leftBehind(here) : [];
+  return { head: here ? await trees.commitOf('HEAD', here) : '', refs, left };
 }
 
 /**
@@ -43,12 +43,12 @@ export async function notOnRemote(trees: Worktrees, seen: Seen, landed?: string)
     const ask = async (args: string[]) => (await run('git', args, { cwd: trees.dir, env, encoding: 'utf8', timeout: FETCH_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 })).stdout;
     const there = new Set<string>();
     for (const remote of (await trees.git(['remote'])).split('\n').filter(Boolean)) {
-      // Fetched first, without pruning: a branch that has moved on there is one this checkout can then look into.
-      await ask(['fetch', '--quiet', '--no-tags', remote]);
-      for (const line of (await ask(['ls-remote', '--heads', remote])).split('\n')) there.add(line.split('\t')[0]);
+      // Fetched first, without pruning, whatever fetch.prune says: a branch that has moved on there is one this checkout can then look into.
+      await ask(['fetch', '--quiet', '--no-tags', '--no-prune', remote]);
+      for (const line of (await ask(['ls-remote', '--heads', remote])).split('\n').filter(Boolean)) there.add(line.split('\t')[0]);
     }
     for (const tip of only) {
-      const holds = (await trees.git(['for-each-ref', '--format=%(objectname)', '--contains', tip, 'refs/remotes'])).split('\n');
+      const holds = (await trees.git(['for-each-ref', '--format=%(objectname)', '--contains', tip, 'refs/remotes'])).split('\n').filter(Boolean); // none is an empty answer, not an empty name
       if (!holds.some((sha) => there.has(sha))) return 'commits whose branch is gone from the remote';
     }
     return '';
@@ -67,9 +67,9 @@ export async function removeSeen(trees: Worktrees, wt: WorktreeRef, cleanup: 'wo
   const abs = wt.path ? path.join(trees.dir, wt.path) : undefined;
   try {
     if (abs && existsSync(abs)) {
+      if (await trees.nestedIn(abs)) return { kept: 'all', why: 'it has another worktree inside it' };
       const now = await seenAt(trees, wt);
       if (now.head !== seen.head || now.left.length !== seen.left.length || [...now.refs].some(([b, sha]) => sha !== seen.refs.get(b))) return { kept: 'all', why: 'it has a new commit' };
-      if (await trees.nestedIn(abs)) return { kept: 'all', why: 'it has another worktree inside it' };
       await trees.git(['-c', 'status.showUntrackedFiles=all', 'worktree', 'remove', abs]);
     }
     await trees.git(['worktree', 'prune']);
