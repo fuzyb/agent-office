@@ -1,4 +1,4 @@
-import { ChiefWaker, openWork, type WakeFloor } from '../chief-wake.js';
+import { ChiefWaker, StartWakes, openWork, type WakeFloor } from '../chief-wake.js';
 import type { Ctx } from './context.js';
 import { usageHeld } from './usage-held.js';
 
@@ -6,6 +6,7 @@ import { usageHeld } from './usage-held.js';
 export function startChiefWaker(ctx: Ctx, swapping: (id: string) => boolean): ChiefWaker {
   const waker = new ChiefWaker({
     target: () => ctx.chiefWake.target(),
+    starts: new StartWakes(ctx.cfg.dataDir),
     floor: (id): WakeFloor | undefined => {
       const f = ctx.floors.get(id);
       return (

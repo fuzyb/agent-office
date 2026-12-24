@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { ChiefWake, ChiefWaker, MAX_WAIT_MS, QUICK_TURN_MS, WAKE_AFTER_MS, WAKE_PROMPT, WAKE_TICK_MS, openWork, shouldWake, type WakeFloor, type WakeTarget } from '../src/server/chief-wake.js';
+import { ChiefWake, ChiefWaker, MAX_WAIT_MS, QUICK_TURN_MS, START_WAKE_GAP_MS, START_WAKE_MS, StartWakes, WAKE_AFTER_MS, WAKE_PROMPT, WAKE_TICK_MS, openWork, shouldWake, type WakeFloor, type WakeTarget } from '../src/server/chief-wake.js';
 import { BOOT_HINT, claude } from '../src/server/providers/claude.js';
 import type { WorkerHandle } from '../src/server/workers/types.js';
 import type { WorkerInfo, WorkerStatus } from '../src/shared/protocol.js';
@@ -39,9 +39,9 @@ function floor(workers: WorkerInfo[], open = true, held = false): TestFloor {
 }
 
 /** A waker over some floors, the named Chief `target` (null: off), and a hand-turned clock. */
-function waker(floors: Record<string, TestFloor>, target: WakeTarget | null = { floor: 'a', worker: 'chief', name: 'Galexii Chief' }) {
-  const clock = { now: 1_000_000, target };
-  const w = new ChiefWaker({ target: () => clock.target, floor: (id) => floors[id], now: () => clock.now });
+function waker(floors: Record<string, TestFloor>, target: WakeTarget | null = { floor: 'a', worker: 'chief', name: 'Boss' }, starts?: Pick<StartWakes, 'recent' | 'note'>, from = 1_000_000) {
+  const clock = { now: from, target };
+  const w = new ChiefWaker({ target: () => clock.target, floor: (id) => floors[id], starts, now: () => clock.now });
   const run = (ms: number) => {
     const woke: string[] = [];
     for (let t = 0; t < ms; t += WAKE_TICK_MS) {
@@ -196,6 +196,110 @@ test('a tick that throws is caught: the office timer it runs on never crashes th
     console.error = was;
   }
   assert.ok(errors.length > 0);
+});
+
+// --- After an office start ---------------------------------------------------------------------------------
+
+const CHIEF: WakeTarget = { floor: 'a', worker: 'chief', name: 'Boss' };
+/** The record of start wakes, in memory. */
+const record = (writable = true) => {
+  const sent: number[] = [];
+  return { sent, recent: (now: number) => sent.length > 0 && now - sent.at(-1)! < START_WAKE_GAP_MS, note: (now: number) => (writable && sent.push(now), writable) };
+};
+
+test('after an office start the Chief is woken once, about 2 minutes after it comes to rest, and then by the usual wait', () => {
+  assert.ok(START_WAKE_MS === 2 * MIN && START_WAKE_GAP_MS === 10 * MIN);
+  const c = chief('starting', { workedMs: 0 });
+  const a = floor([c, worker('dev')]);
+  const { run } = waker({ a }, CHIEF, record());
+  assert.deepEqual(run(5 * MIN), [], 'still starting');
+  c.status = 'idle';
+  assert.deepEqual(run(START_WAKE_MS), []);
+  assert.deepEqual(run(WAKE_TICK_MS), ['chief']);
+  assert.deepEqual(a.typed.map((x) => x.text), [WAKE_PROMPT]);
+  // It worked on that: the next is a whole 12 minutes after, as ever.
+  c.workedMs = 10 * MIN;
+  assert.deepEqual(run(WAKE_AFTER_MS - WAKE_TICK_MS), []);
+  assert.deepEqual(run(WAKE_TICK_MS), ['chief']);
+});
+
+test('the wake after a start waits for open work and known usage, and is never sent to a paused Chief or to anyone else', () => {
+  const c = chief('done', { paused: { by: 'Ann', at: 0 } });
+  const a = floor([c, worker('dev')], false, true);
+  const { run } = waker({ a }, CHIEF, record());
+  assert.deepEqual(run(5 * MIN), [], 'paused');
+  c.paused = undefined;
+  assert.deepEqual(run(4 * MIN), [], 'no open work');
+  a.open = true;
+  assert.deepEqual(run(2 * MIN), [], 'usage unknown');
+  a.held = false;
+  assert.deepEqual(run(WAKE_TICK_MS), ['chief']);
+  assert.deepEqual(a.typed.map((x) => x.id), ['chief']);
+});
+
+test('someone typing to the Chief puts the wake after a start off, too', () => {
+  const c = chief();
+  const { run, clock } = waker({ a: floor([c]) }, CHIEF, record());
+  run(2 * MIN);
+  c.lastInput = { by: 'Ann', at: clock.now };
+  assert.deepEqual(run(MIN), []);
+  assert.deepEqual(run(MIN), ['chief']);
+});
+
+test('switched on, or another Chief named, while the office runs: the usual wait, no wake after a start', () => {
+  const late = waker({ a: floor([chief()]) }, null, record());
+  late.run(MIN);
+  late.clock.target = CHIEF;
+  assert.deepEqual(late.run(WAKE_AFTER_MS), []);
+  assert.deepEqual(late.run(WAKE_TICK_MS), ['chief']);
+  const moved = waker({ a: floor([chief(), worker('other')]) }, CHIEF, record());
+  moved.run(MIN);
+  moved.clock.target = { floor: 'a', worker: 'other', name: 'other' };
+  assert.deepEqual(moved.run(MIN), []);
+  moved.clock.target = CHIEF;
+  assert.deepEqual(moved.run(WAKE_AFTER_MS), []);
+  assert.deepEqual(moved.run(WAKE_TICK_MS), ['chief']);
+});
+
+test('an office that starts again within 10 minutes of that wake does not send it again; one that crashed before it still does', () => {
+  const starts = record();
+  const boot = (from: number) => waker({ a: floor([chief()]) }, CHIEF, starts, from);
+  const one = boot(0);
+  assert.deepEqual(one.run(MIN), []);
+  const two = boot(one.clock.now);
+  assert.deepEqual(two.run(3 * MIN), ['chief'], 'the first start crashed before sending any');
+  const sent = two.clock.now;
+  for (const from of [sent + MIN, sent + 9 * MIN]) assert.deepEqual(boot(from).run(WAKE_AFTER_MS), []);
+  assert.deepEqual(boot(sent + START_WAKE_GAP_MS).run(3 * MIN), ['chief']);
+});
+
+test('a start wake that cannot be noted is left to the usual wait; one the terminal refuses is tried again', () => {
+  const a = floor([chief()]);
+  const unkept = waker({ a }, CHIEF, record(false));
+  assert.deepEqual(unkept.run(WAKE_AFTER_MS), []);
+  assert.deepEqual(unkept.run(WAKE_TICK_MS), ['chief']);
+  const b = floor([chief()]);
+  b.refuse = 'Worker is not running';
+  const refused = waker({ a: b }, CHIEF, record());
+  assert.deepEqual(refused.run(3 * MIN), []);
+  b.refuse = undefined;
+  assert.deepEqual(refused.run(2 * MIN), ['chief']);
+});
+
+test('when the last start wake was sent is kept on disk', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'chief-start-'));
+  try {
+    const now = 100 * MIN;
+    assert.equal(new StartWakes(dir).recent(now), false);
+    assert.equal(new StartWakes(dir).note(now), true);
+    const again = new StartWakes(dir);
+    assert.deepEqual([now, now + START_WAKE_GAP_MS - 1, now + START_WAKE_GAP_MS, now - 1].map((x) => again.recent(x)), [true, true, false, false]);
+    writeFileSync(path.join(dir, 'chief-wake-start.json'), 'not json');
+    assert.equal(again.recent(now), false);
+    assert.equal(new StartWakes(path.join(dir, 'gone')).note(now), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('shouldWake says why not', () => {

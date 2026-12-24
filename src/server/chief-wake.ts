@@ -19,6 +19,10 @@ import type { ChiefWakeState, WorkerInfo } from '../shared/protocol.js';
 export const WAKE_PROMPT = 'Read issue #26 and continue';
 /** How long the Chief has been at rest, with nobody typing to it, before it's woken: inside the 10–15 minutes asked for, with the tick. */
 export const WAKE_AFTER_MS = 12 * 60_000;
+/** After an office start the first wake comes this long after the Chief comes to rest: the restart may have cut its round short. */
+export const START_WAKE_MS = 2 * 60_000;
+/** An office that starts again this soon after sending that one (it crashed) doesn't send another. */
+export const START_WAKE_GAP_MS = 10 * 60_000;
 /** How often the office looks. A wake lands between WAKE_AFTER_MS and WAKE_AFTER_MS plus this. */
 export const WAKE_TICK_MS = 60_000;
 /** A wake whose turn worked less than this found nothing to do: the next wait doubles, up to MAX_WAIT_MS. */
@@ -96,10 +100,41 @@ export class ChiefWake {
   }
 }
 
+/** When the wake after an office start was last sent, on disk: an office that crashes and starts again doesn't repeat it. */
+export class StartWakes {
+  private path: string;
+
+  constructor(dataDir: string) {
+    this.path = path.join(dataDir, 'chief-wake-start.json');
+  }
+
+  /** Whether one was sent less than START_WAKE_GAP_MS ago. A time still to come says the clock was set back: it doesn't count. */
+  recent(now: number): boolean {
+    try {
+      const at = (JSON.parse(readFileSync(this.path, 'utf8')) as { at?: unknown }).at;
+      return typeof at === 'number' && at <= now && now - at < START_WAKE_GAP_MS;
+    } catch {
+      return false; // never sent
+    }
+  }
+
+  /** Notes one, before it's sent. False when that can't be kept: then it isn't sent, or every crash would send it again. */
+  note(now: number): boolean {
+    try {
+      writeFileSync(this.path, JSON.stringify({ at: now }), { mode: 0o600 });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
 /** At rest: its turn ended (or it never had one) and nothing holds it. Starting, working, waiting on someone, exited or offline isn't. */
 export function atRest(w: WorkerInfo): boolean {
   return (w.status === 'idle' || w.status === 'done') && !w.paused && !w.meeting;
 }
+
+const keyOf = (t: WakeTarget) => `${t.floor}/${t.worker}`;
 
 export type WakeVerdict = { wake: true } | { wake: false; why: 'busy' | 'no open work' | 'usage limit' | 'resting' };
 
@@ -135,12 +170,15 @@ export interface WakeDeps {
   target: () => WakeTarget | null;
   /** A floor of the building by id, while it's open. */
   floor: (id: string) => WakeFloor | undefined;
+  /** The office just started: the Chief named now is due its first wake after START_WAKE_MS, unless one was just sent. */
+  starts?: Pick<StartWakes, 'recent' | 'note'>;
   now?: () => number;
 }
 
 /**
  * Looks at the named Chief once a tick (see tick) and wakes it when it has been at rest for WAKE_AFTER_MS
- * while its own floor has work open. At most once per WAKE_AFTER_MS. Nobody else is ever prompted.
+ * while its own floor has work open. At most once per WAKE_AFTER_MS; only the first wake after an office
+ * start comes sooner, after START_WAKE_MS. Nobody else is ever prompted.
  */
 export class ChiefWaker {
   /**
@@ -148,11 +186,15 @@ export class ChiefWaker {
    * the wait is now (`wait`); and, after a wake, when that was and how long it had worked by then (`woke`).
    */
   private since?: { key: string; at: number; wait: number; woke?: { at: number; worked: number } };
+  /** The Chief (by floor and id) still due its wake after the office's start. */
+  private startDue?: string;
   private timer?: NodeJS.Timeout;
   private now: () => number;
 
   constructor(private d: WakeDeps) {
     this.now = d.now ?? Date.now;
+    const target = d.starts && d.target();
+    if (target && !d.starts!.recent(this.now())) this.startDue = keyOf(target);
   }
 
   start() {
@@ -178,6 +220,8 @@ export class ChiefWaker {
 
   private look(): string | undefined {
     const target = this.d.target();
+    // Switched off, or another Chief named: that one isn't who the office started with.
+    if (this.startDue && (!target || keyOf(target) !== this.startDue)) this.startDue = undefined;
     const floor = target ? this.d.floor(target.floor) : undefined;
     const w = target && floor?.workers().find((x) => x.id === target.worker && x.kind === 'agent');
     // Off, nobody named, or the named Chief not at its desk (sent home, its floor closed): everything starts over.
@@ -185,7 +229,7 @@ export class ChiefWaker {
       this.since = undefined;
       return undefined;
     }
-    const key = `${target.floor}/${target.worker}`;
+    const key = keyOf(target);
     const now = this.now();
     if (this.since?.key !== key) this.since = { key, at: now, wait: WAKE_AFTER_MS };
     const s = this.since;
@@ -200,7 +244,11 @@ export class ChiefWaker {
       s.woke = undefined;
       s.wait = WAKE_AFTER_MS;
     }
-    if (!shouldWake(w, s.at, floor.openWork(w.id), floor.limited(w), now, s.wait).wake) return undefined;
+    if (!shouldWake(w, s.at, floor.openWork(w.id), floor.limited(w), now, this.startDue ? START_WAKE_MS : s.wait).wake) return undefined;
+    if (this.startDue && !this.d.starts!.note(now)) {
+      this.startDue = undefined; // the usual wait, then
+      return undefined;
+    }
     // Due, and the last wake (if any) led to no real work and nobody typed since (that was reset above): it
     // found nothing to do, so the wait doubles, and this wake waits for that.
     if (s.woke) {
@@ -209,7 +257,7 @@ export class ChiefWaker {
       if (!shouldWake(w, s.at, true, false, now, s.wait).wake) return undefined;
     }
     const since = s.at;
-    // Whether or not the prompt takes, the next try is a whole wait away.
+    // Whether or not the prompt takes, the next try is a whole wait away (after an office start, START_WAKE_MS until one takes).
     s.at = now;
     const typed = w.lastInput?.at;
     const err = floor.prompt(w.id, WAKE_PROMPT, () => {
@@ -219,6 +267,7 @@ export class ChiefWaker {
       return t?.floor === target.floor && t.worker === w.id && !!still && still.lastInput?.at === typed && atRest(still);
     });
     if (err) return undefined;
+    this.startDue = undefined;
     s.woke = { at: now, worked: w.workedMs ?? 0 };
     floor.note(`⏰ Sent ${w.name} “${WAKE_PROMPT}”: at rest ${Math.round((now - since) / 60_000)} min with work still open on this floor`);
     return w.id;

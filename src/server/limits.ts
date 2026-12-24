@@ -31,13 +31,15 @@ export class PlanLimitsReader {
   /**
    * @param claude the `claude` binary, or null when it isn't installed (nothing is ever shown)
    * @param env environment for it (the office's own, minus anything that marks a child session)
-   * @param wanted whether anyone is in the office to see the numbers; polls are skipped when not
+   * @param wanted whether anyone needs the numbers: someone in the office to see them, or the office itself (office/usage-reads.ts); polls are skipped when not
+   * @param askFor how `claude` is asked; tests pass a stand-in so the real one is never run
    */
   constructor(
     private claude: string | null,
     private env: Record<string, string>,
     private wanted: () => boolean,
     private onChange: (limits: PlanLimits) => void,
+    private askFor: (claude: string, env: Record<string, string>) => Promise<any> = ask,
   ) {
     this.schedule(0);
   }
@@ -67,7 +69,7 @@ export class PlanLimitsReader {
   private async read() {
     if (!this.wanted()) return this.schedule(POLL_MS);
     this.running = true;
-    const answer = await ask(this.claude!, this.env);
+    const answer = await this.askFor(this.claude!, this.env).catch(() => null); // one that can't even start is a failed read
     this.running = false;
     this.lastRead = Date.now();
     if (this.closed) return;
