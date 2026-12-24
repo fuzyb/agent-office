@@ -4,6 +4,7 @@
 // and costs nothing, and Claude Code deals with the sign-in (keychain, token refresh) itself.
 
 import { spawn } from 'node:child_process';
+import { lookup } from 'node:dns/promises';
 import os from 'node:os';
 import type { PlanLimits, PlanWindow } from '../shared/protocol.js';
 
@@ -33,6 +34,7 @@ export class PlanLimitsReader {
    * @param env environment for it (the office's own, minus anything that marks a child session)
    * @param wanted whether anyone needs the numbers: someone in the office to see them, or the office itself (office/usage-reads.ts); polls are skipped when not
    * @param askFor how `claude` is asked; tests pass a stand-in so the real one is never run
+   * @param offline whether there's no network now; tests pass a stand-in
    */
   constructor(
     private claude: string | null,
@@ -40,6 +42,7 @@ export class PlanLimitsReader {
     private wanted: () => boolean,
     private onChange: (limits: PlanLimits) => void,
     private askFor: (claude: string, env: Record<string, string>) => Promise<any> = ask,
+    private offline: () => Promise<boolean> = () => noNetwork(env),
   ) {
     this.schedule(0);
   }
@@ -66,26 +69,39 @@ export class PlanLimitsReader {
     this.timer.unref();
   }
 
+  /** One turn of the poll. Whatever goes wrong in it, the next one is planned: nothing else would start it again. */
   private async read() {
-    if (!this.wanted()) return this.schedule(POLL_MS);
-    this.running = true;
-    const answer = await this.askFor(this.claude!, this.env).catch(() => null); // one that can't even start is a failed read
+    let next = POLL_MS;
+    try {
+      if (this.wanted()) next = await this.readOnce();
+    } catch (err) {
+      console.error(`plan limits: ${(err as Error).message}`);
+    }
     this.running = false;
+    this.schedule(next);
+  }
+
+  /** Reads once. Returns how long to wait for the next. */
+  private async readOnce(): Promise<number> {
+    this.running = true;
+    // One that can't even start is a failed read.
+    const [answer, offline] = await Promise.all([this.askFor(this.claude!, this.env).catch(() => null), this.offline()]);
     this.lastRead = Date.now();
-    if (this.closed) return;
+    if (this.closed) return POLL_MS;
     let next = POLL_MS;
     if (answer === null) {
-      if (++this.fails >= FAILS_BEFORE_BACKOFF) {
+      // With no network nothing reached the service: that's no reason to leave it alone for longer.
+      if (!offline && ++this.fails >= FAILS_BEFORE_BACKOFF) {
         this.fails = 0;
         next = BACKOFF_MS;
       }
     } else {
       this.fails = 0;
       this.limits = this.parse(answer);
-      if (!this.limits.windows.length) next = NO_PLAN_MS;
+      if (!this.limits.windows.length && !offline) next = NO_PLAN_MS;
       this.onChange(this.limits);
     }
-    this.schedule(next);
+    return next;
   }
 
   private parse(answer: any): PlanLimits {
@@ -113,6 +129,15 @@ function toWindow(label: string, w: any): PlanWindow | null {
   if (typeof w?.utilization !== 'number' || !Number.isFinite(w.utilization)) return null;
   const resetsAt = typeof w.resets_at === 'string' ? Date.parse(w.resets_at) : NaN;
   return { label, pct: Math.max(0, Math.min(100, w.utilization)), resetsAt: Number.isFinite(resetsAt) ? resetsAt : undefined };
+}
+
+/**
+ * Whether the service's name can't be looked up: no network. That asks the machine's name server, never the
+ * service. Behind a proxy names may only resolve there, so it says nothing.
+ */
+export async function noNetwork(env: Record<string, string>, find: (host: string) => Promise<unknown> = lookup): Promise<boolean> {
+  if (Object.keys(env).some((k) => /^(https?|all)_proxy$/i.test(k) && env[k])) return false;
+  return find('api.anthropic.com').then(() => false, () => true);
 }
 
 /** Claude Code's structured /usage answer, or null when it couldn't give one. */

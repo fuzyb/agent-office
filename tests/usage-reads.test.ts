@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { WAKE_AFTER_MS, WAKE_PROMPT } from '../src/server/chief-wake.js';
-import { PlanLimitsReader } from '../src/server/limits.js';
+import { PlanLimitsReader, noNetwork } from '../src/server/limits.js';
 import { createServices } from '../src/server/office/services.js';
 import { startTimers } from '../src/server/office/timers.js';
 import { usageHeld } from '../src/server/office/usage-held.js';
@@ -38,6 +38,7 @@ interface Desk {
 /** An office with nobody in it. `answers` is what each plan ('office', or an account) says when asked; `asked` counts it. */
 function office(t: T, desks: Desk[], on: { wake?: string; swap?: boolean }, dataDir = folder(t)) {
   const answers: Record<string, unknown> = {};
+  const net = { off: false };
   const asked: Record<string, number> = {};
   const accounts = new Set(desks.flatMap((d) => d.owner ?? []));
   /** What each account's Claude signs in with; undefined: the office's own sign-in. */
@@ -55,7 +56,7 @@ function office(t: T, desks: Desk[], on: { wake?: string; swap?: boolean }, data
     new PlanLimitsReader('claude', {}, wanted, () => {}, async () => {
       asked[who] = (asked[who] ?? 0) + 1;
       return answers[who] ?? null;
-    });
+    }, async () => net.off);
   const codex = { asked: 0, state: { at: 1, windows: [{ label: 'Week', pct: 5 }] }, refresh: () => void codex.asked++ };
   const ctx = {
     cfg: { dataDir }, floors: new Map([['f', floor]]),
@@ -75,7 +76,7 @@ function office(t: T, desks: Desk[], on: { wake?: string; swap?: boolean }, data
     for (const a of ctx.accountLimits.values()) a.reader.close();
   };
   t.after(stop);
-  return { ctx, on, answers, asked, accounts, keys, typed, list, pulls, codex, stops, start, stop, held: (id: string) => usageHeld(ctx, list.find((w) => w.id === id)!, 'f') };
+  return { ctx, on, net, answers, asked, accounts, keys, typed, list, pulls, codex, stops, start, stop, held: (id: string) => usageHeld(ctx, list.find((w) => w.id === id)!, 'f') };
 }
 
 const fakeClock = (t: T) => t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: START });
@@ -130,11 +131,65 @@ test("a `claude` that can't even be started is a failed read, not a crash", asyn
   const reader = new PlanLimitsReader('claude', {}, () => true, () => {}, async () => {
     tries++;
     throw new Error('EINVAL');
-  });
+  }, async () => false);
   t.after(() => reader.close());
   await pass(t, 5 * MIN);
   assert.ok(tries >= 2);
   assert.equal(reader.state.at, 0);
+});
+
+for (const where of ['wanted', 'onChange'] as const) {
+  test(`an unexpected error in ${where} doesn't stop a reader: it reads again`, async (t) => {
+    fakeClock(t);
+    let broken = true;
+    let tries = 0;
+    const hit = (at: string) => {
+      if (at === where && broken) throw new Error('disk');
+    };
+    const said = t.mock.method(console, 'error', () => {});
+    const reader = new PlanLimitsReader('claude', {}, () => (hit('wanted'), true), () => hit('onChange'), async () => (tries++, used(5)), async () => false);
+    t.after(() => reader.close());
+    await pass(t, MIN);
+    assert.equal(said.mock.callCount(), 1);
+    broken = false;
+    const before = tries;
+    await pass(t, 10 * MIN);
+    assert.ok(tries >= before + 4, `${tries - before} reads in 10 minutes`);
+    assert.equal(reader.state.windows.length, 2);
+  });
+}
+
+// With no network `claude` may fail, or answer without any limits.
+for (const answer of [null, { rate_limits_available: false, rate_limits: null }]) {
+  test(`with no network at the start, usage is known within minutes of it coming back (${answer ? 'no limits' : 'no answer'})`, async (t) => {
+    fakeClock(t);
+    const o = office(t, [{ id: 'a', owner: 'ann' }], { wake: 'a' });
+    o.net.off = true;
+    o.answers.ann = answer;
+    o.start();
+    await pass(t, 21 * MIN);
+    assert.equal(o.held('a'), true);
+    o.net.off = false;
+    o.answers.ann = used(5);
+    await pass(t, 2 * MIN + 5000);
+    assert.equal(o.held('a'), false);
+  });
+
+  test(`with a network, a service that gives nothing is left alone for as long as before (${answer ? 'no limits' : 'no answer'})`, async (t) => {
+    fakeClock(t);
+    const o = office(t, [{ id: 'a', owner: 'ann' }], { wake: 'a' });
+    o.answers.ann = answer;
+    o.start();
+    await pass(t, 13 * MIN);
+    assert.equal(o.asked.ann, answer ? 1 : 3);
+  });
+}
+
+test('no network is a name that cannot be looked up; behind a proxy that says nothing', async () => {
+  const gone = async () => { throw new Error('ENOTFOUND'); };
+  assert.equal(await noNetwork({}, gone), true);
+  assert.equal(await noNetwork({}, async () => ({})), false);
+  assert.equal(await noNetwork({ https_proxy: 'http://proxy' }, gone), false);
 });
 
 test('a plan read as used up is read again until it has reset', async (t) => {
@@ -254,16 +309,18 @@ test('after a restart with no page open the Chief carries on by itself, once, on
   assert.equal(last.typed.length, 1);
 });
 
-test("the office's real readers are wanted with nobody there exactly while a worker needs them", async (t) => {
+/** The office's real services (createServices) with `workers` at their desks, and what each browser was sent. */
+function realServices(t: T, workers: { id: string; provider?: string; owner?: string }[], on: { wake?: string }) {
   fakeClock(t);
   const dir = folder(t);
-  const on: { wake?: string } = {};
-  const floor = { id: 'f', workers: { list: () => [{ id: 'a', kind: 'agent', provider: 'claude' }, { id: 'b', kind: 'agent', provider: 'claude' }, { id: 'c', kind: 'agent', provider: 'codex' }], ownerOf: (id: string) => (id === 'a' ? 'annann' : undefined) } };
+  const sent: { to: string; pct: number }[] = [];
+  const floor = { id: 'f', workers: { list: () => workers.map((w) => ({ kind: 'agent', provider: 'claude', ...w })), ownerOf: (id: string) => workers.find((w) => w.id === id)?.owner } };
   const ctx = {
     // No `claude` at that path, so no reader can start one.
     cfg: { dataDir: dir, agentCmd: path.join(dir, 'none', 'claude'), weather: 'clear', realTimeSky: false },
-    accounts: { get: (id: string) => (id === 'annann' ? { id, role: 'member' } : undefined), unreadableFile: 'x' },
-    clients: new Map(), floors: new Map([['f', floor]]), broadcast() {}, sendTo() {}, toastAll() {},
+    accounts: { get: (id: string) => (workers.some((w) => w.owner === id) ? { id, role: 'member' } : undefined), unreadableFile: 'x' },
+    clients: new Map(), floors: new Map([['f', floor]]), broadcast() {}, toastAll() {},
+    sendTo: (c: { id: string }, m: any) => { if (m.t === 'limits') sent.push({ to: c.id, pct: m.state.windows[0].pct }); },
   } as any;
   const services = createServices(ctx);
   services.codexLimits.close();
@@ -276,13 +333,39 @@ test("the office's real readers are wanted with nobody there exactly while a wor
     services.ledger.flush();
   });
   Object.assign(ctx, services, { chiefWake: { get on() { return !!on.wake; } } });
+  return { ctx, services, dir, sent };
+}
+
+test("the office's real readers are wanted with nobody there exactly while a worker needs them", (t) => {
+  const on: { wake?: string } = {};
+  const { services } = realServices(t, [{ id: 'a', owner: 'annann' }, { id: 'b' }, { id: 'c', provider: 'codex' }], on);
   const own = services.accountLimitsOf('annann')! as any;
-  const wanted = () => [own.wanted(), (services.limits as any).wanted(), (services.codexLimits as any).opts.wanted()];
+  const idle = services.accountLimitsOf('bobbob')! as any;
+  const wanted = () => [own.wanted(), idle.wanted(), (services.limits as any).wanted(), (services.codexLimits as any).opts.wanted()];
   assert.deepEqual([own.claude, (services.limits as any).claude], [null, null]);
-  assert.deepEqual(wanted(), [false, false, false]);
+  assert.deepEqual(wanted(), [false, false, false, false]);
   on.wake = 'a';
-  assert.deepEqual(wanted(), [true, true, true]);
+  assert.deepEqual(wanted(), [true, false, true, true], 'nobody works on the second account');
   // The same reader its own page would get, and nobody else's page does.
   assert.equal(services.limitsOf({ accountId: 'annann' } as any), own);
   assert.equal(services.limitsOf({} as any), services.limits);
+});
+
+test("each account's usage is read on its own sign-in, sent to its own browsers only and kept as its own", (t) => {
+  const { ctx, services, dir, sent } = realServices(t, [{ id: 'a', owner: 'annann' }, { id: 'b', owner: 'bobbob' }], { wake: 'a' });
+  for (const [id, accountId] of [['ann-1', 'annann'], ['ann-2', 'annann'], ['bob-1', 'bobbob'], ['guest', undefined]]) ctx.clients.set(id, { id, accountId });
+  const readers = { annann: services.accountLimitsOf('annann')! as any, bobbob: services.accountLimitsOf('bobbob')! as any, office: services.limits as any };
+  assert.equal(readers.annann.env.CLAUDE_CONFIG_DIR, path.join(dir, 'homes', 'annann', 'claude'));
+  assert.equal(readers.bobbob.env.CLAUDE_CONFIG_DIR, path.join(dir, 'homes', 'bobbob', 'claude'));
+  assert.doesNotMatch(String(readers.office.env.CLAUDE_CONFIG_DIR), /annann|bobbob/);
+  const reading = (pct: number) => ({ at: START + pct, windows: [{ label: 'Week', pct }] });
+  readers.annann.onChange(reading(11));
+  assert.deepEqual(sent.splice(0), [{ to: 'ann-1', pct: 11 }, { to: 'ann-2', pct: 11 }]);
+  readers.bobbob.onChange(reading(22));
+  assert.deepEqual(sent.splice(0), [{ to: 'bob-1', pct: 22 }]);
+  const kept = (account: string | null) => services.ledger.readings.latest('claude', account)?.windows[0].pct;
+  assert.deepEqual([kept('annann'), kept('bobbob'), kept(null)], [11, 22, undefined]);
+  readers.office.onChange(reading(33));
+  assert.deepEqual(sent.splice(0), [{ to: 'guest', pct: 33 }]);
+  assert.deepEqual([kept('annann'), kept('bobbob'), kept(null)], [11, 22, 33]);
 });

@@ -237,13 +237,20 @@ test('the wake after a start waits for open work and known usage, and is never s
   assert.deepEqual(a.typed.map((x) => x.id), ['chief']);
 });
 
-test('someone typing to the Chief puts the wake after a start off, too', () => {
-  const c = chief();
+test('a person typing to the Chief after the start gets the usual wait; typing from before it, or another worker, changes nothing', () => {
+  const c = chief('done', { lastInput: { by: 'Ann', at: 999_999 } });
   const { run, clock } = waker({ a: floor([c]) }, CHIEF, record());
   run(2 * MIN);
   c.lastInput = { by: 'Ann', at: clock.now };
-  assert.deepEqual(run(MIN), []);
-  assert.deepEqual(run(MIN), ['chief']);
+  assert.deepEqual(run(WAKE_AFTER_MS - WAKE_TICK_MS), []);
+  assert.deepEqual(run(WAKE_TICK_MS), ['chief']);
+  const before = waker({ a: floor([chief('done', { lastInput: { by: 'Ann', at: 999_999 } })]) }, CHIEF, record());
+  assert.deepEqual(before.run(3 * MIN), ['chief']);
+  const told = chief();
+  const other = waker({ a: floor([told]) }, CHIEF, record());
+  other.run(MIN);
+  told.lastInput = { by: 'dev', at: other.clock.now, worker: true };
+  assert.deepEqual(other.run(2 * MIN), ['chief']);
 });
 
 test('switched on, or another Chief named, while the office runs: the usual wait, no wake after a start', () => {

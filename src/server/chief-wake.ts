@@ -188,13 +188,20 @@ export class ChiefWaker {
   private since?: { key: string; at: number; wait: number; woke?: { at: number; worked: number } };
   /** The Chief (by floor and id) still due its wake after the office's start. */
   private startDue?: string;
+  private startedAt: number;
   private timer?: NodeJS.Timeout;
   private now: () => number;
 
   constructor(private d: WakeDeps) {
     this.now = d.now ?? Date.now;
-    const target = d.starts && d.target();
-    if (target && !d.starts!.recent(this.now())) this.startDue = keyOf(target);
+    this.startedAt = this.now();
+    try {
+      const target = d.starts && d.target();
+      if (target && !d.starts!.recent(this.startedAt)) this.startDue = keyOf(target);
+    } catch (err) {
+      // It's made while the office starts: the usual wait, then, never an office that doesn't start.
+      console.error(`chief wake-up: ${(err as Error).message}`);
+    }
   }
 
   start() {
@@ -244,6 +251,8 @@ export class ChiefWaker {
       s.woke = undefined;
       s.wait = WAKE_AFTER_MS;
     }
+    // A person has typed to it since the start: they have it going again, and get the usual wait to answer it.
+    if (w.lastInput && !w.lastInput.worker && w.lastInput.at >= this.startedAt) this.startDue = undefined;
     if (!shouldWake(w, s.at, floor.openWork(w.id), floor.limited(w), now, this.startDue ? START_WAKE_MS : s.wait).wake) return undefined;
     if (this.startDue && !this.d.starts!.note(now)) {
       this.startDue = undefined; // the usual wait, then
