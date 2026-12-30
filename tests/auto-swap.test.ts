@@ -171,7 +171,7 @@ test('the office hires the same model, account and label, passes on an open pull
   };
   const autoSwap = new AutoSwap(dir, () => {});
   autoSwap.set({ on: true }, 'Ada');
-  const ctx = { cfg: { dataDir: dir }, autoSwap, chiefWake: { target: () => null, set() {} }, floors: new Map([['f', f]]), leaveOnMerge: { on: false }, ledger: {}, machine: { full: () => undefined }, accountLimits: new Map([['acct', { reader: { state: limits } }]]), toastFloor() {} } as any;
+  const ctx = { cfg: { dataDir: dir }, autoSwap, chiefWake: { target: () => null, set() {} }, floors: new Map([['f', f]]), leaveOnMerge: { on: false }, ledger: {}, machine: { full: () => undefined }, accounts: { get: () => ({}) }, signins: { claudeKey: () => 'own' }, accountLimits: new Map([['acct', { reader: { state: limits } }]]), toastFloor() {} } as any;
   const runner = startAutoSwap(ctx);
   t.after(() => runner.stop());
   await runner.tick();

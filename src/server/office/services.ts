@@ -25,6 +25,7 @@ import { CodeStack } from '../codestack.js';
 import type { ServiceInfo, ServicesState } from '../../shared/protocol.js';
 import type { BuildingServices, Ctx, LateServices } from './context.js';
 import type { Client } from './client.js';
+import { accountReader, usageNeeds } from './usage-reads.js';
 
 /** What the whole building shares, made before any floor opens: the sky, ⚙️ Settings, spend, sign-ins, limits. */
 export function createServices(ctx: Ctx): BuildingServices {
@@ -85,7 +86,7 @@ export function createServices(ctx: Ctx): BuildingServices {
   const limits = new PlanLimitsReader(
     claudeBin,
     childEnv(),
-    () => observer.watching() || [...clients.values()].some((c) => limitsOf(c) === limits),
+    () => observer.watching() || [...clients.values()].some((c) => limitsOf(c) === limits) || usageNeeds(ctx).office,
     (state) => {
       for (const c of clients.values()) if (limitsOf(c) === limits) ctx.sendTo(c, { t: 'limits', state });
       observer.setLimits('claude', state);
@@ -93,33 +94,23 @@ export function createServices(ctx: Ctx): BuildingServices {
     },
   );
   const accountLimits = new Map<string, { key: string; reader: PlanLimitsReader }>();
+  const accountLimitsOf = (id: string) =>
+    accountReader(accountLimits, id, signins.claudeKey(id), () => new PlanLimitsReader(
+      claudeBin,
+      signins.apply(id, childEnv(), [], 'claude'),
+      () => [...clients.values()].some((o) => o.accountId === id) || usageNeeds(ctx).accounts.has(id),
+      (state) => {
+        for (const o of clients.values()) if (o.accountId === id) ctx.sendTo(o, { t: 'limits', state });
+        ledger.readings.record('claude', id, state); // that account's own plan
+      },
+    ));
   /** Whose plan `c` sees: their own, on an account with its own Claude sign-in; else the office's. */
-  const limitsOf = (c: Client): PlanLimitsReader => {
-    const id = c.accountId;
-    const key = id && signins.claudeKey(id);
-    if (!id || !key) return limits;
-    let a = accountLimits.get(id);
-    if (a?.key !== key) {
-      a?.reader.close();
-      const reader = new PlanLimitsReader(
-        claudeBin,
-        signins.apply(id, childEnv(), [], 'claude'),
-        () => [...clients.values()].some((o) => o.accountId === id),
-        (state) => {
-          for (const o of clients.values()) if (o.accountId === id) ctx.sendTo(o, { t: 'limits', state });
-          ledger.readings.record('claude', id, state); // that account's own plan
-        },
-      );
-      a = { key, reader };
-      accountLimits.set(id, a);
-    }
-    return a.reader;
-  };
+  const limitsOf = (c: Client): PlanLimitsReader => (c.accountId && accountLimitsOf(c.accountId)) || limits;
 
-  // The Codex plan's limits, for Icathos only: read while it watches, through `codex app-server`.
+  // The Codex plan's limits, through `codex app-server`: read while Icathos watches, or the office needs them itself.
   const codexLimits = new CodexLimitsReader({
     launcher: appServerLauncher(resolveCommand('codex'), childEnv()),
-    wanted: () => observer.watching(),
+    wanted: () => observer.watching() || usageNeeds(ctx).codex,
     onChange: (state) => {
       observer.setLimits('codex', state);
       ledger.readings.record('codex', null, state);
@@ -155,7 +146,7 @@ export function createServices(ctx: Ctx): BuildingServices {
     });
   };
 
-  return { sky, themes, maps, prompts, leaveOnMerge, chiefWake, autoSwap, ledger, signins, limits, accountLimits, webhook, machine, limitsOf, pumpQueues, observer, codexLimits };
+  return { sky, themes, maps, prompts, leaveOnMerge, chiefWake, autoSwap, ledger, signins, limits, accountLimits, accountLimitsOf, webhook, machine, limitsOf, pumpQueues, observer, codexLimits };
 }
 
 /** What's made once the floors are open: the SSH team, the tailnet, workers' web servers, pictures and upgrades. */

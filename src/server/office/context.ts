@@ -85,13 +85,15 @@ export interface BuildingServices {
   limits: PlanLimitsReader;
   /** Each account's own, once it runs on a Claude sign-in of its own. */
   accountLimits: Map<string, { key: string; reader: PlanLimitsReader }>;
+  /** The reader for one account's own Claude sign-in, made when first asked for; undefined while it's on the office's. */
+  accountLimitsOf(id: string): PlanLimitsReader | undefined;
   webhook: Webhook;
   machine: Machine;
   /** Whose plan `c` sees: their own, on an account with its own Claude sign-in; else the office's. */
   limitsOf(c: Client): PlanLimitsReader;
   /** The read-only feed Icathos reads (observer.ts, GET /api/observer). */
   observer: Observer;
-  /** The office's Codex plan limits, read only while Icathos is watching (codex-limits.ts). */
+  /** The office's Codex plan limits, read while Icathos is watching or a worker's usage is needed (codex-limits.ts, usage-reads.ts). */
   codexLimits: CodexLimitsReader;
   /** Queues everywhere may be waiting for room under the worker limit: let them look again. */
   pumpQueues(except?: Floor): void;
