@@ -79,12 +79,39 @@ test('Codex catalogue lists the models its own picker shows, by name, with the e
     call = { file, args, options };
     return { stdout, stderr: '' };
   };
-  assert.deepEqual(await fetchCodexModels('/custom/codex', '/project', runner), [
+  assert.deepEqual(await fetchCodexModels('/custom/codex', '/project', runner, (file) => ({ command: file, args: [] })), [
     { id: 'gpt-6-astra', name: 'GPT-6-Astra', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
     { id: 'gpt-5.5', name: 'GPT-5.5', efforts: ['low', 'medium', 'high', 'xhigh'] },
     { id: 'gpt-oss:20b' },
   ]);
   assert.deepEqual(call, { file: '/custom/codex', args: ['debug', 'models'], options: { cwd: '/project', timeout: 30_000, maxBuffer: 16 * 1024 * 1024 } });
+});
+
+test('Codex model discovery uses the validated launch for Windows shims, Windows executables and POSIX', async () => {
+  const stdout = JSON.stringify({ models: [{ slug: 'gpt-6.2-sol', display_name: 'GPT-6.2-Sol', visibility: 'list' }] });
+  const cases = [
+    { label: 'Windows npm .cmd', command: 'C:\\npm\\codex.cmd', launch: { command: 'C:\\node\\node.exe', args: ['C:\\npm\\node_modules\\@openai\\codex\\bin\\codex.js'] } },
+    { label: 'Windows native .exe', command: 'C:\\npm\\codex.exe', launch: { command: 'C:\\npm\\codex.exe', args: [] } },
+    { label: 'POSIX executable', command: '/usr/local/bin/codex', launch: { command: '/usr/local/bin/codex', args: [] } },
+  ];
+  for (const { label, command, launch } of cases) {
+    let call: { file: string; args: string[] } | undefined;
+    const models = await fetchCodexModels(command, '/project', async (file, args) => {
+      call = { file, args };
+      return { stdout, stderr: '' };
+    }, () => launch);
+    assert.deepEqual(models, [{ id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol' }], label);
+    assert.deepEqual(call, { file: launch.command, args: [...launch.args, 'debug', 'models'] }, label);
+  }
+});
+
+test('Codex model discovery fails closed when no safe launch is available', async () => {
+  let calls = 0;
+  await assert.rejects(fetchCodexModels('C:\\npm\\codex.cmd', '/project', async () => {
+    calls++;
+    return { stdout: '{}', stderr: '' };
+  }, () => null), /unavailable/i);
+  assert.equal(calls, 0);
 });
 
 test('Codex catalogue errors do not expose command output', async () => {

@@ -6,6 +6,8 @@ import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, statSync } from
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { AGENT_EFFORTS, isValidCodexModel, isValidCursorModel, isValidGrokModel, isValidOpenCodeModel, type AgentProvider, type ModelOption } from '../shared/providers.js';
+import { codexLaunch, type CodexLaunch } from './codex-launch.js';
+import { resolveCommand } from './workers.js';
 
 /** A CLI that lists its models in a second or two takes ten times that on a busy machine. */
 export const MODEL_COMMAND_TIMEOUT_MS = 30_000;
@@ -133,9 +135,16 @@ export async function fetchGrokModels(command: string, cwd: string, runner: Mode
  * Run `codex debug models` without a shell: Codex's catalogue as JSON, of which the office takes
  * the models its own picker lists, what each is called and the reasoning efforts it supports.
  */
-export async function fetchCodexModels(command: string, cwd: string, runner: ModelCommandRunner = runModelCommand): Promise<ModelOption[]> {
+export async function fetchCodexModels(
+  command: string,
+  cwd: string,
+  runner: ModelCommandRunner = runModelCommand,
+  launch: (command: string) => CodexLaunch | null = (file) => codexLaunch(resolveCommand(file)),
+): Promise<ModelOption[]> {
   try {
-    const result = await runner(command, ['debug', 'models'], { cwd, timeout: MODEL_COMMAND_TIMEOUT_MS, maxBuffer: MODEL_DETAILS_MAX_BUFFER });
+    const target = launch(command);
+    if (!target) throw new Error('no safe Codex executable');
+    const result = await runner(target.command, [...target.args, 'debug', 'models'], { cwd, timeout: MODEL_COMMAND_TIMEOUT_MS, maxBuffer: MODEL_DETAILS_MAX_BUFFER });
     const listed: unknown = JSON.parse(result.stdout)?.models;
     if (!Array.isArray(listed)) throw new Error('no models');
     const models: ModelOption[] = [];
